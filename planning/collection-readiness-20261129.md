@@ -19,7 +19,7 @@ The opening paragraph records the earlier preparation state.
 
 | Area | Evidence | What it establishes / remaining limit |
 | --- | --- | --- |
-| Shared interface | [Audit](model-interface-audit-20261129.md), [v5 hashes](model-interface-v5-freeze.json) | Helper 30 checks, normal-world both-side Fronts observation test, free recorded mock passed. v5 factual delivery verified; v5 paid usage/latency and four-model compatibility are unmeasured. |
+| Shared interface | [Audit](model-interface-audit-20261129.md), [v5 hashes](archive/model-interface-v5-freeze.json) | Helper 30 checks, normal-world both-side Fronts observation test, free recorded mock passed. v5 factual delivery verified; v5 paid usage/latency and four-model compatibility are unmeasured. |
 | Original | `outputs/strategy-batch/original-two-site-mirrored-20261129/assessment.md`, `tools/strategy_maps/README.md` | Mirrored prepared adapter, 36 scripted matches; 1/36 time limit, zero rejected orders/script errors. Strategy balance failed; helicopter non-mirrors 0/10. This scripted adapter is not a formal model recorder. |
 | Two-site | Same batch assessment; `tools/two_site_review/README.md`; `outputs/two-site-construction-20261129/` | 36 scripted matches, 3/36 time limits, zero rejected orders/script errors; helicopter 0/10. Confirmed worker bridge fixed and natural mines/Steel Mill ordering checked on both sides. Full transport/strategy revalidation after fixes remains required. |
 | Fronts | `outputs/fronts-batch/six-strategies-20261129/assessment.md` | 36 scripted matches, 20/36 time limits (55.6%), zero rejected orders/script errors; helicopter 0/10. Execution acceptance did not establish viable tactics/balance. |

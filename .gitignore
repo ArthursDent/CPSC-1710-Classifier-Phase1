@@ -28,6 +28,13 @@ __pycache__/
 /experiments/commander-comparison-v2/helper-*.log
 /experiments/model-variance/reruns/
 /experiments/model-variance/helper-*.log
+/experiments/model-variance/configs/
+/experiments/model-variance/preflight.json
+/experiments/model-variance/dry-run-results.jsonl
+/experiments/model-variance/pilot-*results.jsonl
+/experiments/model-variance/run-*.log
+/experiments/model-variance/budget-*.json
+/experiments/model-variance/pilots-budget-*.json
 # Any experiment folder: preflight (API key balance) and helper logs (full prompts). Review B7.
 /experiments/**/preflight.json
 /experiments/**/helper-*.log

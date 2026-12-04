@@ -6,7 +6,7 @@ The separately authorized Fronts GPT-OSS pilot is complete: 31 model decisions, 
 
 ## Frozen factual comparison contract
 
-Compare four models against scripted opponents using identical factual interfaces within a matched group. Preserve [interface v5](model-interface-v5-freeze.json): shared schema/primer/compaction, five recent decisions, 1,500 retained note characters and 20 events per decision. The [audit](model-interface-audit-20261129.md) explains the baseline. No model-specific coaching or automatic tactical repair. Version further interface changes; never treat older prompts as v5.
+Compare four models against scripted opponents using identical factual interfaces within a matched group. Preserve [interface v5](archive/model-interface-v5-freeze.json): shared schema/primer/compaction, five recent decisions, 1,500 retained note characters and 20 events per decision. The [audit](model-interface-audit-20261129.md) explains the baseline. No model-specific coaching or automatic tactical repair. Version further interface changes; never treat older prompts as v5.
 
 Freeze gameplay/workbook, layout, initial state, scenario rules, opponent, inference settings, scheduling seed and partitions separately. Interface hashes are not a complete collection freeze. Gameplay fixes require a fresh collection fingerprint even when interface hashes stay identical.
 

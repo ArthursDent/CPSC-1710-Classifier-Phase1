@@ -1,4 +1,0 @@
-preflight ok; key limit remaining: 38.279863091
-probe openai/gpt-oss-20b: {'ok': True, 'model': 'openai/gpt-oss-20b', 'cost': 4.014e-05, 'finish': 'stop'}
-probe mistralai/mistral-nemo: {'ok': True, 'model': 'mistralai/mistral-nemo', 'cost': 1.528e-06, 'finish': 'stop'}
-[1/21] model-variance-accelerated-r1-mistral-nemo-red

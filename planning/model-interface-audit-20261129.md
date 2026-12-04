@@ -43,7 +43,7 @@ The local `audit.py` script reproduces the historical checks and freeze artifact
 
 ## Frozen comparison baseline
 
-[Interface v5 manifest](model-interface-v5-freeze.json) records source SHA256s,
+[Interface v5 manifest](archive/model-interface-v5-freeze.json) records source SHA256s,
 the shared base system prompt, complete response schema and memory policy:
 five recent decisions, 1,500 retained note characters and at most 20 events per
 decision. Scenario mission/rules/style remain matched within each comparison
