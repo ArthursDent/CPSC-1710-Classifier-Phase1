@@ -125,7 +125,7 @@ func step(delta: float, forces, economies: Dictionary, productions: Dictionary, 
 			if economy != null and production != null:
 				var buildings := eligible_buildings(production)
 				economy.gold += GOLD_PER_BUILDING_PER_MIN*float(buildings)*delta/60.0
-				economy.population += POPULATION_PER_BUILDING_PER_MIN*float(buildings)*delta/60.0
+				economy.add_population(POPULATION_PER_BUILDING_PER_MIN*float(buildings)*delta/60.0,production)
 		var centre: Vector2 = point.position
 		var radius: float = float(point.radius)
 		var blue_capturers := _sorted_capturers(forces._units,centre,radius)

@@ -46,7 +46,7 @@ func _run() -> void:
 	var before := {}
 	for id: String in game.review_sites:
 		var bank = game.review_sites[id].economy
-		before[id] = {"gold":bank.gold,"population":bank.population}
+		before[id] = {"gold":bank.gold,"population":bank.population,"working_age":bank.working_age}
 	game._step_capture_points(1.0)
 	for side: String in ["blue","red"]:
 		var id := side+"_south"
@@ -55,6 +55,7 @@ func _run() -> void:
 		check(rates.points == 1 and rates.gold_per_min > 0,"Capture grants a real rate to "+id)
 		check(absf(bank.gold-before[id].gold-rates.gold_per_min/60.0) < 0.00001,"Exactly one own-site gold credit for "+id)
 		check(absf(bank.population-before[id].population-rates.population_per_min/60.0) < 0.00001,"Exactly one own-site population credit for "+id)
+		check(bank.working_age > before[id].working_age,"Capture population also grows working age for "+id)
 		var events: Array = controller._blue_events if side == "blue" else controller._pending_events
 		check(events.filter(func(e): return e.kind == "capture_point_captured").size() == 2,"Both public capture events reach "+side)
 		var observation: Dictionary = controller.observation(side,controller.blue_knowledge if side == "blue" else controller.knowledge,controller.blue_orders if side == "blue" else controller.orders)

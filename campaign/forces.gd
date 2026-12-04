@@ -701,7 +701,8 @@ func _step_freight(delta: float) -> void:
 							if loaded <= 0:
 								_abort_freight(unit)
 								continue
-							trade_book(unit.get("home_site_id","")).export_loaded(order.export,unit.id,loaded)
+							var book = trade_book(unit.get("home_site_id",""))
+							if book != null: book.export_loaded(order.export,unit.id,loaded)
 						var dest_id := String(order.get("dest", ""))
 						if String(order.get("action", "")) == "trip" and dest_id != "":
 							var dest_ep := freight_endpoint(dest_id, side)

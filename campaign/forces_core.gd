@@ -1363,14 +1363,6 @@ func contacts() -> Array:
 	return _visible.values().duplicate(true)
 
 
-func set_drone_active(id: String, active: bool) -> bool:
-	if not _units.has(id) or not _units[id].has_drone:
-		return false
-	_units[id].drone_active = active
-	_update_observations()
-	return true
-
-
 func contacts_last_seen() -> Array:
 	var stale := []
 	for id in _remembered:

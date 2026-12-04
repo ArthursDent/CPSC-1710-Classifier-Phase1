@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Production = preload("res://campaign/production.gd")
+
 # Fuel: discovered reservoirs feed wells through paid pipe networks into refinery-local tanks.
 # Refineries turn CRUDE_PER_FUEL crude into one Fuel every
 # FUEL_SECONDS into the shared Fuel stockpile (economy.stockpiles.fuel). Wells pump only while a Refinery
@@ -50,19 +52,15 @@ func import_state(state: Dictionary) -> void:
 static func _operational(production, kind: String) -> Array:
 	return production.buildings.values().filter(func(b): return b.kind == kind and production.operational(b.id))
 
-static func _staff_speed(building: Dictionary) -> float:
-	var req := maxf(1.0,float(preload("res://campaign/production_data.gd").SETTINGS.get("building_staff",20.0)))
-	return clampf(float(building.get("workers",20))/req,0.0,1.0)
-
 # Fuel per minute the operational Wells and Refineries can make (the lower of supply and capacity).
 static func production_per_minute(production) -> float:
 	var rate := 0.0
 	for group: Dictionary in production.oil.components(production):
 		var well_rate := 0.0
 		for well: Dictionary in group.wells:
-			if production.oil.remaining(production.oil.site_at(well.position)) > 0.0: well_rate += CRUDE_RATE*_staff_speed(well)
+			if production.oil.remaining(production.oil.site_at(well.position)) > 0.0: well_rate += CRUDE_RATE*Production.staff_speed(well)
 		var ref_rate := 0.0
-		for refinery: Dictionary in group.refineries: ref_rate += _staff_speed(refinery)/FUEL_SECONDS
+		for refinery: Dictionary in group.refineries: ref_rate += Production.staff_speed(refinery)/FUEL_SECONDS
 		rate += minf(well_rate/CRUDE_PER_FUEL,ref_rate)*60.0
 	return rate
 
@@ -79,7 +77,7 @@ func step(delta: float, production, economy, vehicle_seconds: float) -> bool:
 		var draws: Array = [] # [reservoir, crude this Well can lift this tick]
 		for well: Dictionary in group.wells:
 			var reservoir: Dictionary = production.oil.site_at(well.position)
-			var lift := minf(CRUDE_RATE*_staff_speed(well)*delta,production.oil.remaining(reservoir))
+			var lift := minf(CRUDE_RATE*Production.staff_speed(well)*delta,production.oil.remaining(reservoir))
 			draws.append([reservoir,lift])
 			well_supply += lift
 		var pumped := minf(room,well_supply)
@@ -98,7 +96,7 @@ func step(delta: float, production, economy, vehicle_seconds: float) -> bool:
 			refinery["refining"] = 0.0
 			crude += stored
 			continue
-		refinery["refining"] = refinery.get("refining",0.0)+delta*_staff_speed(refinery)
+		refinery["refining"] = refinery.get("refining",0.0)+delta*Production.staff_speed(refinery)
 		if refinery.refining >= FUEL_SECONDS - 0.000001:
 			refinery.refining = maxf(0.0,refinery.refining-FUEL_SECONDS) # Keep the part-tick so the rate holds.
 			stored -= CRUDE_PER_FUEL

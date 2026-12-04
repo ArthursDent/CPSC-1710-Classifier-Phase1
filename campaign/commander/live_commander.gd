@@ -4,6 +4,7 @@ extends "res://campaign/commander/match.gd"
 const Scripted = preload("res://campaign/commander/scripted_commander.gd")
 const External = preload("res://campaign/commander/external_provider.gd")
 const Fuel = preload("res://campaign/fuel.gd")
+const Registry = preload("res://world/site_registry.gd")
 var red_fuel := Fuel.new()
 var _last_outcome := -600
 var _last_checkpoint := -600
@@ -90,7 +91,7 @@ func export_live() -> Dictionary:
 	return {"settings":settings,"external":external,"provider_state":provider_state,
 		"tick":tick,"time_limit_ticks":time_limit_ticks,"decision":decision,"result":result,"knowledge":knowledge.export_state(),"orders":orders.export_state(),
 		"order_events":orders.events.duplicate(true),"red_vehicle_seconds":forces.red_vehicle_fuel_seconds,
-		"red_production":red_production.export_state(),"red_economy":{"gold":red_economy.gold,"stockpiles":red_economy.stockpiles.duplicate(),"population":red_economy.population,"working_age":red_economy.working_age,"subsidize_remaining":red_economy.subsidize_remaining,"miners_bought":red_economy.miners_bought},
+		"red_production":red_production.export_state(),"red_economy":Registry.economy_state(red_economy),
 		"red_diplomacy":red_diplomacy.export_state(),"red_fuel":red_fuel.export_state(),"red_fuel_empty":forces.red_fuel_empty,
 		"last_decision":_last_decision_tick,"pending_events":_pending_events.duplicate(true),"red_ids":_red_ids.duplicate(),
 		"start_counts":_start_counts.duplicate(),"built":_built.duplicate()}
@@ -128,12 +129,7 @@ func restore_live(data: Dictionary) -> void:
 	# Damage and production must reference the same restored building dictionaries.
 	for id: String in red_production.buildings:
 		forces._enemies[id] = red_production.buildings[id]
-	red_economy.gold = data.red_economy.gold
-	red_economy.stockpiles = data.red_economy.stockpiles.duplicate()
-	red_economy.population = float(data.red_economy.population)
-	red_economy.working_age = float(data.red_economy.get("working_age",150.0))
-	red_economy.subsidize_remaining = float(data.red_economy.get("subsidize_remaining",0.0))
-	red_economy.miners_bought = int(data.red_economy.miners_bought)
+	Registry.restore_economy(red_economy,data.red_economy)
 	red_diplomacy.import_state(data.red_diplomacy)
 	red_fuel.import_state(data.red_fuel)
 	forces.red_fuel_empty = data.red_fuel_empty

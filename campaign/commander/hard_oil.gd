@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Oil = preload("res://campaign/oil_network.gd")
+const Production = preload("res://campaign/production.gd")
 const Fuel = preload("res://campaign/fuel.gd")
 const Data = preload("res://campaign/production_data.gd")
 const Map = preload("res://shared/two_site_map.gd")
@@ -10,11 +11,11 @@ static func refinery_room(production, refinery: Dictionary) -> int:
 		if not group.refineries.any(func(r): return r.id == refinery.id): continue
 		var supply := 0.0
 		for well: Dictionary in group.wells:
-			if Oil.remaining(production.oil.site_at(well.position)) > 0.0: supply += Fuel.CRUDE_RATE*Fuel._staff_speed(well)
+			if Oil.remaining(production.oil.site_at(well.position)) > 0.0: supply += Fuel.CRUDE_RATE*Production.staff_speed(well)
 		var capacity := 0.0
-		for ref: Dictionary in group.refineries: capacity += Fuel.CRUDE_PER_FUEL/Fuel.FUEL_SECONDS*Fuel._staff_speed(ref)
+		for ref: Dictionary in group.refineries: capacity += Fuel.CRUDE_PER_FUEL/Fuel.FUEL_SECONDS*Production.staff_speed(ref)
 		return maxi(0,floori((capacity-supply)/Fuel.CRUDE_RATE+0.00001))
-	return floori(Fuel.CRUDE_PER_FUEL/Fuel.FUEL_SECONDS/Fuel.CRUDE_RATE*Fuel._staff_speed(refinery)+0.00001)
+	return floori(Fuel.CRUDE_PER_FUEL/Fuel.FUEL_SECONDS/Fuel.CRUDE_RATE*Production.staff_speed(refinery)+0.00001)
 
 static func supported(production, forces) -> bool:
 	return forces.pipe_network != null and forces.pipe_network == production.oil
@@ -40,8 +41,8 @@ static func route_has_capacity(production, route: Array, proposed := Vector2.INF
 	if hostile.any(func(b): return b.get("kind","") in ["oil_well","refinery"] and Oil.tie_in(b,connected) != null): return false
 	for building: Dictionary in production.buildings.values():
 		if not production.operational(building.id) or Oil.tie_in(building,connected) == null: continue
-		if building.kind == "oil_well" and Oil.remaining(production.oil.site_at(building.position)) > 0.0: supply += Fuel.CRUDE_RATE*Fuel._staff_speed(building)
-		elif building.kind == "refinery": capacity += Fuel.CRUDE_PER_FUEL/Fuel.FUEL_SECONDS*Fuel._staff_speed(building)
+		if building.kind == "oil_well" and Oil.remaining(production.oil.site_at(building.position)) > 0.0: supply += Fuel.CRUDE_RATE*Production.staff_speed(building)
+		elif building.kind == "refinery": capacity += Fuel.CRUDE_PER_FUEL/Fuel.FUEL_SECONDS*Production.staff_speed(building)
 	return capacity > 0.0 and supply <= capacity+0.00001
 
 # Offers are derived from live buildings, discovered reservoirs and paid construction.

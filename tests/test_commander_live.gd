@@ -92,10 +92,13 @@ func run() -> void:
 	var state := Save.snapshot(game)
 	var before := var_to_str(c.export_live())
 	var red_gold: float = c.red_economy.gold
+	var red_income: float = c.red_economy.income_per_minute
+	var red_epoch: float = c.red_economy._epoch_remaining
 	game._physics_process(0.5)
 	check(Save.restore(game,state) == "","Live save restores")
 	c = game.commander
 	check(var_to_str(c.export_live()) == before,"Save preserves provider, knowledge, orders, economy and scheduling")
+	check(c.red_economy.income_per_minute == red_income and c.red_economy._epoch_remaining == red_epoch,"Restored red economy keeps income and epoch")
 	check(c.red_economy.gold == red_gold and c.forces.red_drone_economy == c.red_economy,"Restored drone stock bank is red's economy")
 	for id: String in c.red_production.buildings:
 		check(is_same(c.red_production.buildings[id],game.forces._enemies[id]),"Restored red building damage remains shared with production")

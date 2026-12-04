@@ -5,6 +5,7 @@ extends RefCounted
 # a Gold Mine can go anywhere, so haul distance is the only reason to build it close.
 # Deposits are finite (user, 2026-11-26). All numbers are provisional playtest values.
 const Hauling = preload("res://campaign/hauling.gd")
+const Production = preload("res://campaign/production.gd")
 const World = preload("res://shared/world.gd")
 const Battlefield = preload("res://campaign/battlefield.gd")
 const Landforms = preload("res://shared/landforms.gd")
@@ -176,19 +177,12 @@ static func rare_earth_cells() -> Array:
 	return _ree_cells_cache
 
 func export_state() -> Dictionary:
-	var owners := {}
-	for deposit: Dictionary in deposits:
-		owners[deposit.id] = [deposit.owner,deposit.capture]
-	return {"deposits":deposits.duplicate(true),"owners":owners,"delivered":delivered,"baseline":baseline_earned,"ore":ore_delivered,"steel":steel_made,
+	return {"deposits":deposits.duplicate(true),"delivered":delivered,"baseline":baseline_earned,"ore":ore_delivered,"steel":steel_made,
 		"ree":ree_delivered,"chips":chips_made}
 
 func import_state(state: Dictionary) -> void:
 	if state.has("deposits"):
 		deposits.assign(state.deposits.duplicate(true))
-	for deposit: Dictionary in deposits:
-		var saved: Array = state.owners.get(deposit.id,["",0.0])
-		deposit.owner = saved[0]
-		deposit.capture = saved[1]
 	delivered = state.delivered
 	baseline_earned = state.baseline
 	ore_delivered = state.ore
@@ -349,19 +343,12 @@ static func load_rate(resource: String) -> float:
 static func mine_of(resource: String) -> String:
 	return {"iron":IRON_MINE,"rare_earth":RARE_EARTH_MINE}.get(resource,GOLD_MINE)
 
-func operational_mines(production) -> int:
-	return production.buildings.values().filter(func(b): return b.kind == GOLD_MINE and production.operational(b.id)).size()
-
-static func _staff_speed(building: Dictionary) -> float:
-	var req := maxf(1.0,float(preload("res://campaign/production_data.gd").SETTINGS.get("building_staff",20.0)))
-	return clampf(float(building.get("workers",20))/req,0.0,1.0)
-
 # Gold per second from baselines alone (the miners' deliveries come in bursts).
 func baseline_rate(production) -> float:
 	var total := 0.0
 	for building: Dictionary in production.buildings.values():
 		if building.kind == GOLD_MINE and production.operational(building.id):
-			total += BASELINE*_staff_speed(building)
+			total += BASELINE*Production.staff_speed(building)
 	return total
 
 static func output_factor(_economy) -> float:
@@ -400,7 +387,7 @@ func _step_mills(delta: float, production, economy) -> void:
 		if full or building.get("ore",0.0) < per - 0.000001:
 			building["refining"] = 0.0
 			continue
-		building["refining"] = building.get("refining",0.0)+delta*_staff_speed(building)
+		building["refining"] = building.get("refining",0.0)+delta*Production.staff_speed(building)
 		if building.refining >= seconds - 0.000001:
 			building.refining = 0.0
 			building.ore -= per

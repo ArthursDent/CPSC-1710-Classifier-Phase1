@@ -65,7 +65,7 @@ func _deposits() -> void:
 		var red := _iron(mining,"R")
 		check(red.all(func(d): return d.position.distance_to(Vector2(915,290)) < 120.0),"Red's iron is close to its base (seed %d)" % seed)
 	check(seen.size() > 4,"The seed varies which sites are used: %d distinct" % seen.size())
-	check(Mining.new(2).export_state().owners.has("IRN-B1") and Mining.new(0).nearest_deposit(Vector2(150,335)).get("resource","") == "gold","Gold lookups ignore iron deposits")
+	check(Mining.new(2).export_state().deposits.any(func(d): return d.id == "IRN-B1") and Mining.new(0).nearest_deposit(Vector2(150,335)).get("resource","") == "gold","Gold lookups ignore iron deposits")
 
 func _placement() -> void:
 	var mining := Mining.new(0)

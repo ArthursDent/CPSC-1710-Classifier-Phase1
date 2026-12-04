@@ -59,7 +59,7 @@ static func step_buildings(delta: float, production) -> void:
 		var remaining := float(building.get("training_upgrade_remaining",0.0))
 		if remaining <= EPSILON or not _operational(production,building.id):
 			continue
-		var speed := clampf(float(building.get("workers",20))/req,0.0,1.0)
+		var speed := clampf(float(building.get("workers",req))/req,0.0,1.0)
 		remaining = maxf(0.0,remaining-delta*speed)
 		building["training_upgrade_remaining"] = remaining
 		if remaining <= EPSILON:
@@ -146,7 +146,7 @@ static func step_field(delta: float, forces, production) -> void:
 			continue
 		if unit.get("destination") != null or unit.position.distance_to(production.buildings[id].position) > setting("training_radius",100.0):
 			continue
-		var speed := clampf(float(production.buildings[id].get("workers",20))/req,0.0,1.0)
+		var speed := clampf(float(production.buildings[id].get("workers",req))/req,0.0,1.0)
 		remaining = maxf(0.0,remaining-delta*speed)
 		unit["training_remaining"] = remaining
 		if remaining <= EPSILON:
