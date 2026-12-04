@@ -213,7 +213,7 @@ class RateLimits(unittest.TestCase):
             def read(self): return body.encode("utf-8")
         with patch.dict(os.environ, {"COMMANDER_HELPER_BACKEND": "openrouter", "OPENROUTER_API_KEY": "fake"}, clear=True):
             commander = helper.Commander(limits)
-            with patch.object(helper, "RATE_LIMIT_WAIT", 0), patch.object(helper, "TRANSIENT_BACKOFF", (0, 0)), \
+            with patch.object(helper, "RATE_LIMIT_BACKOFF", (0,) * 5), patch.object(helper, "TRANSIENT_BACKOFF", (0, 0)), \
                  patch.object(helper.urllib.request, "urlopen", side_effect=[limited, Reply()]) as send:
                 request = DroppedConnections._request(None)
                 reply = commander.decide(request)
@@ -314,6 +314,22 @@ class DroppedConnections(unittest.TestCase):
             with self.assertRaises(helper.ProviderError):
                 commander.decide(self._request())
         self.assertEqual(commander.backends[0].calls, len(helper.TRANSIENT_BACKOFF) + 1)
+
+    def test_rate_limit_backoff_five_429s_recover_six_give_up(self):
+        ok = json.dumps({"orders": [], "annotation": "fine", "notes": ""})
+        limited = helper.RateLimited("OpenRouter HTTP 429: upstream")
+        with patch.object(helper, "RATE_LIMIT_BACKOFF", (0,) * 5), patch.object(helper, "TRANSIENT_BACKOFF", (0, 0)):
+            commander = self._commander([limited] * 5 + [ok])
+            self.assertEqual(commander.decide(self._request())["annotation"], "fine")
+            self.assertEqual(commander.backends[0].calls, 6)
+            commander = self._commander([limited] * 6)
+            backend = commander.backends[0]
+            backend.name, backend.quote = "openrouter", lambda system, user: "0.05"  # Each try reserves $0.05.
+            commander.budget = helper.RequestBudget("1.00", 100)
+            with self.assertRaises(helper.RateLimited):
+                commander.decide(self._request())
+            self.assertEqual(backend.calls, 6)
+            self.assertEqual(commander.budget.describe()["charged"], 0.0)  # 429s are not billed: reservations released.
 
 
 class StandardPrompt(unittest.TestCase):

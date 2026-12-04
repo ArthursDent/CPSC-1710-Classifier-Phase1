@@ -51,7 +51,7 @@ MAX_TOKENS = 16000
 # Seconds to wait for one OpenRouter reply before the connection counts as dropped.
 REQUEST_TIMEOUT = 180.0
 # Seconds to wait after a host says it is rate-limited (HTTP 429) before retrying.
-RATE_LIMIT_WAIT = 5.0
+RATE_LIMIT_BACKOFF = (5.0, 10.0, 20.0, 40.0, 60.0)  # 429 only: ~135 s total, inside the game's decision timeout
 # Seconds to back off before each retry of a transient network/DNS/timeout error in decide()/probe().
 TRANSIENT_BACKOFF = (3.0, 8.0)
 HISTORY = 5  # legacy constant retained for compatibility
@@ -160,6 +160,10 @@ class TransientError(ProviderError):
     decide() asks once more; a second failure is reported as an ordinary error reply."""
 
 
+class RateLimited(TransientError):
+    """HTTP 429 from the upstream host: retried on the longer RATE_LIMIT_BACKOFF schedule."""
+
+
 # ------------------------------------------------------------------ backends
 
 class OpenRouter:
@@ -241,10 +245,8 @@ class OpenRouter:
                     time.sleep(2 ** attempt * 2)
                     continue
                 if error.code == 429:
-                    # Upstream rate limits pass in seconds (Parasail, 2026-11-20 speed test): wait, then let decide()
-                    # ask once more instead of losing the decision.
-                    time.sleep(RATE_LIMIT_WAIT)
-                    raise TransientError("OpenRouter HTTP 429: %s" % detail)
+                    # Upstream rate limits pass in seconds: decide()/probe() back off and ask again.
+                    raise RateLimited("OpenRouter HTTP 429: %s" % detail)
                 raise ProviderError("OpenRouter HTTP %d: %s" % (error.code, detail))
             except urllib.error.URLError as error:
                 if attempt + 1 < attempts:
@@ -844,6 +846,10 @@ class Commander:
                 else:
                     usage["cost"] = float(usage.get("cost") or 0.0)
                 return text, usage, backend
+            except RateLimited:
+                if self.budget:
+                    self.budget.settle(held, 0)  # A 429 is refused before serving and is not billed.
+                raise
             except CreditsExhausted as error:
                 print("[helper] %s" % error, flush=True)
                 self.backends.pop(0)
@@ -856,15 +862,17 @@ class Commander:
     def probe(self):
         """One real, tiny request through the configured backend and budget: the model must answer in the order schema."""
         try:
-            max_attempts = len(TRANSIENT_BACKOFF) + 1
-            for attempt in range(max_attempts):  # Same bounded transient backoff as decide().
+            attempt = 0
+            while True:  # Same bounded transient backoff as decide().
                 try:
                     text, usage, backend = self._ask("Reply with JSON in the required schema: no orders.",
                                                      "Probe: send an empty orders list, annotation 'ok' and notes ''.")
                     break
                 except TransientError as error:
-                    if attempt + 1 < max_attempts:
-                        wait = TRANSIENT_BACKOFF[attempt]
+                    schedule = RATE_LIMIT_BACKOFF if isinstance(error, RateLimited) else TRANSIENT_BACKOFF
+                    if attempt < len(schedule):
+                        wait = schedule[attempt]
+                        attempt += 1
                         print("[helper] probe: %s; retrying in %.1fs" % (error, wait), flush=True)
                         if wait > 0:
                             time.sleep(wait)
@@ -894,17 +902,24 @@ class Commander:
         combined_usage = {"input_tokens": 0, "output_tokens": 0, "cost": 0.0}
         text = ""
         transient_retries = 0
+        rate_retries = 0
         json_retries = 0
         ask_user = user
         while True:
             try:
                 text, usage, backend = self._ask(system, ask_user)
             except TransientError as error:
-                if transient_retries < len(TRANSIENT_BACKOFF):
-                    wait = TRANSIENT_BACKOFF[transient_retries]
-                    transient_retries += 1
+                limited = isinstance(error, RateLimited)
+                schedule = RATE_LIMIT_BACKOFF if limited else TRANSIENT_BACKOFF
+                tries = rate_retries if limited else transient_retries
+                if tries < len(schedule):
+                    wait = schedule[tries]
+                    if limited:
+                        rate_retries += 1
+                    else:
+                        transient_retries += 1
                     print("[helper] %s; retrying in %.1fs (%d/%d)" % (
-                        error, wait, transient_retries, len(TRANSIENT_BACKOFF)), flush=True)
+                        error, wait, tries + 1, len(schedule)), flush=True)
                     if wait > 0:
                         time.sleep(wait)
                     continue
