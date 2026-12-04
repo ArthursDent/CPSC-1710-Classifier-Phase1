@@ -12,11 +12,19 @@ const Openings = preload("res://world/terrain_openings.gd")
 # Vertex-coloured ground that can be cut open over trenches and bunkers.
 const GROUND_SHADER := """shader_type spatial;
 varying vec3 v_vertex;
+varying vec3 v_normal;
+uniform float height_low = 0.0;
+uniform float height_span = 1.0;
 void vertex() {
 	v_vertex = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_normal = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 }
 void fragment() {
-	ALBEDO = COLOR.rgb;
+	// Map-style relief so ridges read from the high RTS camera: a fixed low north-west sun plus lighter high ground.
+	vec3 n = normalize(v_normal);
+	float shade = 1.0 + 2.2 * (dot(n, normalize(vec3(-1.0, 1.0, -1.0))) - 0.57735);
+	float high = clamp((v_vertex.y - height_low) / height_span, 0.0, 1.0);
+	ALBEDO = COLOR.rgb * clamp(shade, 0.45, 1.5) * (0.9 + 0.3 * high);
 	ROUGHNESS = 1.0;
 }
 """
@@ -129,6 +137,13 @@ func _build_ground(layout: Dictionary, placement: Dictionary) -> void:
 	shader.code = GROUND_SHADER.replace(Openings.MARK,Openings.CODE)
 	ground_material = ShaderMaterial.new()
 	ground_material.shader = shader
+	var low := INF
+	var high := -INF
+	for v in vertices:
+		low = minf(low,v.y)
+		high = maxf(high,v.y)
+	ground_material.set_shader_parameter("height_low",low)
+	ground_material.set_shader_parameter("height_span",maxf(high-low,1.0))
 	ground.material_override = ground_material
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground)
