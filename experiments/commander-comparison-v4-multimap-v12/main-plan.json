@@ -46,7 +46,8 @@
       "minimax/minimax-m3.1-flash": 180
     },
     "effort_by_model": {
-      "minimax/minimax-m3.1-flash": "low"
+      "minimax/minimax-m3.1-flash": "low",
+      "qwen/qwen3.8-flash": "low"
     }
   },
   "groups": [
