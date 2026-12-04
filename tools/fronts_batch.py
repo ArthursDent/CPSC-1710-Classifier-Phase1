@@ -38,7 +38,10 @@ def run_match(red, blue, limit, folder, workbook=True, resume=False):
     else:
         out.unlink(missing_ok=True)
         with open(log, 'w', encoding='utf-8') as handle:
-            code = subprocess.call(command, stdout=handle, stderr=subprocess.STDOUT, timeout=limit * 1.5 + 600)
+            try:
+                code = subprocess.call(command, stdout=handle, stderr=subprocess.STDOUT, timeout=limit * 1.5 + 600)
+            except subprocess.TimeoutExpired:
+                code = -1
     if code != 0 or not out.exists():
         return {'red': red, 'blue': blue, 'result': 'error', 'code': code, 'wall_seconds': time.time() - started}
     text = log.read_text(encoding='utf-8', errors='replace')
@@ -57,17 +60,17 @@ def works(row):
 
 
 def table(rows):
-    lines = ['| Red | Blue | Winner | Time s | Lost R/B | Peak R/B | Outpost changes | New buildings R / B | Rejected R/B | Works own/enemy R; B (unit-s) |',
-             '|---|---|---|---|---|---|---|---|---|---|']
+    lines = ['| Red | Blue | Winner | Time s | Lost R/B | Peak R/B | Outpost changes | New buildings R / B | Rejected R/B | Works own/enemy R; B (unit-s) | Script errors |',
+             '|---|---|---|---|---|---|---|---|---|---|---|']
     for row in rows:
         if row['result'] == 'error':
-            lines.append(f"| {row['red']} | {row['blue']} | error (exit {row.get('code')}) | | | | | | | |")
+            lines.append(f"| {row['red']} | {row['blue']} | error (exit {row.get('code')}) | | | | | | | | |")
             continue
         changes = ', '.join(f"{c['site']}@{round(c['time'])}" for c in row['changes']) or '-'
         rejected = '/'.join(str(sum(row['rejected'][s].values())) for s in ('red', 'blue'))
         lines.append(f"| {row['red']} | {row['blue']} | {row['result']} | {round(row['time'])} | {row['lost']['red']}/{row['lost']['blue']} | "
                      f"{row['peak_fighting']['red']}/{row['peak_fighting']['blue']} | {changes} | "
-                     f"{', '.join(row['new_buildings']['red']) or '-'} / {', '.join(row['new_buildings']['blue']) or '-'} | {rejected} | {works(row)} |")
+                     f"{', '.join(row['new_buildings']['red']) or '-'} / {', '.join(row['new_buildings']['blue']) or '-'} | {rejected} | {works(row)} | {row.get('script_errors', 0)} |")
     wins = {k: sum(1 for r in rows if r['result'] == k) for k in ('red', 'blue', 'time_limit', 'error')}
     lines.append('')
     lines.append(f"Red wins {wins['red']}, Blue wins {wins['blue']}, time limit {wins['time_limit']}, errors {wins['error']}.")

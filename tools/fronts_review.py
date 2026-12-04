@@ -409,6 +409,8 @@ def caveats(rows):
 
 def ensure_data(folder, workbook):
     path = folder / 'review_data.json'
+    if path.exists() and load(path).get('workbook') != bool(workbook):  # stale: other flag, or written before the flag was stored
+        path.unlink()
     if not path.exists():
         command = [GODOT, '--headless', '--path', str(ROOT), '--script', 'res://tools/fronts_review_data.gd', '--',
                    f'out={path.as_posix()}'] + (['workbook=0'] if not workbook else [])

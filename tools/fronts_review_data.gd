@@ -54,6 +54,7 @@ func _run() -> void:
 		grid.append(line)
 		y += GRID
 	var data := {
+		"workbook":workbook, # fronts_review.py regenerates this file when the flag differs
 		"balance":{"summary":Balance.summary(),"source":Balance.source,"changes":Balance.changes,"warnings":Balance.warnings,
 			"not_in_game":Balance.not_in_game,"setting_cells":Balance.setting_rows},
 		"settings":Data.SETTINGS,"products":Data.PRODUCTS,"buildings":Data.BUILDINGS,"works":Data.WORKS,
