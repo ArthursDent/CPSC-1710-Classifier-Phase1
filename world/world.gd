@@ -24,7 +24,6 @@ const Forces = preload("res://campaign/forces.gd")
 const WorldSave = preload("res://world/world_save.gd")
 const Breaching = preload("res://campaign/breaching.gd")
 const ProductionView = preload("res://world/production_view.gd")
-const Supplier = preload("res://campaign/supplier.gd")
 const RifleVisual = preload("res://prototype3d/rifle_visual.gd")
 const TechnicalVisual = preload("res://prototype3d/technical_visual.gd")
 const VehicleModels = preload("res://world/vehicle_models.gd")
@@ -109,7 +108,6 @@ var capture_points := CapturePoints.new()
 var fuel := Fuel.new()
 var diplomacy := Diplomacy.new()
 var forces := Forces.new()
-var supplier := Supplier.new()
 var camera := Camera3D.new()
 var scene_environment: Environment
 const FOG_DENSITY := 0.00014 # Per metre at ground level; thins to zero by FOG_CLEAR_ALTITUDE.
@@ -1268,10 +1266,12 @@ func _apply_detail() -> void:
 	var show_models := altitude < MODEL_CUTOFF
 	RifleVisual.lod_scale = clampf(altitude/120.0,1.0,16.0) # Animation updates thin out with camera height,
 	RifleVisual.frozen = altitude >= ANIMATION_FREEZE # and stop above this height (a rifleman is ~4 px tall).
+	var mine := player_units()
+	var picked := _selected_set()
 	for id: String in unit_nodes:
 		var view: Dictionary = unit_nodes[id]
-		var chosen := is_selected(id)
-		var unit: Dictionary = player_units().get(id,{})
+		var chosen: bool = id != "" and (id == selected_id or picked.has(id))
+		var unit: Dictionary = mine.get(id,{})
 		if show_models and view.get("detail_dirty",false) and not unit.is_empty():
 			_pose(view,unit,0.0)
 		if view.group.visible != show_models: view.group.visible = show_models
@@ -1824,7 +1824,9 @@ func _sync_units(delta: float) -> void:
 	if ew_view == null:
 		ew_view = EWReports.new(self)
 	ew_view.sync()
-	var roster: Array = player_units().values() # Read only: views never write to the unit dictionaries.
+	var mine := player_units()
+	var roster: Array = mine.values() # Read only: views never write to the unit dictionaries.
+	var picked := _selected_set()
 	var present := {}
 	for unit: Dictionary in roster:
 		present[unit.id] = true
@@ -1832,7 +1834,7 @@ func _sync_units(delta: float) -> void:
 			_create_view(unit)
 		var view: Dictionary = unit_nodes[unit.id]
 		_pose(view,unit,delta)
-		var chosen := is_selected(unit.id)
+		var chosen: bool = unit.id != "" and (unit.id == selected_id or picked.has(unit.id))
 		if view.ring.visible != chosen: view.ring.visible = chosen
 		var led: bool = unit.has("commander") # A Commander rides inside: gold-shifted symbol and a CDR tag.
 		var tag := _player_symbol_text(unit,chosen,altitude < MODEL_CUTOFF)
@@ -1852,7 +1854,7 @@ func _sync_units(delta: float) -> void:
 	_sync_enemies(delta)
 	_sync_neutrals(delta)
 	_sync_shells()
-	var battery: Dictionary = player_units().get(selected_id,{})
+	var battery: Dictionary = mine.get(selected_id,{})
 	smoke_button.visible = battery.has("artillery")
 	if not smoke_button.visible:
 		targeting_smoke = false
@@ -1865,6 +1867,7 @@ func _sync_units(delta: float) -> void:
 	if hud_due or fog_enabled:
 		_sync_revealers = revealers()
 	if hud_due:
+		_check_contacts(hud_wait) # Ten times a second; the time since the last beat keeps the quiet period honest.
 		_sync_deposits()
 		oil_view.sync()
 		rail_view.sync()
@@ -1901,12 +1904,19 @@ func selected_units() -> Array[String]:
 	if not selected_group.has(selected_id):
 		return [selected_id]
 	var alive: Array[String] = []
+	var mine := player_units()
 	for id in selected_group:
-		if player_units().has(id):
+		if mine.has(id):
 			alive.append(id)
 	alive.erase(selected_id)
 	alive.push_front(selected_id)
 	return alive
+
+func _selected_set() -> Dictionary: # The ids is_selected() accepts through the group, for loops.
+	var set := {}
+	if selected_group.has(selected_id):
+		for id: String in selected_group: set[id] = true
+	return set
 
 func is_selected(id: String) -> bool:
 	return id != "" and (id == selected_id or (selected_group.has(selected_id) and selected_group.has(id)))
@@ -1979,8 +1989,9 @@ func set_control_group(number: int) -> void:
 	if units.any(func(id): return forces.is_commander(id) or player_units().get(id,{}).has("commander")):
 		message = _bind_commander(units) # A Commander in the group embeds and counts its kills.
 	var stored: Array[String] = []
+	var mine := player_units()
 	for id in units:
-		if player_units().has(id): stored.append(id) # The embedded Commander is no longer a roster unit.
+		if mine.has(id): stored.append(id) # The embedded Commander is no longer a roster unit.
 	control_groups[number] = stored
 	_notify("Group %d: %d unit%s%s" % [number,stored.size(),"" if stored.size() == 1 else "s",message])
 
@@ -1999,8 +2010,9 @@ func _bind_commander(units: Array) -> String:
 
 func recall_control_group(number: int) -> bool:
 	var alive: Array[String] = []
+	var mine := player_units()
 	for id: String in control_groups.get(number,[]):
-		if player_units().has(id):
+		if mine.has(id):
 			alive.append(id)
 	control_groups[number] = alive
 	if alive.is_empty():
@@ -2013,7 +2025,7 @@ func recall_control_group(number: int) -> bool:
 	if again:
 		var centre := Vector2.ZERO
 		for id in alive:
-			centre += player_units()[id].position
+			centre += mine[id].position
 		focus = World.to_metres(centre/alive.size())
 		_update_camera()
 	_sync_units(0.0)
@@ -2237,7 +2249,6 @@ func _physics_process(delta: float) -> void:
 	forces.pipe_network = production_view.production.oil
 	forces.trade_books = _trade_books()
 	forces.step(delta)
-	_check_contacts(delta)
 	if Map.enabled:
 		# Discovery is authoritative state and advances even when no cosmetic frame
 		# is drawn between physics ticks (headless runs or a rendering backlog).
@@ -2631,8 +2642,10 @@ func _refresh() -> void:
 	dozer_button.disabled = dozers.is_empty()
 	dozer_button.visible = not spectator_mode
 	fog_button.disabled = spectator_mode
-	controls_help.text = "Space pause/resume · Wheel zoom · WASD / middle-drag pan · Ctrl+middle-drag tilt · Minimap navigate" if spectator_mode else "Click/drag select · Right-click move/target · M T F C orders · Hold Shift ranges · Wheel zoom · Middle-drag pan · Ctrl+middle-drag tilt · F6 balance"
-	status.tooltip_text = controls_help.text.replace(" · ","\n")+"\nSelect all at this site: Ctrl+I Infantry · C Armor · D Drones · R Artillery · H Aviation · B Dozers"
+	var help_text := "Space pause/resume · Wheel zoom · WASD / middle-drag pan · Ctrl+middle-drag tilt · Minimap navigate" if spectator_mode else "Click/drag select · Right-click move/target · M T F C orders · Hold Shift ranges · Wheel zoom · Middle-drag pan · Ctrl+middle-drag tilt · F6 balance"
+	if controls_help.text != help_text:
+		controls_help.text = help_text
+		status.tooltip_text = help_text.replace(" · ","\n")+"\nSelect all at this site: Ctrl+I Infantry · C Armor · D Drones · R Artillery · H Aviation · B Dozers"
 	_update_hover()
 	if not stock_labels.is_empty():
 		stock_labels.steel.text = str(int(stock.get("steel",0)))

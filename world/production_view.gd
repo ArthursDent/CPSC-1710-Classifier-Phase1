@@ -2030,12 +2030,11 @@ func _sync_works(force := true) -> void:
 	var forces = world.forces
 	var has_terrain: bool = world.map_view.ground_material != null if world.Map.enabled else world.terrain != null
 	var stamp := [forces.works_revision,forces.field.road_revision,forces.field.structures.hash(),forces.field.road_cells.size(),forces.field.bridge_cells.size(),forces.work_sites.size(),forces.piece_poses.size(),forces.field.main_roads.size(),world.spectator_mode,has_terrain]
-	var has_enemy_mine_site := false
-	for site: Dictionary in forces.work_sites.values():
+	for cell: Vector2i in forces.work_sites: # Enemy mine sites show only while observed.
+		var site: Dictionary = forces.work_sites[cell]
 		if site.kind == "minefield" and site.get("side",forces.controlled_side) != forces.controlled_side:
-			has_enemy_mine_site = true
-			break
-	var dirty: bool = force or _works_stamp != stamp or has_enemy_mine_site
+			stamp.append(forces._observed({"position":site.get("position",Field.key_center(cell)),"kind":"minefield"}))
+	var dirty: bool = force or _works_stamp != stamp
 	if not dirty:
 		for cell: Vector2i in forces.work_sites:
 			if not work_nodes.has(cell):

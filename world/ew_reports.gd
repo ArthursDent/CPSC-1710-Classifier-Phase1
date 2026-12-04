@@ -33,16 +33,19 @@ func sync() -> void:
 			var label: Label3D = world._label("",Vector3.ZERO,24,COLOR)
 			nodes[id] = {"root":root,"ring":ring,"label":label}
 		var view: Dictionary = nodes[id]
-		var mesh: ImmediateMesh = view.ring.mesh
-		mesh.clear_surfaces()
-		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i in 64:
-			var a := float(i)*TAU/64
-			var b := float(i+1)*TAU/64
-			for corner: Vector2 in [Vector2(a,-0.6),Vector2(a,0.6),Vector2(b,0.6),Vector2(a,-0.6),Vector2(b,0.6),Vector2(b,-0.6)]:
-				var point: Vector2 = report.position+Vector2.from_angle(corner.x)*(float(report.radius)+corner.y)
-				mesh.surface_add_vertex(world.ground(point,1.2))
-		mesh.surface_end()
+		var shape := [report.position,report.radius]
+		if view.get("shape") != shape:
+			view.shape = shape
+			var mesh: ImmediateMesh = view.ring.mesh
+			mesh.clear_surfaces()
+			mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+			for i in 64:
+				var a := float(i)*TAU/64
+				var b := float(i+1)*TAU/64
+				for corner: Vector2 in [Vector2(a,-0.6),Vector2(a,0.6),Vector2(b,0.6),Vector2(a,-0.6),Vector2(b,0.6),Vector2(b,-0.6)]:
+					var point: Vector2 = report.position+Vector2.from_angle(corner.x)*(float(report.radius)+corner.y)
+					mesh.surface_add_vertex(world.ground(point,1.2))
+			mesh.surface_end()
 		view.label.position = world.ground(report.position,15)
 		var next_text := "EW · estimated UAV launch area\n±%d units · %ds" % [report.radius,ceili(report.remaining)] if report.has("remaining") else "Jammer on"
 		if view.label.text != next_text: view.label.text = next_text
