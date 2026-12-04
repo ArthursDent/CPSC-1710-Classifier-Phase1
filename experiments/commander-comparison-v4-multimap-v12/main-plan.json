@@ -4,16 +4,16 @@
   "purpose": "Main stage: 32 matched groups x 4 models x both sides = 256 runs (900 s Original/Two-site, 1800 s Fronts), Interface v12.",
   "created": "2026-12-03",
   "interface_version": "v12",
-  "authorization": "User authorized (2026-12-03) staged launch: wave 1 = first 64 cells (8 groups), then review per-decision cost and resume with a higher --limit. Cap $210 total; Qwen switched to qwen3.8-flash on Alibaba at medium effort (user 2026-12-04; no flex endpoint exists for it; old Qwen flex gave intermittent 404s). Run on the backup key (primary workspace monthly budget exhausted); MiniMax at LOW effort (not the validated medium).",
+  "authorization": "User authorized (2026-12-03) staged launch: wave 1 = first 64 cells (8 groups), then review per-decision cost and resume with a higher --limit. Cap $210 total; Qwen switched to qwen3.8-flash on Alibaba at medium effort (user 2026-12-04; no flex endpoint exists for it; old Qwen flex gave intermittent 404s). Run on the backup key (primary workspace monthly budget exhausted); MiniMax at LOW effort (not the validated medium). Run3 (user 2026-12-04): Qwen replaced by z-ai/glm-5.3-flash on Pareto Inference at medium effort, same $35 cap (Qwen reasoning filled the token cap at medium and low).",
   "models": [
     "openai/gpt-oss-20b",
-    "qwen/qwen3.8-flash",
+    "z-ai/glm-5.3-flash",
     "deepseek/deepseek-v4.1-flash-1017",
     "minimax/minimax-m3.1-flash"
   ],
   "providers": {
     "openai/gpt-oss-20b": "Darkbloom",
-    "qwen/qwen3.8-flash": "Alibaba",
+    "z-ai/glm-5.3-flash": "Pareto Inference",
     "deepseek/deepseek-v4.1-flash-1017": "Pearl Research",
     "minimax/minimax-m3.1-flash": "Fireworks"
   },
@@ -32,7 +32,7 @@
     },
     "per_model_max_cost_usd": {
       "openai/gpt-oss-20b": 12.0,
-      "qwen/qwen3.8-flash": 35.0,
+      "z-ai/glm-5.3-flash": 35.0,
       "deepseek/deepseek-v4.1-flash-1017": 36.0,
       "minimax/minimax-m3.1-flash": 85.0
     },
@@ -41,13 +41,12 @@
     "effort": "medium",
     "request_timeout_s": {
       "openai/gpt-oss-20b": 240,
-      "qwen/qwen3.8-flash": 240,
+      "z-ai/glm-5.3-flash": 240,
       "deepseek/deepseek-v4.1-flash-1017": 240,
       "minimax/minimax-m3.1-flash": 180
     },
     "effort_by_model": {
-      "minimax/minimax-m3.1-flash": "low",
-      "qwen/qwen3.8-flash": "low"
+      "minimax/minimax-m3.1-flash": "low"
     }
   },
   "groups": [

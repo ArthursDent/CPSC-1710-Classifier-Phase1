@@ -91,6 +91,21 @@
       "reasoning_supported": true,
       "verified_date": "2026-12-02"
     },
+    "z-ai/glm-5.3-flash": {
+      "developer": "Z.ai",
+      "country": "China",
+      "host": "Pareto Inference",
+      "endpoint_tag": "pareto-inference/nvfp4",
+      "quantization": "nvfp4",
+      "context_length": 1048576,
+      "max_completion_tokens": 131072,
+      "usd_per_m_in": 0.0375,
+      "usd_per_m_out": 0.125,
+      "usd_per_m_cache_read": 0.0075,
+      "structured_outputs": true,
+      "reasoning_supported": true,
+      "verified_date": "2026-12-04"
+    },
     "qwen/qwen3.8-flash": {
       "developer": "Alibaba",
       "country": "China",
