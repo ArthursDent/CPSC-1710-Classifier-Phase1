@@ -944,5 +944,76 @@ class PlaybookRAGTests(unittest.TestCase):
         self.assertIn("econ_worker_headroom", hints2)
 
 
+class UniformOrderFilter(unittest.TestCase):
+    def offers(self):
+        return {"orders": [
+            {"type": "launch_uav", "units": ["pilot"], "roles": ["fpv"], "sizes": ["small"], "targets": ["contact:near"]},
+            {"type": "launch_uav", "units": ["pilot"], "roles": ["isr"], "sizes": ["small"], "targets": ["outpost:north"]},
+            {"type": "launch_uav", "units": ["other"], "roles": ["fpv"], "sizes": ["small"], "targets": ["contact:far"]},
+            {"type": "fire_mission", "units": ["gun"], "targets": ["contact:near"], "ammunition": ["HE"], "salvos_min": 1, "salvos_max": 10},
+            {"type": "fire_mission", "units": ["gun2"], "targets": ["contact:near"], "ammunition": ["HE"], "salvos_min": 1, "salvos_max": 10},
+            {"type": "fire_mission", "units": ["gun"], "targets": ["outpost:north"], "ammunition": ["smoke"], "salvos_min": 1, "salvos_max": 10}], "unavailable": []}
+
+    def test_per_unit_offer_combinations_and_salvo_boundaries(self):
+        launch = {"type": "launch_uav", "units": ["pilot"], "role": "fpv", "target": "contact:near"}
+        fire = {"type": "fire_mission", "units": ["gun", "gun2"], "ammo": "HE", "target": "contact:near", "quantity": 4.0}
+        for order in [launch, fire, dict(fire, quantity=1), dict(fire, quantity=10), dict(fire, units=["gun"], ammo="smoke", target="outpost:north")]:
+            with self.subTest(valid=order):
+                self.assertEqual(helper.filter_orders([order], self.offers()), ([order], []))
+        invalid = [dict(launch, target="contact:far"), dict(launch, target="contact:stale"),
+                   dict(launch, role="attack"), dict(launch, size="large"), dict(launch, units=["pilot", "other"]),
+                   dict(fire, units=["gun", "reloading"]), dict(fire, units=["gun", "gun"]),
+                   dict(fire, target="outpost:north"), dict(fire, quantity=0), dict(fire, quantity=11),
+                   dict(fire, quantity=True), dict(fire, quantity=1.5), dict(fire, quantity=float("nan"))]
+        for order in invalid:
+            with self.subTest(invalid=order):
+                kept, blocked = helper.filter_orders([order], self.offers())
+                self.assertEqual(kept, [])
+                self.assertEqual(len(blocked), 1)
+                self.assertIs(blocked[0]["proposed_order"], order)
+        other = {"type": "attack_objective", "units": ["infantry"], "target": "outpost:north"}
+        self.assertEqual(helper.filter_orders([other], self.offers()), ([other], []))
+
+    def test_launch_consumption_and_legal_fire_replacement(self):
+        launch = {"type": "launch_uav", "units": ["pilot"], "role": "fpv", "target": "contact:near"}
+        fire = {"type": "fire_mission", "units": ["gun"], "ammo": "HE", "target": "contact:near"}
+        batch = [dict(launch, target="contact:far"), launch, dict(launch),
+                 dict(launch, role="isr", target="outpost:north"), fire, dict(fire, quantity=2)]
+        before = json.dumps((batch, self.offers()), sort_keys=True)
+        kept, blocked = helper.filter_orders(batch, self.offers())
+        self.assertEqual(kept, batch[1:2] + batch[3:])
+        self.assertEqual([b["index"] for b in blocked], [0, 2])
+        self.assertEqual(json.dumps((batch, self.offers()), sort_keys=True), before)
+
+    def test_same_help_for_every_backend_and_rag_with_raw_proposals_and_feedback(self):
+        proposals = [
+            {"type": "launch_uav", "units": ["pilot"], "role": "fpv", "target": "contact:stale", "ammo": None},
+            {"type": "fire_mission", "units": ["reloading"], "ammo": "HE", "target": "contact:near"},
+            {"type": "fire_mission", "units": ["gun"], "ammo": "HE", "target": "contact:near"}]
+        expected = None
+        models = ["openai/gpt-oss-20b", "z-ai/glm-5.3-flash", "qwen/qwen3.8-flash", "minimax/minimax-m3.1-flash", "deepseek/deepseek-v4.1-flash-1017", "meta-llama/llama-4-scout"]
+        for model in models:
+            for rag in [False, True]:
+                with self.subTest(model=model, rag=rag):
+                    commander = DroppedConnections._commander(self, [json.dumps({"orders": proposals, "annotation": "x", "notes": ""})])
+                    commander.limits['playbook'] = rag
+                    commander.backends[0].model = model
+                    request = DroppedConnections._request(self)
+                    request['actions'] = self.offers()
+                    result = commander.decide(request)
+                    self.assertEqual(result['orders'], proposals[2:])
+                    self.assertEqual(result['order_filter']['proposed_orders'], proposals)
+                    self.assertEqual([b['index'] for b in result['order_filter']['blocked_orders']], [0, 1])
+                    self.assertEqual(result['order_filter']['version'], helper.ORDER_FILTER_VERSION)
+                    self.assertEqual(commander.info()['order_filter_version'], helper.ORDER_FILTER_VERSION)
+                    if expected is None: expected = result['order_filter']
+                    self.assertEqual(result['order_filter'], expected)
+                    memory = commander.matches['m']
+                    self.assertEqual(memory.history[-1]['orders'], result['orders'])
+                    prompt = helper.build_user(memory, request['observation'], request['actions'], request['context'], [], playbook=rag)
+                    self.assertIn('HELPER BLOCKED PREVIOUS PROPOSALS (not sent', prompt)
+                    self.assertIn('contact:stale', prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

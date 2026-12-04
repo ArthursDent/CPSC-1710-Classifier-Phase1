@@ -70,7 +70,7 @@ func style_brief() -> String:
 func describe() -> Dictionary:
 	return {"id":ID,"version":VERSION,"personality":{"name":personality,"focus":focus,"brief":style_brief()},"mission":mission,"rules":rules,
 		"helper":{"backend":helper.get("backend",""),"model":helper.get("model",""),"version":helper.get("version",""),
-			"effort":helper.get("effort",""),"error":helper.get("error","")}}
+			"effort":helper.get("effort",""),"order_filter_version":helper.get("order_filter_version",""),"error":helper.get("error","")}}
 
 func decide(observation: Dictionary, actions: Dictionary, context: Dictionary) -> Dictionary:
 	var reply := request("POST","/decide",{"match_id":match_id,"personality":style_brief(),"mission":mission,"rules":rules,
@@ -91,7 +91,7 @@ func _choice(reply: Dictionary) -> Dictionary:
 	if budget.is_empty(): spent += float(usage.get("cost",0.0))
 	return {"orders":orders,"annotation":reply.get("annotation",""),
 		"meta":{"notes":reply.get("notes",""),"backend":reply.get("backend",""),"model":reply.get("model",""),
-			"usage":usage,"seconds":reply.get("seconds",0.0),"budget":budget,"dropped_fields":int(reply.get("dropped_fields",0))}}
+			"usage":usage,"seconds":reply.get("seconds",0.0),"budget":budget,"dropped_fields":int(reply.get("dropped_fields",0)),"order_filter":reply.get("order_filter",{})}}
 
 # Live transport: every poll does bounded work and never sleeps or waits for a
 # socket. Headless decide() remains blocking for deterministic record/replay.

@@ -44,6 +44,8 @@ retrieve_playbook_hints = _playbook_module.retrieve_hints
 format_playbook_hints = _playbook_module.format_hints
 PRIMER = (HERE / "primer.md").read_text(encoding="utf-8")
 VERSION = "0.1"
+ORDER_FILTER_VERSION = "offers-v1"
+TARGET_TYPES = {"launch_uav", "fire_mission"}
 OPENROUTER_MODEL = os.environ.get("COMMANDER_OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
 ANTHROPIC_MODEL = os.environ.get("COMMANDER_ANTHROPIC_MODEL", "claude-haiku-5-5")
 EFFORT = os.environ.get("COMMANDER_EFFORT", "medium")
@@ -144,6 +146,54 @@ def clean_order(order):
         else:
             dropped += 1
     return kept, dropped
+
+
+def filter_orders(orders, available_actions):
+    """Use identical current offers for every caller; never choose a replacement order."""
+    kept, blocked, launched = [], [], set()
+    offers = available_actions['orders']
+    for index, order in enumerate(orders):
+        kind = order.get('type')
+        if kind not in TARGET_TYPES:
+            kept.append(order)
+            continue
+        units = order.get('units')
+        reason = ''
+        if (not isinstance(units, list) or not units or
+                any(not isinstance(u, str) for u in units) or len(set(units)) != len(units)):
+            reason = 'Choose distinct unit IDs'
+        elif kind == 'launch_uav' and len(units) != 1:
+            reason = 'Launch needs exactly one operator'
+        else:
+            count = order.get('quantity', 1)
+            if kind == 'fire_mission' and (isinstance(count, bool) or
+                    not isinstance(count, (int, float)) or not 1 <= count <= 10 or count != int(count)):
+                reason = 'Salvos must be a finite whole number'
+            else:
+                for unit in units:
+                    matches = [a for a in offers if a['type'] == kind and
+                               unit in a.get('units', []) and order.get('target') in a.get('targets', [])]
+                    if kind == 'launch_uav':
+                        matches = [a for a in matches if order.get('role') in a.get('roles', []) and
+                                   order.get('size', 'small') in a.get('sizes', [])]
+                    else:
+                        matches = [a for a in matches if order.get('ammo') in a.get('ammunition', []) and
+                                   a.get('salvos_min', 1) <= count <= a.get('salvos_max', 10)]
+                    if not matches:
+                        reason = 'No current offer matches this unit and parameters'
+                        break
+            if not reason and kind == 'launch_uav':
+                key = (units[0], order.get('role'))
+                if key in launched:
+                    reason = 'Operator already launched this role earlier in this response'
+                else:
+                    launched.add(key)
+        if reason:
+            blocked.append(dict(index=index, proposed_order=order, reason=reason))
+        else:
+            kept.append(order)
+    return kept, blocked
+
 
 
 class ProviderError(Exception):
@@ -618,6 +668,7 @@ class Memory:
     def __init__(self):
         self.notes = ""
         self.history = []  # [{"time", "orders", "annotation", "results"}]
+        self.blocked_orders = []
         self.reference = None
 
 
@@ -738,6 +789,9 @@ def state_summary(observation):
 
 def build_user(memory, observation, actions, context, results, playbook=False):
     lines = []
+    if memory.blocked_orders:
+        lines.append("HELPER BLOCKED PREVIOUS PROPOSALS (not sent to the game): " + "; ".join(
+            "%s (%s)" % (_describe(b["proposed_order"]), b["reason"]) for b in memory.blocked_orders))
     if memory.history:
         nonempty = [past for past in memory.history if past.get("orders")]
         waits_since = 0
@@ -825,6 +879,7 @@ class Commander:
             return {"backend": backend.name, "model": backend.model, "version": VERSION, "effort": self.limits.get("effort", EFFORT),
                     "provider": self.limits.get("provider") or "",
                     "playbook": bool(self.limits.get("playbook")),
+                    "order_filter_version": ORDER_FILTER_VERSION,
                     "spent": round(self.spent, 4), "calls": self.calls,
                     "budget": self.budget.describe() if self.budget else {}}
         except ProviderError as error:
@@ -944,7 +999,9 @@ class Commander:
         if reply is None:
             raise ProviderError("Model reply was not JSON: %s" % text[:200])
         cleaned = [clean_order(order) for order in reply.get("orders", [])]
-        orders = [order for order, _ in cleaned]
+        proposed = [order for order, _ in cleaned]
+        orders, blocked = filter_orders(proposed, request["actions"])
+        memory.blocked_orders = blocked
         dropped_fields = sum(n for _, n in cleaned)
         memory.notes = reply.get("notes", "")[:1500]
         memory.history.append({"time": round(request["observation"]["time"]), "orders": orders,
@@ -960,6 +1017,7 @@ class Commander:
             match_id, request["observation"]["time"], len(orders), usage["input_tokens"], usage["output_tokens"],
             usage["cost"], self.spent, self.calls, seconds), flush=True)
         return {"orders": orders, "annotation": reply.get("annotation", ""), "notes": memory.notes, "dropped_fields": dropped_fields,
+                "order_filter": {"version": ORDER_FILTER_VERSION, "proposed_orders": reply.get("orders", []), "blocked_orders": blocked},
                 "backend": backend.name, "model": backend.model, "usage": usage, "seconds": round(seconds, 2),
                 "budget": self.budget.describe() if self.budget else {}}
 
