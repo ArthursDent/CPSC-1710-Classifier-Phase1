@@ -34,11 +34,13 @@ const PROJECTILE_SPEED_M := 600.0 # Matches the world's tracer speed, so tracers
 static var MAX_HIT_CHANCE := 0.98
 static var HILL_ACCURACY := 1.15
 static var VEHICLE_SUPPRESSION_WEIGHT := 0.5
-static var INFANTRY_BUILD := 20.0
-static var INFANTRY_L2_BUILD := 10.0
-static var INFANTRY_L3_BUILD := 6.0
+static var INFANTRY_BUILD := 10.0
+static var INFANTRY_L2_BUILD := 5.0
+static var INFANTRY_L3_BUILD := 3.0
 static var INFANTRY_CAP := 50.0
-static var INFANTRY_RECOVER := 5.0
+static var INFANTRY_RECOVER := 50.0/15.0
+const SUPPRESSION_SOURCE_SECONDS := 2.0
+const ACTIVE_SHOOTER_SECONDS := 2.0
 static var WOODS_EDGE_SIGHT_M := 25.0
 static var WOODS_FIRE_REVEAL_SECONDS := 3.0
 static var FULL_ACCURACY_RANGE := 0.25 # Share of weapon range with full accuracy.
@@ -52,11 +54,11 @@ static var AIR_SUPPRESSION_WEIGHT := 6.0
 const XP_LEVELS := [0.0, 100.0, 300.0] # Total XP to reach Level 1, 2, 3.
 const ACCURACY_BY_LEVEL := [1.0, 1.15, 1.3]
 const COVER_USE_BY_LEVEL := [0.6, 0.8, 0.95]
-static var BASELINE := {"build":20.0, "cap":50.0, "recover":5.0}
+static var BASELINE := {"build":10.0, "cap":50.0, "recover":50.0/15.0}
 const PROFILES := [
-	{"build":20.0, "cap":50.0, "recover":5.0},
-	{"build":10.0, "cap":37.5, "recover":7.5},
-	{"build":6.0, "cap":30.0, "recover":10.0},
+	{"build":10.0, "cap":50.0, "recover":50.0/15.0},
+	{"build":5.0, "cap":37.5, "recover":5.0},
+	{"build":3.0, "cap":30.0, "recover":100.0/15.0},
 ]
 # Share of hit chance and suppression removed when the cover is used.
 static var COVER := {"Hills":0.2, "Woods":0.3, "Mountain":0.4, "Building":0.5, "Wall":0.5, "Dug in":0.5, "Trench":0.5, "Bunker":0.75}
@@ -79,14 +81,14 @@ static func apply_settings(settings: Dictionary) -> void:
 	NEAR_MISS_M = maxf(0.0,settings.get("near_miss_m",5.0))
 	MISS_SCATTER_M = maxf(0.0,settings.get("miss_scatter_m",15.0))
 	EFFECTIVE_WINDOW = maxf(0.01,settings.get("suppression_window",5.0))
-	INFANTRY_BUILD = maxf(0.0,settings.get("infantry_suppression_build",20.0))
-	INFANTRY_L2_BUILD = maxf(0.0,settings.get("infantry_l2_suppression_build",10.0))
-	INFANTRY_L3_BUILD = maxf(0.0,settings.get("infantry_l3_suppression_build",6.0))
+	INFANTRY_BUILD = maxf(0.0,settings.get("infantry_suppression_build",10.0))
+	INFANTRY_L2_BUILD = maxf(0.0,settings.get("infantry_l2_suppression_build",5.0))
+	INFANTRY_L3_BUILD = maxf(0.0,settings.get("infantry_l3_suppression_build",3.0))
 	INFANTRY_CAP = clampf(settings.get("infantry_suppression_cap",50.0),0.0,50.0)
-	INFANTRY_RECOVER = maxf(0.0,settings.get("infantry_suppression_recover",5.0))
-	BASELINE = {"build":maxf(0.0,settings.get("general_suppression_build",20.0)),
+	INFANTRY_RECOVER = maxf(0.0,settings.get("infantry_suppression_recover",50.0/15.0))
+	BASELINE = {"build":maxf(0.0,settings.get("general_suppression_build",10.0)),
 		"cap":clampf(settings.get("general_suppression_cap",50.0),0.0,50.0),
-		"recover":maxf(0.0,settings.get("general_suppression_recover",5.0))}
+		"recover":maxf(0.0,settings.get("general_suppression_recover",50.0/15.0))}
 	WOODS_EDGE_SIGHT_M = maxf(0.0,settings.get("woods_edge_sight_m",25.0))
 	WOODS_FIRE_REVEAL_SECONDS = maxf(0.0,settings.get("woods_fire_reveal_seconds",3.0))
 	FORTIFIED_DRONE_HIT = clampf(settings.get("fortified_drone_hit",0.8),0.0,1.0)
@@ -123,7 +125,7 @@ static func profile(unit: Dictionary) -> Dictionary:
 	var lvl := unit_level(unit)
 	var base: Dictionary = PROFILES[lvl-1]
 	var build := INFANTRY_BUILD if lvl == 1 else (INFANTRY_L2_BUILD if lvl == 2 else INFANTRY_L3_BUILD)
-	return {"build":build,"cap":base.cap*INFANTRY_CAP/50.0,"recover":base.recover*INFANTRY_RECOVER/5.0}
+	return {"build":build,"cap":base.cap*INFANTRY_CAP/50.0,"recover":base.recover*INFANTRY_RECOVER/(50.0/15.0)}
 
 
 static func members(unit: Dictionary) -> int:
@@ -141,7 +143,46 @@ static func accuracy(unit: Dictionary) -> float:
 
 static func suppressible(unit: Dictionary) -> bool:
 	var kind: String = unit.get("kind","")
-	return kind == "rifle" or (kind in ["technical","armored_car","105mm","M777","delivery_truck"] and float(unit.get("armor",1.0 if kind == "armored_car" else 0.0)) <= 0.0)
+	return kind == "rifle" or (kind in ["technical","armored_car","mortar","105mm","M777","delivery_truck"] and float(unit.get("armor",1.0 if kind == "armored_car" else 0.0)) <= 0.0)
+
+
+static func tunnel_vision(unit: Dictionary) -> bool:
+	return suppressible(unit) and unit.get("kind","") != "delivery_truck" and float(unit.get("suppression",0.0)) > 0.0
+
+
+static func vision_degrees(unit: Dictionary) -> float:
+	if not tunnel_vision(unit): return 360.0
+	return lerpf(360.0,60.0,clampf(float(unit.suppression)/maxf(float(profile(unit).cap),0.001),0.0,1.0))
+
+
+static func within_vision(unit: Dictionary, point: Vector2) -> bool:
+	var direction: Vector2 = unit.get("suppression_direction",unit.get("watch_direction",Vector2.LEFT))
+	return absf(direction.angle_to(unit.position.direction_to(point))) <= deg_to_rad(vision_degrees(unit)*0.5)+0.000001
+
+
+# Keep the last source direction during recovery; ties retain the existing source.
+static func step_sources(unit: Dictionary, clock: float) -> void:
+	var sources: Array = unit.get("suppression_sources",[])
+	var weights := {}
+	var positions := {}
+	for i in range(sources.size()-1,-1,-1):
+		var source: Array = sources[i]
+		if clock-float(source[0]) > SUPPRESSION_SOURCE_SECONDS:
+			sources.remove_at(i)
+		else:
+			weights[source[1]] = float(weights.get(source[1],0.0))+float(source[2])
+			if not positions.has(source[1]): positions[source[1]] = source[3]
+	if sources.is_empty(): unit.erase("suppression_sources")
+	else: unit["suppression_sources"] = sources
+	var strongest: String = unit.get("suppression_source","")
+	var strength := float(weights.get(strongest,0.0))
+	for id: String in weights:
+		if float(weights[id]) > strength+0.000001:
+			strongest = id
+			strength = weights[id]
+	if strength > 0.0 and not unit.position.is_equal_approx(positions[strongest]):
+		unit["suppression_source"] = strongest
+		unit["suppression_direction"] = unit.position.direction_to(positions[strongest])
 
 
 static func penalty(unit: Dictionary) -> float:
@@ -179,6 +220,7 @@ static func damage_per_hit(shooter: Dictionary, rate: float, interval: float) ->
 static func step_suppression(unit: Dictionary, clock: float, delta: float, stopped := FIRE_STOPPED) -> void:
 	if not suppressible(unit):
 		return
+	step_sources(unit,clock)
 	var events: Array = unit.get("fire_events",[])
 	var total := 0.0
 	var weighted_rate := 0.0
@@ -201,11 +243,18 @@ static func step_suppression(unit: Dictionary, clock: float, delta: float, stopp
 	else:
 		meter -= rules.recover*delta
 	unit["suppression"] = clampf(meter,0.0,rules.cap)
+	if unit.suppression <= 0.0:
+		unit.erase("suppression_direction")
+		unit.erase("suppression_source")
 
 
-static func add_event(unit: Dictionary, clock: float, weight: float, rate_scale := 1.0) -> void:
+static func add_event(unit: Dictionary, clock: float, weight: float, rate_scale := 1.0, source := "", from := Vector2.ZERO) -> void:
 	if not suppressible(unit) or weight <= 0.0:
 		return
 	var events: Array = unit.get("fire_events",[])
 	events.append([clock,weight*(1.0 if unit.get("kind","") == "rifle" else VEHICLE_SUPPRESSION_WEIGHT),clampf(rate_scale,0.0,1.0)])
 	unit["fire_events"] = events
+	if source != "":
+		var sources: Array = unit.get("suppression_sources",[])
+		sources.append([clock,source,weight,from])
+		unit["suppression_sources"] = sources

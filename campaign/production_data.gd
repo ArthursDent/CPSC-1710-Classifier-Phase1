@@ -151,7 +151,7 @@ const DEFAULT_PRODUCTS := {
 		"sheet":{"weapon":"Rifle","damage":"Non-armor-piercing","attack":4,"rate":"1.25 per second","shots_per_second":1.25,"armor":"unarmored","range":400,"observation":600,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50,"suppression":1}},
 	"drone_infantry": {"name":"Drone Infantry", "cost":75.0, "seconds":40.0, "building":"barracks", "requires":["uav_factory"],
 		"sim":{"kind":"rifle","drone":true}, "members":4, "health":160.0, "personnel":8,
-		"sheet":{"weapon":"FPV drone","damage":"Armor-piercing","attack":25,"rate":"1 in air at a time","shots_per_second":1.0,"armor":"unarmored","range":1200,"observation":1500,"targets":"All types","armor_pen":50}},
+		"sheet":{"weapon":"FPV drone","damage":"Armor-piercing","attack":125,"rate":"1 in air at a time","shots_per_second":1.0,"armor":"unarmored","range":1200,"observation":1500,"targets":"All types","armor_pen":50}},
 	# Commander (user, 2026-11-22): one unarmed officer, recruited at once from any Barracks. Embeds in a unit
 	# (Ctrl+G / Ctrl+1-9) and earns experience as that group kills. Stats are editable in the Infantry workbook tab.
 	"commander": {"name":"Commander", "cost":150.0, "seconds":10.0, "building":"barracks", "requires":[],
@@ -260,8 +260,8 @@ const DEFAULT_SETTINGS := {
 	"hill_accuracy":1.15, "hill_cover":0.2, "vehicle_suppression_weight":0.5, "artillery_rate_scale":0.5,
 	"artillery_lay_seconds":8.0, "artillery_recover_seconds":5.0,
 	"moving_target_accuracy":0.7, "max_hit_chance":0.98, "near_miss_m":5.0, "miss_scatter_m":15.0, "suppression_window":5.0,
-	"infantry_suppression_cap":50.0, "infantry_suppression_build":20.0, "infantry_l2_suppression_build":10.0, "infantry_l3_suppression_build":6.0, "infantry_suppression_recover":5.0,
-	"general_suppression_cap":50.0, "general_suppression_build":20.0, "general_suppression_recover":5.0,
+	"infantry_suppression_cap":50.0, "infantry_suppression_build":10.0, "infantry_l2_suppression_build":5.0, "infantry_l3_suppression_build":3.0, "infantry_suppression_recover":50.0/15.0,
+	"general_suppression_cap":50.0, "general_suppression_build":10.0, "general_suppression_recover":50.0/15.0,
 	"woods_edge_sight_m":25.0, "woods_fire_reveal_seconds":3.0,
 	"woods_settle_seconds":3.0, "woods_settle_l2_seconds":2.0, "woods_settle_l3_seconds":1.0,
 	"fortified_drone_hit":0.8, "fortified_apache_gun_hit":0.4, "fortified_apache_missile_hit":0.8,

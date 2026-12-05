@@ -32,7 +32,7 @@ var ground_material: ShaderMaterial
 const METRES_PER_UNIT := 4000.0/960.0
 const SHIFT := Map.TRANSLATION
 const GRID_M := 20.0
-const GROUND_COLORS := {"Open": Color(0.32,0.39,0.22), "Woods": Color(0.18,0.29,0.14), "Hills": Color(0.43,0.44,0.27), "Mountain": Color(0.43,0.41,0.36)}
+const GROUND_COLORS := {"Open": Color(0.32,0.39,0.22), "Woods": Color(0.18,0.29,0.14), "Hills": Color(0.43,0.44,0.27), "Mountain": Color(0.43,0.41,0.36), "River": Color(0.27,0.24,0.18)} # River: a fronts ravine
 var tree_positions := PackedVector2Array()
 var rock_positions := PackedVector2Array() # Metres, like tree_positions.
 var terrain_vertices := PackedVector3Array()
@@ -373,7 +373,7 @@ func _build_trees(layout: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2251126
 	var transforms: Array[Transform3D] = []
-	for area in layout.capture_area_terrain:
+	for area in ([] if Map.fronts else layout.capture_area_terrain):
 		for patch in area.woodland_patches:
 			var center := Map.point(patch.center)*METRES_PER_UNIT
 			var radii := Vector2(patch.radii[0],patch.radii[1])
@@ -385,7 +385,7 @@ func _build_trees(layout: Dictionary) -> void:
 				var size := rng.randf_range(13,22)
 				transforms.append(Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*size),_position(m)))
 	# The drawn woods: one tree to about 400 square metres.
-	for outline: Array in Map.definition().placement.map_edit_20261126.woods_m+Map.hub_edit().woods_m:
+	for outline: Array in Map.wood_outlines():
 		var box := Rect2(Map.point(outline[0])*METRES_PER_UNIT,Vector2.ZERO)
 		for vertex: Array in outline: box = box.expand(Map.point(vertex)*METRES_PER_UNIT)
 		for i in int(box.get_area()/400.0):

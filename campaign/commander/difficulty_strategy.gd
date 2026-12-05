@@ -287,8 +287,7 @@ func _works(seen: Dictionary, budget: Array, _notes: Array) -> Array:
 	# Only construct the one position allocated to a distinct defender; no empty trench chain.
 	for site: Dictionary in seen.own.sites:
 		if not defenders.values().has(site.id) or site.state == "built" or not site.get("eligible",false) or not _safe(site.position,seen): continue
-		var cost: float = 0.0 if site.state == "under_way" else float(Data.WORKS[site.works[0]].cost)
-		if site.works[0] == "trench": cost *= preload("res://campaign/battlefield.gd").PIECE_FRACTION
+		var cost: float = 0.0 if site.state == "under_way" else preload("res://campaign/production.gd").work_cost(site.works[0])
 		if budget[0] < cost+UNIT_RESERVE: continue
 		budget[0] -= cost
 		counters.works_orders += 1

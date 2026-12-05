@@ -97,6 +97,6 @@ This is conservative ledger spending, including probes, interrupted requests and
 unknown outcomes, rather than all confirmed billing. No model win obtained.
 Do not treat the unused allowance as authorization to restart.
 
-[Final handover](handoff-20261129-model-tests.md) records all outcomes, changes,
+[Final handover](archive/handoff-20261129-model-tests.md) records all outcomes, changes,
 checks, evidence and one next action: evaluate the completed recordings with
 the user before selecting another experiment. Nothing staged or committed.

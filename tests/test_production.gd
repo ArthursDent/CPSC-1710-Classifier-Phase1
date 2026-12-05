@@ -103,6 +103,11 @@ func _rules() -> void:
 	done = p.step(65.0)
 	check(done.size() == 3 and done.all(func(d): return d.product == "infantry"),"65 s finishes three 20 s jobs")
 	check(absf(p.buildings[id].queue[0].remaining-15.0) < 0.0001,"Leftover time carries into the fourth job")
+	# A finished unit with no room to deploy is refunded like a cancel: its gold and its crew.
+	var gold_before: float = economy.gold
+	var crew_before: float = economy.working_age
+	p.refund(id,done[0],economy)
+	check(done[0].personnel == 12 and economy.gold == gold_before+50.0 and economy.working_age == crew_before+12.0,"Undeployable unit refunds 50g and 12 crew: %.0f g, %.0f crew" % [economy.gold-gold_before,economy.working_age-crew_before])
 	# Requirement is met by an operational UAV Factory.
 	check(p.queue_error(id,"drone_infantry",500.0) == "","UAV Factory unlocks Drone Infantry")
 	# Forces: produced units carry the sheet's formation size, health and abilities.

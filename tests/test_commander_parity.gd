@@ -7,6 +7,7 @@ const World = preload("res://shared/world.gd")
 const Match = preload("res://campaign/commander/match.gd")
 const Scripted = preload("res://campaign/commander/scripted_commander.gd")
 const Orders = preload("res://campaign/commander/orders.gd")
+const Production = preload("res://campaign/production.gd")
 const Balance = preload("res://campaign/balance.gd")
 const Diplomacy = preload("res://campaign/diplomacy.gd")
 var failures := 0
@@ -67,6 +68,12 @@ func run_side(side: String) -> Dictionary:
 	var apc: String = spawn.call("apc",open_near(home+Vector2(25,30)),red)
 	var company_a: String = spawn.call("infantry",open_near(home+Vector2(0,45)),red)
 	var company_b: String = spawn.call("infantry",open_near(home+Vector2(15,45)),red)
+	roster[company_a]["suppression"] = f.Combat.profile(roster[company_a]).cap
+	roster[company_a]["suppression_direction"] = Vector2.UP
+	var suppressed_view: Dictionary = m.observation(side,null,orders).own.units.filter(func(u): return u.id == company_a)[0]
+	check(suppressed_view.personal_vision_degrees == 60.0 and suppressed_view.personal_vision_direction == Vector2.UP,"Both commander views report own cone width and direction")
+	roster[company_a].suppression = 0.0
+	roster[company_a].erase("suppression_direction")
 	roster[chinook].landed = false
 	var obs: Dictionary = m.observation(side,null,orders)
 	var legal: Array = Orders.available(obs).orders.map(func(o): return o.type)
@@ -149,6 +156,17 @@ func run_side(side: String) -> Dictionary:
 	out["dozer_work_accepted"] = work.status == "accepted"
 	out["dozer_work_cost"] = snappedf(gold_before-bank.gold,0.01)
 	out["work_reason"] = work.reason
+
+	# An Anti-Air Battery needs and spends one Advanced Munition, as the player's placement does.
+	# Only Red is offered structures here; world Blue builds through the player's queue.
+	if not red: return out
+	bank.stockpiles["advanced_munitions"] = 0
+	var no_round: Dictionary = orders.execute({"type":"build_structure","units":[dozer],"kind":"antiair_battery"},m.observation(side,null,orders),f,7.0,side_state)
+	bank.stockpiles["advanced_munitions"] = 1
+	var battery: Dictionary = orders.execute({"type":"build_structure","units":[dozer],"kind":"antiair_battery"},m.observation(side,null,orders),f,8.0,side_state)
+	out["battery_needs_round"] = no_round.reason == "Needs 1 Advanced Munitions"
+	out["battery_spends_round"] = battery.status == "accepted" and int(bank.stockpiles.advanced_munitions) == 0
+	out["battery_reason"] = battery.reason
 	return out
 
 func _run() -> void:
@@ -157,13 +175,15 @@ func _run() -> void:
 	check(Balance.load_workbook(),"Workbook loads")
 	var red: Dictionary = run_side("red")
 	var blue: Dictionary = run_side("blue")
-	for key: String in red:
-		check(red[key] == blue.get(key),"Red and blue agree on %s: red %s, blue %s" % [key,red[key],blue.get(key)])
+	for key: String in blue:
+		check(red[key] == blue[key],"Red and blue agree on %s: red %s, blue %s" % [key,red[key],blue.get(key)])
 	for key in ["catalogue_return_to_base","catalogue_land","catalogue_board","catalogue_unload","observed_aircraft","land","land_rejects_infantry","board","unload","unload_empty_rejected","return","repaired","export_offered","export","export_minimum","dozer_work_accepted","cancel_offered","cancel_export","cancel_again_rejected"]:
 		check(red.get(key,false) == true and blue.get(key,false) == true,"%s works for both sides (%s / %s)" % [key,red.get(key),blue.get(key)])
 	check(red.observed_capacity == 24 and red.observed_load == 24 and red.dozer_role == "builder","Observation shows capacity 24, load 24 and the Bulldozer as a builder")
 	check(red.hellfire_damage > 40.0 and red.hellfire_ammo == 7,"Hellfire did its damage for both sides: %s" % red.hellfire_damage)
 	check(red.building_class == "building" and red.building_type_factor == 1.0 and red.building_armor == 0.0 and blue.building_class == "building" and blue.building_armor == 0.0,"Both sides classify their buildings the same way (no armor, no off-target penalty): %s %s %s" % [red.building_class,red.building_type_factor,red.building_armor])
+	check(is_equal_approx(red.dozer_work_cost,snappedf(Production.work_cost("wall"),0.01)),"A commander's wall piece costs what the player pays: %s vs %s" % [red.dozer_work_cost,Production.work_cost("wall")])
+	check(red.battery_needs_round and red.battery_spends_round,"A commander's Anti-Air Battery needs and spends an Advanced Munition: %s" % red.battery_reason)
 	check(red.export_gold == blue.export_gold,"Both sides paid the same export agreement fee: %s" % red.export_gold)
 	if failures == 0: print("PASS: red and blue commanders share order catalogue and rules for aircraft, transports, Bulldozer works and exports")
 	quit(1 if failures else 0)

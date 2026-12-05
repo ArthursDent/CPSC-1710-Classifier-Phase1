@@ -58,6 +58,13 @@ func _spend_materials(id: String, inputs: Dictionary, economy) -> bool:
 	return true
 
 # Cancelled or undeployable orders return their materials where they came from.
+# Gold and seconds for one placed work: a 5 m piece for walls, trenches, minefields and roads.
+static func work_cost(kind: String) -> float:
+	return float(Data.WORKS[kind].cost)*(Battlefield.PIECE_FRACTION if Battlefield.is_fine_kind(kind) else 1.0)
+
+static func work_seconds(kind: String) -> float:
+	return float(Data.WORKS[kind].seconds)*(Battlefield.PIECE_FRACTION if Battlefield.is_fine_kind(kind) else 1.0)
+
 func refund_materials(id: String, inputs: Dictionary, economy) -> void:
 	if not buildings.has(id) or not uses_store(buildings[id]):
 		economy.refund_stockpile(inputs)
@@ -661,6 +668,13 @@ func cancel(id: String, index: int, economy) -> bool:
 		return false
 	var item: Dictionary = buildings[id].queue[index]
 	buildings[id].queue.remove_at(index)
+	refund(id,item,economy)
+	return true
+
+# Returns everything an ordered unit took: gold, a Miner's price tier, materials and crew.
+func refund(id: String, item: Dictionary, economy) -> void:
+	if item.get("free",false): # A mine's included Miner was never paid for.
+		return
 	economy.gold += paid_cost(item)
 	if item.get("product","") == "miner" and "miners_bought" in economy:
 		economy.miners_bought = maxi(0,economy.miners_bought-1) # A cancelled Miner frees its price tier.
@@ -669,7 +683,6 @@ func cancel(id: String, index: int, economy) -> bool:
 		economy.refund_working_age(int(item.get("personnel",0)),self)
 	elif economy.has_method("refund_population"):
 		economy.refund_population(int(item.get("personnel",0)))
-	return true
 
 # Advance every building; returns finished units as {"building","product","at" (the bay),"rally","rally_set","inputs"}.
 # World callers pass stopped workers with position/project fields. Isolated rule
@@ -770,7 +783,7 @@ func step(delta: float, builders: Variant = null, economy = null) -> Array:
 			building.queue.pop_front()
 			finished.append({"building":building.id,"kind":building.kind,"product":item.product,"at":bay_point(building.kind,building.position),
 				"rally":building.rally,"rally_set":building.rally_set,"inputs":item.get("inputs",{}),
-				"upgrade":item.get("upgrade",""),"training":item.get("training",0.0),"gold_cost":paid_cost(item)})
+				"upgrade":item.get("upgrade",""),"training":item.get("training",0.0),"gold_cost":paid_cost(item),"personnel":int(item.get("personnel",0))})
 	return finished
 
 func munitions_supply_running() -> bool:

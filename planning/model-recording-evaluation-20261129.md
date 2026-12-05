@@ -2,7 +2,7 @@
 
 Neither model won. Mini demonstrated recovery and longer survival in this pair of games; GPT-OSS demonstrated an enemy-outpost capture. These are different observed strengths, not a statistically supported model ranking.
 
-This is the requested offline evaluation of the [final handover](handoff-20261129-model-tests.md). Acceptance: reconcile every Blue order in both completed recordings, verify purchases against final production, trace captures and sampled movement/assignments, and separate interface limits from tactical interpretation. Passed. No paid calls, runner launches, gameplay edits or allowance resets.
+This is the requested offline evaluation of the [final handover](archive/handoff-20261129-model-tests.md). Acceptance: reconcile every Blue order in both completed recordings, verify purchases against final production, trace captures and sampled movement/assignments, and separate interface limits from tactical interpretation. Passed. No paid calls, runner launches, gameplay edits or allowance resets.
 
 ## Comparable setup and results
 

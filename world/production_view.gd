@@ -1187,10 +1187,10 @@ Any dry ground takes a road: click one 5 m piece, or hold Ctrl and drag a straig
 
 # Gold and seconds for one placement: a 5 m piece for walls, trenches and minefields.
 func work_cost(kind: String) -> float:
-	return float(Data.WORKS[kind].cost)*(Field.PIECE_FRACTION if Field.is_fine_kind(kind) else 1.0)
+	return Production.work_cost(kind)
 
 func work_seconds(kind: String) -> float:
-	return float(Data.WORKS[kind].seconds)*(Field.PIECE_FRACTION if Field.is_fine_kind(kind) else 1.0)
+	return Production.work_seconds(kind)
 
 func _price(kind: String) -> String:
 	return "%sg · %ss%s" % [String.num(work_cost(kind),1).trim_suffix(".0"),String.num(work_seconds(kind),1).trim_suffix(".0"),"\nper 5 m" if Field.is_fine_kind(kind) else ""]
@@ -3320,8 +3320,9 @@ func _update_embassy() -> void:
 			control.type.visible = agreed
 		if agreed:
 			button.text = "Import · %dg" % roundi(quantity*unit_price)
-			button.disabled = trade.economy.gold < quantity*unit_price or trade.diplomacy.trucks(world.forces).is_empty() or level_error != ""
-			button.tooltip_text = level_error if level_error != "" else ("No delivery trucks available" if trade.diplomacy.trucks(world.forces).is_empty() else \
+			var no_trucks: bool = trade.diplomacy.trucks(world.forces).is_empty() and not trade.diplomacy.imports_by_rail(world.forces,supplier)
+			button.disabled = trade.economy.gold < quantity*unit_price or no_trucks or level_error != ""
+			button.tooltip_text = level_error if level_error != "" else ("No delivery trucks available" if no_trucks else \
 				"%dg per %s" % [roundi(unit_price),terms.unit])
 		else:
 			button.text = "Meet · %dg" % roundi(terms.meeting_fee)

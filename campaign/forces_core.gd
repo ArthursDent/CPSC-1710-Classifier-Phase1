@@ -721,6 +721,7 @@ func _aircraft_damage(target: Dictionary, amount: float, shooter: Dictionary) ->
 		_strike_damage(target,amount,shooter.id)
 
 func _aircraft_volley(unit: Dictionary, target: Dictionary, extra := {}) -> void:
+	unit["active_fire_until"] = combat_clock+Combat.ACTIVE_SHOOTER_SECONDS
 	var event := {"id":unit.id,"from":unit.position,"to":target.position,"side":"red" if _enemies.has(unit.id) else "blue","remaining":0.35,"weapon":"heavy" if extra.get("missile",false) else "light"}
 	event.merge(extra,true)
 	shots.append(event)
@@ -738,12 +739,12 @@ func _fortified_cover(victim: Dictionary) -> String:
 	var cover := cover_of(victim)
 	return cover if cover in ["Trench","Bunker"] else ""
 
-func _add_air_suppression(target: Dictionary) -> void:
+func _add_air_suppression(target: Dictionary, shooter: Dictionary = {}) -> void:
 	if target.is_empty() or is_air(target) or is_building(target) or _world_buildings.has(target.get("id","")) or target.get("structure",false) or target.get("train",false):
 		return
 	var cover := cover_of(target)
 	var rate_scale: float = 1.0 - float(Combat.COVER.get(cover,0.0))
-	Combat.add_event(target,combat_clock,Combat.AIR_SUPPRESSION_WEIGHT*rate_scale,rate_scale)
+	Combat.add_event(target,combat_clock,Combat.AIR_SUPPRESSION_WEIGHT*rate_scale,rate_scale,shooter.get("id",""),shooter.get("position",Vector2.ZERO))
 
 func _aircraft_fire(unit: Dictionary, delta: float) -> void:
 	var red := _enemies.has(unit.id)
@@ -755,6 +756,7 @@ func _aircraft_fire(unit: Dictionary, delta: float) -> void:
 		if target.is_empty():
 			continue
 		if weapon.kind == "gun":
+			unit["active_fire_until"] = combat_clock+Combat.ACTIVE_SHOOTER_SECONDS
 			var fort := _fortified_cover(target)
 			var acc: float = weapon.accuracy
 			var dmg_scale := 1.0
@@ -767,10 +769,11 @@ func _aircraft_fire(unit: Dictionary, delta: float) -> void:
 			if cooldowns[weapon.id] <= 0.0:
 				cooldowns[weapon.id] = 0.8 # Tracers every 0.8 s while firing; damage is continuous.
 				_aircraft_volley(unit,target)
-				_add_air_suppression(target)
+				_add_air_suppression(target,unit)
 			continue
 		if cooldowns[weapon.id] > 0.0 or int(unit.ammo.get(weapon.ammo,0)) <= 0:
 			continue
+		unit["active_fire_until"] = combat_clock+Combat.ACTIVE_SHOOTER_SECONDS
 		cooldowns[weapon.id] = weapon.interval
 		unit.ammo[weapon.ammo] = int(unit.ammo[weapon.ammo])-1
 		if weapon.kind == "missile":
@@ -780,7 +783,7 @@ func _aircraft_fire(unit: Dictionary, delta: float) -> void:
 				continue
 			var dmg_scale := Combat.FORTIFIED_AIR_DAMAGE_SCALE if fort != "" else 1.0
 			_strike_damage(target,weapon.attack*armor_factor(armor_of(target),weapon.pen)*strength*dmg_scale,unit.id)
-			_add_air_suppression(target)
+			_add_air_suppression(target,unit)
 		else: # Bomb: area damage to every opposing ground formation near the impact, falling off to the edge.
 			shots.append({"id":unit.id,"from":unit.position,"to":target.position,"side":"red" if red else "blue","remaining":0.35,"impact":"drone",
 				"observed":not red or _visible.has(unit.id) or _units.has(target.id) or _world_buildings.has(target.id),
@@ -794,7 +797,7 @@ func _aircraft_fire(unit: Dictionary, delta: float) -> void:
 				var dmg_scale := Combat.FORTIFIED_AIR_DAMAGE_SCALE if fort != "" else 1.0
 				var falloff := 1.0-(1.0-HE_EDGE)*minf(1.0,victim.position.distance_to(at)/maxf(weapon.blast,0.001))
 				_strike_damage(victim,weapon.attack*falloff*armor_factor(armor_of(victim),weapon.pen)*type_factor(weapon.targets,victim)*strength*dmg_scale,unit.id)
-				_add_air_suppression(victim)
+				_add_air_suppression(victim,unit)
 			damage_rail_in_blast(at,weapon.blast,weapon.attack*strength)
 
 # The buildings an aircraft may land at: blue's world buildings, or red's own structures.
@@ -1275,7 +1278,7 @@ func _strike(drone: Dictionary, target: Dictionary) -> void:
 		return
 	var target_scale := Combat.FORTIFIED_AIR_DAMAGE_SCALE if target_fort != "" else 1.0
 	_strike_damage(target,base*armor_factor(armor_of(target),pen)*target_scale,operator)
-	_add_air_suppression(target)
+	_add_air_suppression(target,drone)
 	if blast > 0.0:
 		for other: Dictionary in (_units.values() if _enemies.has(drone.id) else _enemies.values()):
 			var distance: float = other.position.distance_to(at)
@@ -1286,7 +1289,7 @@ func _strike(drone: Dictionary, target: Dictionary) -> void:
 				continue
 			var other_scale := Combat.FORTIFIED_AIR_DAMAGE_SCALE if other_fort != "" else 1.0
 			_strike_damage(other,base*(1.0-(1.0-HE_EDGE)*distance/blast)*armor_factor(armor_of(other),pen)*other_scale,operator)
-			_add_air_suppression(other)
+			_add_air_suppression(other,drone)
 		damage_rail_in_blast(at,blast,base)
 	_land(drone)
 
@@ -1455,7 +1458,7 @@ func _woods_blocks_ground_sight(observer_pos: Vector2, subject: Dictionary) -> b
 		probe += 3.0
 	return false
 
-func _can_see(observer: Dictionary, subject: Dictionary) -> bool:
+func _can_see(observer: Dictionary, subject: Dictionary, personal := false) -> bool:
 	var point: Vector2 = subject.position
 	var distance := point.distance_squared_to(observer.position)
 	var airborne: bool = observer.kind == "large_drone" or observer.get("aircraft",false)
@@ -1478,13 +1481,22 @@ func _can_see(observer: Dictionary, subject: Dictionary) -> bool:
 	if not airborne and distance <= radius * radius and field.clear_segment(observer.position,point) \
 			and not _building_blocks(observer.position,point,subject.get("id","")) \
 			and not _woods_blocks_ground_sight(observer.position,subject):
-		if not subject.get("special_forces",false) or distance <= 12.0*12.0:
+		var firing := float(subject.get("active_fire_until",-INF)) > combat_clock
+		if Combat.tunnel_vision(observer) and not firing and not Combat.within_vision(observer,point):
+			return false if personal else _attached_sees(observer,subject,distance,airborne,radius)
+		if firing or not subject.get("special_forces",false) or distance <= 12.0*12.0:
 			return true
 		var facing: Vector2 = observer.get("watch_direction",Vector2.LEFT)
 		if facing.dot(observer.position.direction_to(point)) >= 0.7:
 			return true
+	if personal: return false
+	return _attached_sees(observer,subject,distance,airborne,radius)
+
+
+func _attached_sees(observer: Dictionary, subject: Dictionary, distance: float, airborne: bool, radius: float) -> bool:
 	if not airborne and not observer.get("drone_active",false):
 		return false
+	var point: Vector2 = subject.position
 	var opposing := _units if _enemies.has(observer.get("id","")) else _enemies
 	var jam := jam_radius()
 	for jammer: Dictionary in opposing.values():
@@ -3614,6 +3626,8 @@ func _update_cover() -> void:
 func _can_engage(unit: Dictionary, other: Dictionary, reach: float) -> bool:
 	if other.kind == "large_drone":
 		return false
+	if Combat.tunnel_vision(unit) and not _can_see(unit,other,true):
+		return false
 	if other.get("special_forces",false) and not _can_see(unit,other):
 		return false
 	if other.get("kind","") == "rifle" and _terrain(other.position) == "Woods" and not _woods_fire_revealed(other):
@@ -3877,6 +3891,7 @@ func _same_trench(shooter: Dictionary, target: Dictionary) -> bool:
 	return in_trench(shooter) and in_trench(target) and not trench_path(shooter.position,target.position).is_empty()
 
 func _mark_woods_fire(shooter: Dictionary) -> void:
+	shooter["active_fire_until"] = combat_clock+Combat.ACTIVE_SHOOTER_SECONDS
 	if shooter.get("kind","") == "rifle" and _terrain(shooter.position) == "Woods":
 		shooter["woods_reveal_until"] = combat_clock + Combat.WOODS_FIRE_REVEAL_SECONDS
 
@@ -3905,7 +3920,7 @@ func _fire_area(shooter: Dictionary, point: Vector2) -> void:
 			hit = combat_rng.randf() < Combat.hit_chance(shooter,target.get("destination") != null,covered,terrain_accuracy(shooter,target)*ranged)*AREA_HIT_SHARE
 			var multiplier: float = armor_factor(armor_of(target),shooter.get("armor_pen",0.0))*type_factor(shooter.get("targets",[]),target) \
 				*flank_multiplier(shooter.position,target)
-			rounds.append({"shooter":shooter.id,"blue_credit":true,"target":target.id,"remaining":flight,"per_hit":per_hit*multiplier,
+			rounds.append({"shooter":shooter.id,"source_position":shooter.position,"blue_credit":true,"target":target.id,"remaining":flight,"per_hit":per_hit*multiplier,
 				"damage":per_hit*multiplier if hit else 0.0,"suppress":weight*suppress_rate,"suppress_rate":suppress_rate})
 			if hit:
 				land = target.position
@@ -3946,6 +3961,8 @@ func _artillery_can_hit(battery: Dictionary, enemy: Dictionary) -> bool:
 	if not artillery_ready(battery) or not _artillery_opposes(battery,enemy) or float(enemy.get("hp",0.0)) <= 0.0 \
 			or battery.position.distance_to(enemy.position) > battery.fire_range:
 		return false
+	if Combat.tunnel_vision(battery) and not _can_see(battery,enemy,true):
+		return false
 	var red := _enemies.has(battery.id)
 	if not (red_sees(enemy) if red else _observed(enemy)):
 		return false # Current sight, never a stale contact or last-seen marker.
@@ -3980,6 +3997,7 @@ func _red_artillery_target(battery: Dictionary) -> Dictionary:
 
 
 func _shell(battery: Dictionary, target: Vector2, type: String, radius: float, life: float) -> void:
+	battery["active_fire_until"] = combat_clock+Combat.ACTIVE_SHOOTER_SECONDS
 	battery.reload = artillery_reload(battery)
 	battery["volleys"] = int(battery.get("volleys",0))+1
 	battery["aim"] = target
@@ -4262,7 +4280,9 @@ func _turn_formations(delta: float) -> void:
 			if moved or not unit.has("watch_direction") or is_air(unit) or unit.get("aircraft",false):
 				continue
 			var at: Vector2
-			if unit.get("reload",0.0) > 0.000001 and unit.has("aim"):
+			if Combat.tunnel_vision(unit) and unit.has("suppression_direction"):
+				at = unit.position+unit.suppression_direction
+			elif unit.get("reload",0.0) > 0.000001 and unit.has("aim"):
 				at = unit.aim
 			elif unit.has("threat_at") and combat_clock-float(unit.threat_at) <= fire_interval()*2.0:
 				at = unit.threat_from
@@ -4321,7 +4341,7 @@ func _fire(shooter: Dictionary, target: Dictionary, side: String, per_hit: float
 		var spread_m := combat_rng.randf_range(0.0,Combat.HIT_SPREAD_M) if hit else miss_m
 		var near := not hit and miss_m <= Combat.NEAR_MISS_M
 		var land: Vector2 = target.position+Vector2.from_angle(combat_rng.randf()*TAU)*spread_m/World.METRES_PER_UNIT
-		rounds.append({"shooter":shooter.id,"blue_credit":side == "blue","target":target.id,"remaining":flight,"per_hit":per_hit,
+		rounds.append({"shooter":shooter.id,"source_position":shooter.position,"blue_credit":side == "blue","target":target.id,"remaining":flight,"per_hit":per_hit,
 			"damage":per_hit if hit else 0.0,"suppress":weight*suppress_rate if hit or near else 0.0,"suppress_rate":suppress_rate})
 		landed.append({"to":land,"hit":hit})
 	_volley(shooter,target,side,landed,flight)
@@ -4527,7 +4547,7 @@ func _theatre_combat(delta: float) -> void:
 		if not gunner.is_empty(): # Hit or near miss: an unengaged formation turns toward the fire.
 			victim["threat_from"] = gunner.position
 			victim["threat_at"] = combat_clock
-		Combat.add_event(victim,combat_clock,flying.suppress,float(flying.get("suppress_rate",1.0)))
+		Combat.add_event(victim,combat_clock,flying.suppress,float(flying.get("suppress_rate",1.0)),String(flying.shooter),flying.get("source_position",gunner.get("position",victim.position)))
 	for roster: Dictionary in [_units,_enemies,_neutrals]:
 		for unit: Dictionary in roster.values():
 			Combat.step_suppression(unit,combat_clock,delta,fire_interval()*1.25)

@@ -21,7 +21,12 @@ func advance(seconds: float) -> void:
 		game._physics_process(1.0/60.0)
 
 func _run() -> void:
-	Balance.load_workbook()
+	await fixes_case()
+	await hauling_case()
+	if failures == 0: print("PASS: both factions capture and receive exact own-site rewards, public capture feedback, normal-world production completion and separate order books; automatic Cargo Trucks haul real Steel for both sides")
+	quit(0 if failures == 0 else 1)
+
+func open_review() -> void:
 	game = load("res://tools/two_site_review/world.tscn").instantiate()
 	game.map_options = {"site":"blue_south","template":"prepared"}
 	root.add_child(game)
@@ -31,6 +36,19 @@ func _run() -> void:
 	await process_frame
 	game.prepare_opponents()
 	game.review_quiet = true
+
+func close_review() -> void:
+	for book: Dictionary in game.review_sites.values():
+		book.production.neighbours.clear()
+		book.production.commander_check = Callable()
+	game.free()
+	game = null
+	current_scene = null
+	await process_frame
+
+func fixes_case() -> void:
+	Balance.load_workbook()
+	await open_review()
 	controller = Controller.new(game,Scripted.new({}),Scripted.new({}),"test-two-site-review-fixes",120.0)
 	check(controller.commander_present("red") and controller.commander_present("blue") and game.forces.controlled_side == "blue","Commander prerequisites use the requested faction and restore the world perspective")
 	var blue_flag: Dictionary = game.capture_points.points[0]
@@ -80,11 +98,26 @@ func _run() -> void:
 		check(events.any(func(e): return e.kind == "unit_built" and e.id == record.get("unit","")),side+" receives unit-built feedback")
 	controller.finish_review()
 	controller = null
-	for book: Dictionary in game.review_sites.values():
-		book.production.neighbours.clear()
-		book.production.commander_check = Callable()
-	game.free()
-	current_scene = null
-	await process_frame
-	if failures == 0: print("PASS: both factions capture and receive exact own-site rewards, public capture feedback, normal-world production completion and separate order books")
-	quit(0 if failures == 0 else 1)
+	await close_review()
+
+# Opposing freight: each site's automatic Cargo Trucks deliver real Steel through normal world ticks.
+func hauling_case() -> void:
+	await open_review()
+	game.sim_only = true
+	var factories := {}
+	for site: String in ["blue_south","red_south"]:
+		var book: Dictionary = game.review_sites[site]
+		book.economy.stockpiles.steel = 10
+		var factory: Dictionary = book.production.buildings.values().filter(func(b): return b.kind == "vehicle_factory")[0]
+		factory.stores = {"steel":0}
+		factories[site] = factory
+	var red_factory: String = factories.red_south.id
+	check(game.forces.route_buildings("red").has(red_factory) and not game.forces.route_buildings().has(red_factory) and not game.forces._world_buildings.has(red_factory),"opposing freight resolves Red's own buildings without adding them to Blue's combat/sensor building dictionary")
+	for tick in 18000:
+		game._physics_process(1.0/60.0)
+		if factories.values().all(func(b): return int(b.get("stores",{}).get("steel",0)) > 0): break
+		if tick % 3600 == 0: await process_frame
+	for site: String in factories:
+		check(int(factories[site].get("stores",{}).get("steel",0)) > 0,site+" automatic Cargo Trucks deliver real Steel from the site's stock to its factory through normal world ticks")
+	check(game.review_steps.blue_south == game.review_steps.red_south,"hauling must not add extra economy steps")
+	await close_review()

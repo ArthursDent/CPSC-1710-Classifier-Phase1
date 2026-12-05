@@ -21,6 +21,39 @@ func check(ok: bool, message: String) -> void:
 func _initialize() -> void:
 	call_deferred("_run")
 
+func _v2_suppression() -> void:
+	Combat.apply_settings(Forces.ProductionData.DEFAULT_SETTINGS)
+	for xp: float in [0.0,100.0,300.0]:
+		var unit := {"kind":"rifle","position":Vector2.ZERO,"hp":100.0,"max_hp":100.0,"members":12,"xp":xp,"suppression":0.0}
+		var cap: float = Combat.profile(unit).cap
+		check(Combat.vision_degrees(unit) == 360.0,"Unsuppressed infantry have ordinary vision")
+		unit.suppression = cap*0.5
+		check(is_equal_approx(Combat.vision_degrees(unit),210.0),"Vision narrows gradually at every training level")
+		unit.suppression = cap
+		unit["suppression_direction"] = Vector2.RIGHT
+		check(is_equal_approx(Combat.vision_degrees(unit),60.0) and Combat.within_vision(unit,Vector2(10,5)) and not Combat.within_vision(unit,Vector2(10,6)),"Each training cap reaches a 60-degree cone")
+	var u := {"kind":"rifle","position":Vector2.ZERO,"hp":100.0,"max_hp":100.0,"members":12,"xp":0.0,"suppression":0.0}
+	for i in 50:
+		Combat.add_event(u,i*0.1,12.0,1.0,"front",Vector2.RIGHT*20)
+		Combat.step_suppression(u,i*0.1,0.1)
+	check(is_equal_approx(u.suppression,50.0),"Effective open fire builds to recruit cap in 5 seconds")
+	Combat.add_event(u,5.0,600.0,1.0,"flank",Vector2.LEFT*20)
+	Combat.step_sources(u,5.0)
+	check(u.suppression_source == "flank" and u.suppression_direction == Vector2.LEFT,"Strongest recent source controls the cone")
+	u.suppression_sources = [[5.0,"front",10.0,Vector2.RIGHT*20],[5.0,"flank",10.0,Vector2.LEFT*20]]
+	Combat.step_sources(u,5.0)
+	check(u.suppression_source == "flank","Equal source strength retains current facing")
+	Combat.step_sources(u,7.1)
+	check(not u.has("suppression_sources") and u.suppression_direction == Vector2.LEFT,"Expired sources are pruned and recovery retains direction")
+	u.fire_events = []
+	for i in 149: Combat.step_suppression(u,8.0+i*0.1,0.1)
+	check(u.suppression > 0.0 and Combat.vision_degrees(u) > 350.0,"Recovery widens the cone over 15 seconds")
+	Combat.step_suppression(u,23.0,0.1)
+	check(is_zero_approx(u.suppression) and not u.has("suppression_direction"),"Full recovery restores ordinary vision")
+	for kind: String in ["technical","mortar","105mm","M777"]:
+		check(Combat.tunnel_vision({"kind":kind,"armor":0.0,"suppression":50.0}),"Unarmored weapon crew receives tunnel vision: "+kind)
+	check(not Combat.tunnel_vision({"kind":"delivery_truck","suppression":50.0}) and not Combat.tunnel_vision({"kind":"armored_car","armor":0.5,"suppression":50.0}),"Cargo and armored vehicles do not receive crew tunnel vision")
+
 func fresh() -> Forces:
 	var f := Forces.new()
 	f.theatre = true
@@ -113,7 +146,7 @@ func _woods_detection() -> void:
 
 func _trench_and_suppression() -> void:
 	# Suppression rates: 10/s Lv1, 5/s Lv2, 3/s Lv3, multiplied by cover.
-	var rates := [[0.0, 20.0], [100.0, 10.0], [300.0, 6.0]]
+	var rates := [[0.0, 10.0], [100.0, 5.0], [300.0, 3.0]]
 	for entry: Array in rates:
 		var u := {"kind": "rifle", "hp": 100.0, "max_hp": 100.0, "members": 12, "xp": entry[0], "suppression": 0.0, "fire_events": []}
 		for i in 12:
@@ -154,7 +187,7 @@ func _trench_and_suppression() -> void:
 	for r: Dictionary in f.rounds:
 		r.remaining = 0.0
 	step(f, 1.0)
-	check(absf(target.suppression - 10.0) < 0.5, "Outside shooter suppresses trench unit at 50%% rate (~10.0/s, got %.2f)" % target.suppression)
+	check(absf(target.suppression - 5.0) < 0.5, "Outside shooter suppresses trench unit at 50%% rate (~5.0/s, got %.2f)" % target.suppression)
 
 	target.suppression = 0.0
 	target.fire_events = []
@@ -167,7 +200,7 @@ func _trench_and_suppression() -> void:
 	for r: Dictionary in f.rounds:
 		r.remaining = 0.0
 	step(f, 1.0)
-	check(absf(target.suppression - 20.0) < 0.5, "Connected trench shooter suppresses at 100%% rate (~20.0/s, got %.2f)" % target.suppression)
+	check(absf(target.suppression - 10.0) < 0.5, "Connected trench shooter suppresses at 100%% rate (~10.0/s, got %.2f)" % target.suppression)
 
 	# Air and drones vs Trench and Bunker.
 	f = fresh()
@@ -254,6 +287,74 @@ func _trench_and_suppression() -> void:
 	var hit_pct := float(hits) / 200.0
 	check(hit_pct > 0.70 and hit_pct < 0.90 and misses > 10, "Drone bunker hit rate is ~80%% (%.2f, misses=%d)" % [hit_pct, misses])
 
+func _v2_world(game) -> void:
+	var f: Forces = game.forces
+	f._units.clear()
+	f._enemies.clear()
+	f.rounds.clear()
+	var at := find_open_strip()
+	var id := f.add_product("infantry",at)
+	var squad: Dictionary = f._units[id]
+	squad["unarmed"] = true
+	squad.hp = 1000000.0
+	squad.max_hp = squad.hp
+	var front_id := f.add_enemy_product("infantry",at+Vector2(20,0))
+	var front: Dictionary = f._enemies[front_id]
+	front.dps = 0.01
+	front["suppress_weight"] = 100.0
+	var flank_id := f.add_enemy_product("infantry",at-Vector2(20,0))
+	var flanker: Dictionary = f._enemies[flank_id]
+	flanker["unarmed"] = true
+	var scout_id := f.add_product("infantry",at-Vector2(35,0))
+	f._units[scout_id]["unarmed"] = true
+	f._units[scout_id].sight = 20.0
+	for i in 330: game._physics_process(1.0/60.0)
+	check(is_equal_approx(squad.suppression,50.0) and squad.suppression_source == front_id,"Normal world volleys build suppression and retain their source")
+	check(f._visible.has(flank_id) and not f._can_see(squad,flanker,true),"Friendly scout reports a quiet flanker outside personal cone")
+	check(not f._can_engage(squad,flanker,100.0),"World targeted fire cannot use friendly spotting outside cone")
+	squad["drone_active"] = true
+	check(not f._can_engage(squad,flanker,100.0),"Attached drone spotting cannot bypass personal acquisition")
+	squad.erase("drone_active")
+	f._fire(flanker,squad,"red",0.0)
+	check(f._can_see(squad,flanker,true) and f._can_engage(squad,flanker,100.0),"Firing reveals a flanker through normal world weapon path")
+	check(is_equal_approx(float(flanker.active_fire_until)-f.combat_clock,2.0),"Active-shooter reveal lasts exactly two seconds")
+	f.shell_effects.append({"type":"smoke","position":at-Vector2(10,0),"radius":5.0,"remaining":5.0})
+	check(not f._can_see(squad,flanker,true) and not f._can_engage(squad,flanker,100.0),"Active-shooter exception respects physical sight obstruction")
+	f.shell_effects.clear()
+	f.combat_clock += 1.99
+	check(f._can_see(squad,flanker,true),"Active shooter remains personally visible between shots")
+	f.combat_clock += 0.02
+	check(not f._can_see(squad,flanker,true),"Quiet flanker is hidden again after firing reveal expires")
+	front.unarmed = true
+	f.rounds.clear()
+	# Red uses the identical acquisition gate.
+	front.suppression = Combat.profile(front).cap
+	front["suppression_direction"] = Vector2.RIGHT
+	check(not f._can_engage(front,squad,100.0),"Red commander troops obey the same personal-detection rule")
+	check(game.hover_text(squad).contains("Personal vision: 60"),"World hover explains suppressed personal vision")
+	var state := Save.snapshot(game)
+	squad.erase("suppression_direction")
+	check(Save.restore(game,state) == "","V2 world save restores")
+	squad = f._units[id]
+	check(squad.suppression_source == front_id and squad.suppression_direction == Vector2.RIGHT and f._enemies[flank_id].has("active_fire_until"),"Save restores source, cone and shooter reveal state")
+	state.version = 112
+	check(Save.restore(game,state) != "","Pre-V2 saves are rejected without migration")
+	# Capture the normal selected-unit hover card as the visual acceptance artifact.
+	if "render" in OS.get_cmdline_user_args():
+		game.focus = World.to_metres(at)
+		game.altitude = 180
+		game._update_camera()
+		game.select_unit(id)
+		game._sync_units(0)
+		var ground := World.to_metres(at)
+		game.hover_probe = game.camera.unproject_position(Vector3(ground.x,game.height_at(ground)+1.5,ground.y))
+		for i in 8: await process_frame
+		game._update_hover()
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/v2-suppression-20261204/world.png")
+	for i in 1080: game._physics_process(1.0/60.0)
+	check(is_zero_approx(squad.suppression) and f._can_see(squad,f._enemies[flank_id],true),"World recovery restores personal vision after fire stops")
+
 func _world_and_scenery() -> void:
 	Map.configure(true)
 	var holder := Node3D.new()
@@ -288,11 +389,13 @@ func _world_and_scenery() -> void:
 		"World save restores woods_reveal_until")
 	saved.version = 69
 	check(Save.restore(game, saved) != "", "Pre-70 saves are rejected")
+	await _v2_world(game)
 	game.free()
 	current_scene = null
 	await process_frame
 
 func _run() -> void:
+	_v2_suppression()
 	_woods_detection()
 	_trench_and_suppression()
 	await _world_and_scenery()

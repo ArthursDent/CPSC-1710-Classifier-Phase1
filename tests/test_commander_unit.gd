@@ -29,7 +29,7 @@ func _run() -> void:
 	var a := f.add_product("infantry",open_point(base+Vector2(-60,0)))
 	var b := f.add_product("infantry",open_point(base+Vector2(60,0)))
 	check(f.is_commander(cdr) and f._units[cdr].unarmed and f._units[cdr].hp == 200.0,"A recruited Commander is an unarmed 200 hp unit")
-	check(f.can_attack_error(cdr,"X") != "" if f.has_method("can_attack_error") else true,"Commander cannot attack")
+	check(f.submit_attack(cdr,"X") == "%s has no weapon" % cdr,"Commander cannot attack")
 
 	# Ctrl+G with only a Commander is refused; with a group he embeds in the nearest unit (a, not b).
 	frame_at(base)

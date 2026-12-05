@@ -1,6 +1,6 @@
 # Scripted commander difficulty
 
-Design interview, 2026-11-30. Agreed behavior tiers for varying opponents in model runs. The isolated Fronts prototype's 36-match free batch is complete; Hard underperformed. See [handover and next action](handoff-20261130-commander-difficulty.md) and [implementation status](../outputs/difficulty-work/README.md).
+Design interview, 2026-11-30. Agreed behavior tiers for varying opponents in model runs. The isolated Fronts prototype's 36-match free batch is complete; Hard underperformed. See [handover and next action](archive/handoff-20261130-commander-difficulty.md) and [implementation status](../outputs/difficulty-work/README.md).
 
 Follow-up 2026-11-30: user authorized all four policy recommendations. They are implemented in a new [isolated revision](../outputs/difficulty-policy-20261130/README.md). Seven focused checks, eight revised matched fixtures, two exact baseline replays and an independent firing replay passed. Six original Hard losses became timeouts; all eight revised fixtures end 2-2 with no Hard win. Scouting and attack availability improve, but hub raids and naturally executed additional/contested expansion remain unproven. The original snapshots and main game are preserved; full regression and visual playtest remain required before integration.
 

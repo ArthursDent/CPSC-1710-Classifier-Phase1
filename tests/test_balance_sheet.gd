@@ -219,7 +219,7 @@ func check_strategy_balance(context: String) -> void:
 		and Data.PRODUCTS.drone_infantry.sheet.attack == 125.0,context+": Infantry takes 16s; Drone Infantry takes 30s and deals 125")
 	check(Data.PRODUCTS.apache.cost == 400.0 and Data.PRODUCTS.apache.seconds == 50.0 and Data.PRODUCTS.apache.fuel_scale == 5.0,
 		context+": Apache is 400g/50s and burns 5x fuel")
-	check(Data.PRODUCTS.s300.sheet.attack == 25.0,context+": S300 deals 25 per launcher")
+	check(Data.PRODUCTS.s300.sheet.attack == 500.0,context+": S300 deals 500 per launcher")
 	check(Data.BUILDINGS.air_factory.cost == 600.0 and Data.BUILDINGS.air_factory.seconds == 60.0,
 		context+": Air Factory is 600g/60s")
 	check(Data.BUILDINGS.uav_factory.cost == 200.0,context+": UAV Factory is 200g")
@@ -273,6 +273,8 @@ func _real_workbook() -> void:
 	check(Data.SETTINGS.uav_small_per_min == 10.0 and Data.SETTINGS.uav_medium_per_min == 3.0 and Data.SETTINGS.uav_large_per_min == 1.0,"Workbook carries independent UAV pool capacities: 10 Small / 3 Medium / 1 Long per minute")
 	for setting: String in Data.DEFAULT_SETTINGS:
 		check(Data.SETTINGS.get(setting,-1.0) >= 0.0 and Balance.SETTING_LABELS.values().has(setting),"Setting %s is readable from the workbook" % setting)
+	for setting: String in ["infantry_suppression_build","infantry_l2_suppression_build","infantry_l3_suppression_build","infantry_suppression_recover","general_suppression_build","general_suppression_recover"]:
+		check(is_equal_approx(float(Data.SETTINGS[setting]),float(Data.DEFAULT_SETTINGS[setting])),"V2 suppression rate agrees between workbook and built-in matches: "+setting)
 	Data.reset()
 
 func _world_reload() -> void:

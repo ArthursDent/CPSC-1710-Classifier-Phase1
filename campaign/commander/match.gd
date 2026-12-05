@@ -386,6 +386,7 @@ func _step_economy(delta: float) -> void:
 	for done: Dictionary in red_production.step(delta,_builders("red"),red_economy):
 		var id := forces.add_enemy_product(done.product,done.at)
 		if id == "":
+			red_production.refund(done.building,done,red_economy) # No room to deploy: refunded, as in the player's world.
 			continue
 		if red_production.home_site_id != "": forces._enemies[id]["home_site_id"] = red_production.home_site_id
 		_built.red += 1
@@ -403,6 +404,7 @@ func _step_economy(delta: float) -> void:
 	for done: Dictionary in production.step(delta,_builders("blue") if blue_provider != null else null,blue_economy):
 		var id := forces.add_product(done.product,done.at)
 		if id == "":
+			production.refund(done.building,done,blue_economy)
 			continue
 		_built.blue += 1
 		if done.product == "miner":
@@ -473,6 +475,7 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 			"capacity":forces.transport_capacity(unit),"cargo_load":forces.transport_load(unit),"ammo":unit.get("ammo",{}).duplicate(),
 			"carrying_goods":unit.get("cargo_truck",false) and not forces.Rail.clean_freight(unit.get("freight",{})).is_empty(),
 			"hp":unit.hp,"max_hp":unit.max_hp,"moving":unit.destination != null,"suppression":float(unit.get("suppression",0.0)),
+			"personal_vision_degrees":forces.Combat.vision_degrees(unit),"personal_vision_direction":unit.get("suppression_direction",unit.get("watch_direction",Vector2.LEFT)),
 			"order":issued.order_of(unit.id),"load":float(unit.get("mining",{}).get("load",0.0)),"cover":forces.cover_of(unit)})
 	var contacts := []
 	var reports := []
@@ -1075,12 +1078,14 @@ func full_state() -> Dictionary:
 		red[unit.id] = {"kind":unit.kind,"product":unit.get("variant",""),"position":unit.position,"hp":unit.hp,"destination":unit.destination,
 			"gun_deployment":unit.get("gun_deployment",0.0),"gun_action":unit.get("gun_action",""),
 			"suppression":float(unit.get("suppression",0.0)),"mining":unit.get("mining",{}),"focus":unit.get("focus",""),
+			"suppression_sources":unit.get("suppression_sources",[]).duplicate(true),"suppression_direction":unit.get("suppression_direction"),"active_fire_until":unit.get("active_fire_until",0.0),
 			"sa7":unit.get("sa7",false),"aa_cooldown":unit.get("aa_cooldown",0.0)}
 	var blue := {}
 	for unit: Dictionary in forces._units.values():
 		blue[unit.id] = {"kind":unit.kind,"product":unit.get("variant",""),"position":unit.position,"hp":unit.hp,"destination":unit.destination,
 			"gun_deployment":unit.get("gun_deployment",0.0),"gun_action":unit.get("gun_action",""),
 			"suppression":float(unit.get("suppression",0.0)),"focus":unit.get("focus",""),
+			"suppression_sources":unit.get("suppression_sources",[]).duplicate(true),"suppression_direction":unit.get("suppression_direction"),"active_fire_until":unit.get("active_fire_until",0.0),
 			"sa7":unit.get("sa7",false),"aa_cooldown":unit.get("aa_cooldown",0.0),"sa7_training":unit.get("sa7_training_remaining",0.0),
 			"work_cell":unit.get("work_cell"),"work_queue":unit.get("work_queue",[]),"work_queue_error":unit.get("work_queue_error","")}
 	var buildings := {}

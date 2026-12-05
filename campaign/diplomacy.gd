@@ -417,6 +417,11 @@ func negotiate(supplier: String, economy) -> String:
 	agreements[supplier] = true
 	return ""
 
+# Ship by Train needs no delivery trucks: a linked Export Hub and any supplier but Fuel, which stays piped.
+func imports_by_rail(forces, supplier: String) -> bool:
+	return by_train and supplier != "fuel" and forces.hauling and not forces.export_hub(side,home_site_id).is_empty() \
+		and forces.rail_link(side,home_site_id) != ""
+
 func order_import(supplier: String, quantity: int, economy, forces, resource := "", production = null) -> String:
 	if not SUPPLIERS.has(supplier):
 		return "Unknown supplier"
@@ -440,7 +445,7 @@ func order_import(supplier: String, quantity: int, economy, forces, resource := 
 			return "Unknown UAS stock"
 	# Ship by Train: the goods arrive at the Export Hub and a train brings them to the station. Fuel stays piped.
 	var hub: Dictionary = forces.export_hub(side,home_site_id) if forces.hauling else {}
-	var by_rail: bool = by_train and supplier != "fuel" and not hub.is_empty() and forces.rail_link(side,home_site_id) != ""
+	var by_rail: bool = imports_by_rail(forces,supplier)
 	if not by_rail and trucks(forces).is_empty():
 		return "No delivery trucks available"
 	var terms: Dictionary = SUPPLIERS[supplier]

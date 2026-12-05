@@ -5,7 +5,6 @@ extends Node3D
 # only player forces, and town garrisons and raids as forces enemies. Ground is
 # a Terrain3D theatre baked from the simulation's own terrain (tools/bake_world_terrain.gd).
 # Heights are visual only: movement, sight and damage stay horizontal.
-# Development build: no save.
 const SteelTheme = preload("res://world/steel_theme.gd")
 const HUDControls = preload("res://world/hud_controls.gd")
 const BattlefieldFeedback = preload("res://world/battlefield_feedback.gd")
@@ -484,8 +483,9 @@ func start_commander_test(settings: Dictionary = {}, record := true) -> void:
 		manifest["initial_snapshot"] = "initial.dat"
 		manifest["live_replay"] = "UI events and binary checkpoints; not the deterministic headless replay format"
 		var file := FileAccess.open(commander.recorder.folder.path_join("manifest.json"),FileAccess.WRITE)
-		file.store_string(JSON.stringify(LiveCommander.Recorder.plain(manifest),"  ",false,true))
-		file.close()
+		if file != null: # Keeps the first manifest if the rewrite cannot open.
+			file.store_string(JSON.stringify(LiveCommander.Recorder.plain(manifest),"  ",false,true))
+			file.close()
 		WorldSave.save(self,commander.recorder.folder.path_join("initial.dat"))
 	duel_pause.visible = true
 	duel_rate.visible = spectator_mode
@@ -1096,6 +1096,8 @@ func hover_text(unit: Dictionary) -> String:
 		var cover: String = forces.cover_of(unit)
 		facts.append("Cover: %s" % ("Open" if cover in ["","Open"] else cover))
 	if not facts.is_empty(): lines.append(" · ".join(facts))
+	if Combat.tunnel_vision(unit):
+		lines.append("Personal vision: %d° toward strongest fire; active shooters visible" % roundi(Combat.vision_degrees(unit)))
 	if unit.get("aircraft",false):
 		lines.append(aircraft_status(unit))
 	return "\n".join(lines)
@@ -1901,15 +1903,17 @@ func _shot_on_screen(shot: Dictionary) -> bool:
 func selected_units() -> Array[String]:
 	if selected_id == "":
 		return []
-	if not selected_group.has(selected_id):
-		return [selected_id]
-	var alive: Array[String] = []
 	var mine := player_units()
+	if not selected_group.has(selected_id):
+		var single: Array[String] = []
+		if mine.has(selected_id): single.append(selected_id)
+		return single
+	var alive: Array[String] = []
 	for id in selected_group:
 		if mine.has(id):
 			alive.append(id)
 	alive.erase(selected_id)
-	alive.push_front(selected_id)
+	if mine.has(selected_id): alive.push_front(selected_id) # A dead lead drops out.
 	return alive
 
 func _selected_set() -> Dictionary: # The ids is_selected() accepts through the group, for loops.
@@ -2169,10 +2173,7 @@ func _step_site(delta: float, first: bool) -> void:
 				forces.submit_move(id,done.rally)
 			player_units()[id].erase("haul") # Rolling out to the rally point is not a player's order.
 		if id == "":
-			if not done.get("free",false): # A mine's included Miner was never paid for.
-				economy.gold += float(done.get("gold_cost",ProductionView.Data.PRODUCTS[done.product].cost))
-				if done.product == "miner": economy.miners_bought = maxi(0,economy.miners_bought-1) # Refunded: frees its price tier.
-				production_view.production.refund_materials(done.building,done.get("inputs",{}),economy)
+			production_view.production.refund(done.building,done,economy)
 			_notify("No room to deploy %s; refunded" % ProductionView.Data.PRODUCTS[done.product].name)
 		else:
 			_notify("%s ready: %s" % [ProductionView.Data.PRODUCTS[done.product].name,id])

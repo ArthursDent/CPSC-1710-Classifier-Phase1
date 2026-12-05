@@ -4,7 +4,7 @@ extends RefCounted
 const BOUNDS := Rect2(0,0,2400,1440) # 10 x 6 km: a 2 km rear strip with a hub added to each side (2026-11-27).
 const METRES_PER_UNIT := 4000.0/960.0
 const TRANSLATION := Vector2(3585,1250)
-const REVISION := "two_site_hub_resources_v1"
+const REVISION := "two_site_fronts_ridgeback_v1" # Fronts terrain from shared/fronts_terrain.* (2026-12-04).
 static var enabled := false
 static var fronts := false # The fronts start: no deposits or rock outcrops round the forward outposts.
 static var generation := 0
@@ -22,6 +22,12 @@ static var _clear_lines: Array = [] # nor along the hub roads, rail corridors an
 const CLEAR_M := 100.0
 static var _terrain_cache: Dictionary = {} # Point -> terrain: the geography is static and units ask every tick.
 const TERRAIN_CACHE_MAX := 50000
+# The fronts start's ridges, hills, ravines and woods (tools/generate_fronts_variants.py --bake): 10 m cells from the
+# map's north-west corner, a float32 height each, then a byte each, 255 a ravine else hill strength x 254.
+static var _fronts_terrain: Dictionary = {}
+static var _grid_height := PackedFloat32Array()
+static var _grid_kind := PackedByteArray()
+const RAVINE := 255
 
 static func configure(value: bool, fronts_start := false) -> void:
 	enabled = value
@@ -43,6 +49,43 @@ static func definition() -> Dictionary:
 	if _definition.is_empty():
 		_definition = JSON.parse_string(FileAccess.get_file_as_string("res://shared/two_site_map.json"))
 	return _definition
+
+static func fronts_terrain() -> Dictionary:
+	if _fronts_terrain.is_empty():
+		_fronts_terrain = JSON.parse_string(FileAccess.get_file_as_string("res://shared/fronts_terrain.json"))
+		var bytes := FileAccess.get_file_as_bytes("res://shared/fronts_terrain.bin")
+		var cells: int = int(_fronts_terrain.size[0])*int(_fronts_terrain.size[1])
+		assert(bytes.size() == cells*5,"fronts_terrain.bin does not match its header")
+		_grid_height = bytes.slice(0,cells*4).to_float32_array()
+		_grid_kind = bytes.slice(cells*4)
+	return _fronts_terrain
+
+# Bilinear sample of the fronts grid at runtime metres; `kind` samples hill strength (ravines count as none).
+static func _grid_sample(metres: Vector2, kind := false) -> float:
+	var info := fronts_terrain()
+	var size := Vector2i(int(info.size[0]),int(info.size[1]))
+	var at := metres/float(info.cell_m)-Vector2(0.5,0.5)
+	var x0 := clampi(floori(at.x),0,size.x-1)
+	var y0 := clampi(floori(at.y),0,size.y-1)
+	var x1 := mini(x0+1,size.x-1)
+	var y1 := mini(y0+1,size.y-1)
+	var t := (at-Vector2(x0,y0)).clamp(Vector2.ZERO,Vector2.ONE)
+	var values: Array[float] = []
+	for index: int in [y0*size.x+x0,y0*size.x+x1,y1*size.x+x0,y1*size.x+x1]:
+		if not kind: values.append(_grid_height[index])
+		else: values.append(0.0 if _grid_kind[index] == RAVINE else _grid_kind[index]/254.0)
+	return lerpf(lerpf(values[0],values[1],t.x),lerpf(values[2],values[3],t.x),t.y)
+
+static func _in_ravine(at: Vector2) -> bool:
+	var info := fronts_terrain()
+	var cell := Vector2i((at*METRES_PER_UNIT/float(info.cell_m)).floor())
+	if cell.x < 0 or cell.y < 0 or cell.x >= int(info.size[0]) or cell.y >= int(info.size[1]): return false
+	return _grid_kind[cell.y*int(info.size[0])+cell.x] == RAVINE
+
+# The drawn wood outlines in use: the fronts start replaces the old forward woods with its own.
+static func wood_outlines() -> Array:
+	var front: Array = fronts_terrain().woods_m if fronts else definition().placement.map_edit_20261126.woods_m
+	return front+hub_edit().woods_m
 
 static func point(value: Array) -> Vector2:
 	return (Vector2(value[0],value[1])+TRANSLATION)/METRES_PER_UNIT
@@ -97,7 +140,7 @@ static func _prepare() -> void:
 		var extent: Array = node.proposed_mountain_extent_m
 		_mountains.append([point([extent[0],extent[1]]),point([extent[2],extent[1]]),point([extent[2],extent[3]]),point([extent[0],extent[3]])])
 		_mountain_boxes.append(Rect2(point([extent[0],extent[1]]),point([extent[2],extent[3]])-point([extent[0],extent[1]])))
-	for area: Dictionary in definition().layout.capture_area_terrain:
+	for area: Dictionary in ([] if fronts else definition().layout.capture_area_terrain): # fronts: the grid's relief
 		for hill: Dictionary in area.hilltops:
 			_hills.append(_ellipse(hill))
 			_hill_ellipses.append([point(hill.center),Vector2(hill.radii[0],hill.radii[1])/METRES_PER_UNIT])
@@ -112,7 +155,7 @@ static func _rect(extent: Array) -> Rect2:
 
 static func _prepare_drawn_woods(placement: Dictionary) -> void:
 	var edit: Dictionary = placement.map_edit_20261126
-	for outline: Array in edit.woods_m+hub_edit().woods_m:
+	for outline: Array in wood_outlines():
 		var polygon := PackedVector2Array()
 		for vertex: Array in outline: polygon.append(point(vertex))
 		var box := Rect2(polygon[0],Vector2.ZERO)
@@ -129,6 +172,8 @@ static func _prepare_drawn_woods(placement: Dictionary) -> void:
 	for line: Dictionary in hub_edit().clear_lines:
 		_clear_lines.append([point(line.line_m[0]),point(line.line_m[1]),float(line.clear_m)/METRES_PER_UNIT])
 	var layout: Dictionary = definition().layout
+	if fronts: # capture pads stay open
+		for centre: Array in layout.capture_points: _clear_points.append(point(centre))
 	var half := float(layout.build_area_side)*0.5
 	# The approved friendly corridor between each side's two bases stays drivable (user, 2026-11-26).
 	var lane := float(layout.open_corridor_width)*0.5
@@ -179,10 +224,13 @@ static func kind_at(at: Vector2) -> String:
 	_prepare()
 	for box: Rect2 in _mountain_boxes:
 		if box.has_point(at): return "Mountain"
+	# A ravine behaves as the old map's rivers: infantry wade, vehicles need an engineer's bridge.
+	if fronts and _in_ravine(at): return "River"
 	return ""
 
 static func hill_strength(at: Vector2) -> float:
 	_prepare()
+	if fronts: return _grid_sample(at*METRES_PER_UNIT,true)
 	var best := 0.0
 	for ellipse: Array in _hill_ellipses:
 		var offset: Vector2 = (at-ellipse[0])/ellipse[1]
@@ -196,7 +244,7 @@ static func on_hill(at: Vector2) -> bool:
 # Runtime rendered metres, already translated; output height is metres.
 static func height_at(metres: Vector2) -> float:
 	var at := metres/METRES_PER_UNIT
-	var relief := hill_strength(at)*15.0
+	var relief := _grid_sample(metres) if fronts else hill_strength(at)*15.0
 	for box: Rect2 in _mountain_boxes:
 		if box.has_point(at):
 			var edge := minf(minf(at.x-box.position.x,box.end.x-at.x),minf(at.y-box.position.y,box.end.y-at.y))
@@ -216,7 +264,8 @@ static func terrain_at(at: Vector2) -> String:
 
 static func _find_terrain(at: Vector2) -> String:
 	if not at.is_finite() or not BOUNDS.has_point(at): return ""
-	if kind_at(at) == "Mountain": return "Mountain"
+	var kind := kind_at(at)
+	if kind != "": return kind
 	for ellipse: Array in _wood_ellipses:
 		var offset: Vector2 = (at-ellipse[0])/ellipse[1]
 		if offset.length_squared() <= 1.0: return "Woods"

@@ -1,0 +1,298 @@
+extends SceneTree
+
+# Two-site map rules without a world: flag exclusion, resource inventories, terrain/routes and the continuous view.
+# Each sub-test configures the two-site map itself and restores the legacy map before the next.
+const Map = preload("res://shared/two_site_map.gd")
+const World = preload("res://shared/world.gd")
+const Field = preload("res://campaign/battlefield.gd")
+const Forces = preload("res://campaign/forces.gd")
+const Production = preload("res://campaign/production.gd")
+const Mining = preload("res://campaign/mining.gd")
+const Balance = preload("res://campaign/balance.gd")
+const Landforms = preload("res://shared/landforms.gd")
+const View = preload("res://world/two_site_view.gd")
+var failures := 0
+
+class Fixture extends Node:
+	var map_site_id := "blue_south"
+
+func check(ok: bool, label: String) -> void:
+	if not ok:
+		failures += 1
+		printerr("FAIL: "+label)
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	exclusion_case()
+	resources_case()
+	terrain_case()
+	await view_case()
+	if failures == 0: print("PASS: two-site flag exclusion, resource identity and state, terrain/routes/legacy lifecycle, continuous view")
+	quit(0 if failures == 0 else 1)
+
+# Exact building and snapped defensive-work footprints respect all three 50m flag circles without rejecting clear footprints.
+func exclusion_case() -> void:
+	Map.configure(true)
+	var forces := Forces.new()
+	forces.theatre = true
+	var production := Production.new()
+	for centre: Array in Map.definition().layout.capture_points:
+		var flag := Map.point(centre)
+		check(production.placement_error("barracks",flag+Vector2(64,0)/Map.METRES_PER_UNIT) == "","Actual building footprint just outside flag remains legal")
+		check(production.placement_error("barracks",flag+Vector2(62,0)/Map.METRES_PER_UNIT).contains("capture area"),"Building footprint crossing flag is rejected")
+		for kind: String in ["wall","trench","minefield","bunker"]:
+			for angle in 72:
+				var raw := flag+Vector2.from_angle(angle*TAU/72)*52.4/Map.METRES_PER_UNIT
+				var snapped: Vector2 = forces.work_position(kind,raw)
+				var half := Vector2.ONE*(7.5 if kind == "bunker" else 2.5)/Map.METRES_PER_UNIT
+				var closest := flag.clamp(snapped-half,snapped+half)
+				var intersects := closest.distance_to(flag)*Map.METRES_PER_UNIT <= 50.001
+				var reason: String = forces.work_error(kind,raw,"blue",false)
+				check(reason.contains("Capture areas") == intersects,"Snapped "+kind+" footprint matches 50m exclusion at angle "+str(angle))
+	Map.configure(false)
+
+# Explicit scenario resource identity, inventories, local prepared oil and complete state.
+func resources_case() -> void:
+	check(Balance.load_workbook(),"Live workbook loads")
+	Map.configure(true)
+	var mining := Mining.new()
+	check(mining.deposits.size() == 42,"24 copied starting minerals plus 18 neutral minerals")
+	check(Mining.rare_earth_cells().size() == 14,"Explicit fourteen mountain-edge candidates")
+	var ids := {}
+	for deposit: Dictionary in mining.deposits:
+		check(not ids.has(deposit.id),"Unique deposit "+deposit.id)
+		ids[deposit.id] = true
+	for site: String in ["blue_north","blue_south","red_north","red_south"]:
+		var resources: Array = mining.deposits.filter(func(d): return d.home_site_id == site)
+		check(resources.size() == 6,"Six minerals at "+site)
+		check(resources.filter(func(d): return d.resource == "iron").size() == 1,"One Iron at "+site)
+		for deposit: Dictionary in resources:
+			if deposit.resource != "rare_earth": check(Map.terrain_at(deposit.position) in ["Open","Hills"],"Base mineral left buildable "+deposit.id)
+		check(resources.filter(func(d): return d.resource == "gold").size() == 3,"Three Gold at "+site)
+		var production := Production.new()
+		production.home_site_id = site
+		production.side = site.get_slice("_",0)
+		var cluster: Array = production.oil.reservoirs.filter(func(r): return r.home_site_id == site)
+		check(cluster.size() == 6 and production.oil.reservoirs.size() == 30,"Six base reservoirs and six neutrals")
+		for reservoir: Dictionary in cluster:
+			check(Map.terrain_at(reservoir.position) in ["Open","Hills"],"Base well left buildable "+reservoir.id)
+		var well := production.add_building("oil_well",Map.site_anchor(site),true)
+		var refinery := production.add_building("refinery",Map.site_anchor(site)+Vector2(0,35),true)
+		production.oil.prepare_base(production,Map.site_anchor(site))
+		check(production.oil.connected(production,well) and production.oil.connected(production,refinery),"Prepared local oil connected "+site)
+		check(production.oil.site_at(production.buildings[well].position).home_site_id == site,"Prepared well uses own site")
+		var restored := Production.new()
+		restored.import_state(production.export_state())
+		check(restored.export_state() == production.export_state(),"Complete production/oil state round trip")
+	var state := mining.export_state()
+	mining.deposits[0].owner = "red"
+	mining.import_state(state)
+	check(mining.export_state() == state,"Complete mineral definition/state round trip")
+	Map.configure(false)
+	check(Mining.new().deposits.size() == 17,"Disabled scenario preserves legacy mineral count")
+
+# Two-site provenance, continuous terrain/routes, all REE approaches and legacy lifecycle.
+func terrain_case() -> void:
+	Map.configure(true)
+	var definition: Dictionary = Map.definition()
+	for key: String in ["layout","placement"]:
+		var source: String = definition.provenance[key].source
+		check(definition[key] == JSON.parse_string(FileAccess.get_file_as_string("res://"+source)),"Complete packaged "+key+" equals approved source")
+	check(World.BOUNDS == Map.BOUNDS and Field.BOUNDS == Map.BOUNDS,"Both consumers use the continuous map bounds")
+	check(Map.hills().size() == 6 and Map.woods().size() == 32+Map.hub_edit().woods_m.size() and Map.mountains().size() == 22,"Six hills, thirty-two woods plus the rear-hub strips' woods, eighteen mountains plus four hub outcrops")
+	var field := Field.new()
+	for area: Dictionary in definition.layout.capture_area_terrain:
+		check(World.terrain_at(Map.point(area.center)) == "Open","Flag area stays Open")
+		check(Map.excluded(Map.point(area.center)),"Flag excludes construction")
+		check(not Map.excluded(Map.point(area.center)+Vector2(0,51.0/Map.METRES_PER_UNIT)),"Construction allowed beyond 50m")
+		for hill: Dictionary in area.hilltops:
+			var at := Map.point(hill.center)
+			check(is_equal_approx(Map.height_at(at*Map.METRES_PER_UNIT),15.0) and World.on_hill(at),"15m crest uses matching simulation high ground")
+			var size := Vector2(hill.radii[0],hill.radii[1])/Map.METRES_PER_UNIT
+			check(field.route(at-Vector2(size.x*1.1,0),at+Vector2(size.x*1.1,0),"technical") == PackedVector2Array([at+Vector2(size.x*1.1,0)]),"Vehicles cross hill slopes directly")
+	for faction: String in ["blue","red"]:
+		var a := Map.site_anchor(faction+"_north")
+		var b := Map.site_anchor(faction+"_south")
+		check(is_equal_approx(a.distance_to(b)*Map.METRES_PER_UNIT,3500.0),"Friendly spacing 3500m")
+		check(not World.route(a,b,"technical",field).is_empty(),"Vehicles route between friendly sites")
+		var enemy := Map.site_anchor("red_north" if faction == "blue" else "blue_north")
+		check(not World.route(a,enemy,"technical",field).is_empty(),"Vehicles route to the other side")
+	for x in [-1500.0,500.0,2300.0,4300.0]:
+		var a := Map.point([x,-1000])
+		var b := Map.point([x,4500])
+		check(not World.route(a,b,"technical",field).is_empty(),"Full-square route through rear reserve/former seams")
+	var outcrops: Array = []
+	for node: Dictionary in definition.placement.neutral_nodes:
+		if node.kind == "rare_earth": outcrops.append(node)
+	for pair: Array in definition.placement.starting_rare_earth_relocation_option.edge_outcrops_by_site.values(): outcrops.append_array(pair)
+	# The six large mountains are the same reflected left-right and top-bottom.
+	var axis := Map.point([1415,1750])
+	for y in [-446.0,697.0,1247.0,2253.0,2803.0,3946.0]:
+		for x in [925.0,1415.0,1905.0]:
+			var at := Map.point([x,y])
+			check(World.terrain_at(at) == "Mountain" and World.terrain_at(Vector2(2*axis.x-at.x,at.y)) == "Mountain"
+				and World.terrain_at(Vector2(at.x,2*axis.y-at.y)) == "Mountain","Mirrored mountain at %d,%d" % [x,y])
+	# Every quarter is a mirror image: ground, minerals and wells.
+	var centre := Map.point([1415,1750])
+	var reflect := func(at: Vector2): return [Vector2(2*centre.x-at.x,at.y),Vector2(at.x,2*centre.y-at.y)]
+	var unlike := 0
+	var old_edge := Map.point([-1585,0]).x # The original 6 km square; the rear-hub strips lie outside it.
+	for i in 6000:
+		var at := Vector2(old_edge+fposmod(i*97.137,centre.x-old_edge),fposmod(i*53.771,centre.y))
+		for other: Vector2 in reflect.call(at):
+			if World.terrain_at(other) != World.terrain_at(at): unlike += 1
+	check(unlike <= 6,"Ground mirrors across both axes (%d of 12000 samples differ)" % unlike)
+	# The rear-hub strips are drawn for Blue and mirrored left to right for Red.
+	unlike = 0
+	for i in 6000:
+		var at := Vector2(fposmod(i*97.137,old_edge),fposmod(i*53.771,Map.BOUNDS.size.y))
+		if World.terrain_at(Vector2(2*centre.x-at.x,at.y)) != World.terrain_at(at): unlike += 1
+	check(unlike <= 6,"The rear-hub strips mirror left to right (%d of 6000 samples differ)" % unlike)
+	var things: Array = []
+	for deposit: Dictionary in Mining.new().deposits: things.append([deposit.resource,deposit.position])
+	for well: Dictionary in preload("res://campaign/oil_network.gd").new().reservoirs: things.append(["oil",well.position])
+	var lonely := 0
+	for thing: Array in things:
+		for other: Vector2 in reflect.call(thing[1]):
+			if not things.any(func(t): return t[0] == thing[0] and t[1].distance_to(other) < 0.1):
+				lonely += 1
+	check(lonely == 0,"Minerals and wells mirror across both axes (%d without a twin)" % lonely)
+	for node: Dictionary in definition.placement.neutral_nodes:
+		if node.kind != "rare_earth": check(World.terrain_at(Map.point(node.position_m)) in ["Open","Hills"],"Resource left buildable "+node.id)
+	for node: Dictionary in outcrops:
+		var deposit := Map.point(node.position_m)
+		var approach := Map.point(node.open_approach_m)
+		check(World.terrain_at(deposit) == "Mountain" and World.terrain_at(approach) == "Open","REE mountain edge / Open approach")
+		Field.road_cells.clear()
+		Field.pave_pad(deposit)
+		var pads := Field.road_cells.duplicate()
+		check(not World.route(approach,deposit,"miner",field).is_empty(),"Real Field route enters REE foundation without an approach road")
+		check(not World.route(deposit,approach,"miner",field).is_empty(),"Real Field route exits REE foundation")
+		check(Field.road_cells == pads,"Routing never adds approach road pieces")
+	Field.road_cells[Vector2i(1,1)] = true
+	Map.configure(false)
+	check(Field.terrain_at(Vector2(40,40)) != "" and Field.road_cells.is_empty(),"Switching definitions drops scenario roads")
+	check(World.BOUNDS == Rect2(0,-540,960,1620) and Field.BOUNDS.size == Vector2(960,540),"Legacy bounds restored")
+	check(Landforms.hill_strength(Vector2(210,170)) > 0.9,"Legacy hills restored")
+
+# Continuous development-map view, dimensions, heights, markers and deterministic woods.
+# Optional scripted visual evidence: --script res://tests/test_two_site_rules.gd -- render
+func view_case() -> void:
+	Map.configure(true)
+	var fixture := Fixture.new()
+	root.add_child(fixture)
+	var view := View.new()
+	fixture.add_child(view)
+	view.setup(fixture)
+	check(view.name == "TwoSiteView","Named development view")
+	var ground: MeshInstance3D = view.get_node("ContinuousGround")
+	var bounds := ground.mesh.get_aabb()
+	check(bounds.position.x == 0 and bounds.position.z == 0 and bounds.size.x == 10000 and bounds.size.z == 6000,"Visible ground covers the complete 10 x 6 km map")
+	var normals: PackedVector3Array = ground.mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
+	check(not normals.is_empty() and normals[0].y > 0.99,"Ground front faces and lighting normals point upward")
+	var peak := 0.0
+	var height_ok := true
+	for vertex in view.terrain_vertices:
+		height_ok = height_ok and absf(vertex.y-Map.height_at(Vector2(vertex.x,vertex.z))) < 0.001
+		peak = maxf(peak,vertex.y)
+	check(height_ok,"All terrain vertices agree with authoritative picking height")
+	for area in Map.definition().layout.capture_area_terrain:
+		for hill in area.hilltops:
+			var at := Map.point(hill.center)*Map.METRES_PER_UNIT
+			var found := false
+			for vertex in view.terrain_vertices:
+				if Vector2(vertex.x,vertex.z).distance_to(at) < 0.001:
+					found = absf(vertex.y-15.0) < 0.001
+					break
+			check(found,"Rendered 15m hill crest "+str(at))
+	check(peak > 15,"Mountain outcrops are present in the ground mesh")
+	for site in Map.definition().layout.sites:
+		check(view.get_node(str(site.id)+"Clearing").get_meta("side_m") == 600,"600m clearing "+str(site.id))
+		check(view.get_node(str(site.id)+"Territory").get_meta("side_m") == 1000,"1000m reference territory "+str(site.id))
+		var label: Label3D = view.get_node(str(site.id)+"Label")
+		check(label.text.contains("ACTIVE") == (site.id == fixture.map_site_id),"Active label agrees with selected anchor")
+	for point in Map.definition().layout.capture_sites:
+		var ring: MeshInstance3D = view.get_node(str(point.id)+"Exclusion")
+		check(ring.get_meta("radius_m") == 50,"50m capture exclusion")
+		check(view.has_node(str(point.id)+"Flag"),"Neutral flag marker")
+		for vertex in ring.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			check(absf(vertex.y-Map.height_at(Vector2(vertex.x,vertex.z))-0.7) < 0.001,"Exclusion line follows terrain")
+	for hub in Map.definition().placement.map_edit_20261126.export_hubs:
+		var link: Node3D = view.get_node(str(hub.site)+"EdgeLink")
+		var road: MeshInstance3D = link.get_node("Road")
+		var reach := road.mesh.get_aabb()
+		var edge: float = link.get_meta("edge_x")
+		check(absf((reach.position.x if edge == 0.0 else reach.end.x)-edge) < 0.01 and link.get_child_count() > 20,
+			"Road and rail run from the Export Hub to the map edge: "+str(hub.site))
+	check(view.find_children("*","CollisionObject3D",true,false).is_empty(),"Reference overlays and scenery never add collisions")
+	check(view.tree_positions.size() > 1000,"Repeated woodland patches have visible trees")
+	var tree_ok := true
+	var patches := {}
+	for tree in view.tree_positions:
+		tree_ok = tree_ok and Map.terrain_at(tree/Map.METRES_PER_UNIT) == "Woods"
+		for area in Map.definition().layout.capture_area_terrain:
+			for patch in area.woodland_patches:
+				var at := Map.point(patch.center)*Map.METRES_PER_UNIT
+				var delta: Vector2 = (tree-at)/Vector2(patch.radii[0],patch.radii[1])
+				if delta.length_squared() <= 1: patches[str(patch.center)] = true
+	check(tree_ok and patches.size() == 16,"Trees stay inside every wood, all 16 round patches planted")
+	var rocks_ok := true
+	for rock in view.rock_positions:
+		rocks_ok = rocks_ok and Map.terrain_at(rock/Map.METRES_PER_UNIT) == "Mountain"
+	check(view.rock_positions.size() > 600 and rocks_ok,"Boulders and cliffs stand on mountain ground: %d" % view.rock_positions.size())
+	var first_rocks := view.rock_positions.duplicate()
+	var first_trees := view.tree_positions.duplicate()
+	var child_count := view.get_child_count()
+	fixture.map_site_id = "red_north"
+	view.setup(fixture)
+	check(first_rocks == view.rock_positions,"Mountain rocks are deterministic")
+	check(first_trees == view.tree_positions,"Tree placement is deterministic across scenario setup")
+	check(child_count == view.get_child_count(),"Setup replaces old view without duplicated markers")
+	check(view.get_node("red_northLabel").text.contains("ACTIVE"),"Setup refreshes selected-site label")
+	if "render" in OS.get_cmdline_user_args():
+		await _capture(view)
+	await process_frame
+	fixture.queue_free()
+	await process_frame
+	Map.configure(false)
+
+func _capture(view: Node3D) -> void:
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55,-25,0)
+	sun.light_energy = 1.2
+	view.add_child(sun)
+	var environment := WorldEnvironment.new()
+	environment.environment = Environment.new()
+	environment.environment.background_mode = Environment.BG_COLOR
+	environment.environment.background_color = Color(0.12,0.16,0.19)
+	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.environment.ambient_light_color = Color(0.8,0.85,0.95)
+	environment.environment.ambient_light_energy = 0.7
+	view.add_child(environment)
+	var camera := Camera3D.new()
+	view.add_child(camera)
+	camera.current = true
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.far = 16000
+	camera.size = 6800
+	camera.position = Vector3(3000,8000,3000)
+	camera.look_at(Vector3(3000,0,3000),Vector3(0,0,-1))
+	await _save_capture("view-full-map.png")
+	camera.size = 1150
+	var center := Map.site_anchor("red_north")*Map.METRES_PER_UNIT
+	camera.position = Vector3(center.x+450,900,center.y+650)
+	camera.look_at(Vector3(center.x,0,center.y))
+	await _save_capture("view-active-site.png")
+	camera.size = 1500
+	center = Map.point([1415,1750])*Map.METRES_PER_UNIT
+	camera.position = Vector3(center.x,1200,center.y+950)
+	camera.look_at(Vector3(center.x,0,center.y))
+	await _save_capture("view-central-terrain.png")
+
+func _save_capture(filename: String) -> void:
+	for i in 5: await process_frame
+	await RenderingServer.frame_post_draw
+	DirAccess.make_dir_recursive_absolute("res://outputs/two-site-map")
+	check(root.get_texture().get_image().save_png("res://outputs/two-site-map/"+filename) == OK,"Rendered "+filename)

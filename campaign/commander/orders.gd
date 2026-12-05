@@ -174,7 +174,7 @@ static func available(observation: Dictionary) -> Dictionary:
 			if site.state == "built":
 				continue
 			var works: Array = site.works.filter(func(w): return RED_WORKS.has(w) and (site.state == "empty" or site.work == w))
-			open.append({"site":site.id,"works":works,"cost":works.map(func(w): return {"work":w,"gold":0.0 if site.state == "under_way" else work_cost(w),"seconds":float(Data.WORKS[w].seconds)*(Breaching.Field.PIECE_FRACTION if w == "trench" else 1.0)})})
+			open.append({"site":site.id,"works":works,"cost":works.map(func(w): return {"work":w,"gold":0.0 if site.state == "under_way" else work_cost(w),"seconds":Production.work_seconds(w)})})
 		if open.is_empty():
 			unavailable.append({"type":"build_work","reason":"Every site is built"})
 		else:
@@ -845,11 +845,14 @@ func _structure(id: String, order: Dictionary, observation: Dictionary, side: Di
 				if infrastructure.any(func(b): return b.position.distance_to(at) < Production.SPACING): return "Oil site taken"
 		if chosen.begins_with("deposit:") and side.get("mining") != null and side.mining.free_deposit(claimed,at).is_empty():
 			return "Deposit taken; order it again at the next decision"
+		if order.kind == "antiair_battery" and int(side.economy.stockpiles.get("advanced_munitions",0)) < 1:
+			return "Needs 1 Advanced Munitions"
 		if side.economy.working_age_count() < production.staff_required():
 			return "Needs %d workers" % production.staff_required()
 		if not side.economy.spend(Data.BUILDINGS[order.kind].cost):
 			return "Needs %dg" % ceili(Data.BUILDINGS[order.kind].cost)
 		side.economy.working_age -= float(production.staff_required())
+		if order.kind == "antiair_battery": side.economy.spend_stockpile({"advanced_munitions":1})
 		building = production.buildings[production.add_building(order.kind,at)]
 		building.rally = observation.home
 		building.rally_set = true
@@ -947,7 +950,7 @@ func _air_and_transport(order: Dictionary, forces, time: float) -> String:
 
 # Send engineers to build (or rejoin) a work at a named site, paying when it starts.
 static func work_cost(kind: String) -> float:
-	return float(Data.WORKS[kind].cost)*(Breaching.Field.PIECE_FRACTION if kind == "trench" else 1.0)
+	return Production.work_cost(kind)
 
 func _work(id: String, order: Dictionary, observation: Dictionary, side: Dictionary, forces, time: float) -> String:
 	if side.get("economy") == null:

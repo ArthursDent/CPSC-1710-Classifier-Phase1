@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 112 # Commander ablation flags & active defense/tempo improvements. No migration.
+const VERSION := 114 # Fronts ridgeback terrain (map revision two_site_fronts_ridgeback_v1). No migration.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces

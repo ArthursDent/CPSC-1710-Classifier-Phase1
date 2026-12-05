@@ -1,14 +1,14 @@
 extends SceneTree
 
-# Project 1 slice 3a (planning/three-projects.md, user 2026-11-28): Red's side mirrors Blue's in the fronts start (an
-# outpost with trench, two bunkers and a Logistics Center plus the starting army at each forward site; the rear hub's
-# buildings, Bulldozer and Miner). An outpost is taken by the other side's infantry standing in its zone (50 m round
-# the trench's middle) for 30 s with none of the holder's infantry or combat vehicles there. It flips: buildings,
-# income and Tab access. Holding both enemy outposts wins; the enemy holding both of yours loses, and play stops.
+# Project 1 fronts start (planning/three-projects.md): what a forward outpost is worth and how it changes hands,
+# through the normal world entry point. Each sub-test opens a fresh fronts game and frees it before the next.
 const Map = preload("res://shared/two_site_map.gd")
 const World = preload("res://shared/world.gd")
 const Field = preload("res://campaign/battlefield.gd")
 const Save = preload("res://world/world_save.gd")
+const Economy = preload("res://campaign/economy.gd")
+const Balance = preload("res://campaign/balance.gd")
+const Data = preload("res://campaign/production_data.gd")
 const MapStart = preload("res://world/two_site_start.gd")
 const OutpostCapture = preload("res://campaign/outpost_capture.gd")
 const FRONT_ARMY := ["engineer","engineer_technical","infantry","infantry","technical","technical"]
@@ -23,10 +23,108 @@ func check(ok: bool, message: String) -> void:
 func _initialize() -> void:
 	call_deferred("_run")
 
+func _run() -> void:
+	await income_case()
+	await take_case()
+	if failures == 0:
+		print("PASS: fronts income (10 g/min base, +10 gold and +10 population per held outpost), smoke at any Logistics Center, kits at a Barracks; Red's mirrored side, outposts taken by standing 30 s, flips with buildings and Tab, save, win and loss")
+	quit(1 if failures > 0 else 0)
+
+func open_fronts() -> void:
+	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	game.map_options = {"site":"blue_north","template":"fronts"}
+	root.add_child(game)
+	current_scene = game
+	game.set_physics_process(false)
+	game.set_process(false)
+	await process_frame
+
+func close_game() -> void:
+	game.free()
+	game = null
+	current_scene = null
+	await process_frame
+
 func tick(seconds: float) -> void:
 	for i in roundi(seconds/0.05): game._physics_process(0.05)
 
-func near(site: String, at: Vector2) -> bool:
+# --- Slice 2c: the fronts start's shared economy has a 10 gold a minute base income; each held forward outpost (not
+# taken by the enemy) adds a flat 10 gold and 10 population a minute. Fall Back smoke refills at any Logistics
+# Center; infantry kits are trained at a Barracks only.
+
+# Gold and population gained over one second, less the hub's own baseline (mining, growth) measured the same way.
+func gained() -> Vector2:
+	var economy = game.economy
+	var before := Vector2(economy.gold,economy.population)
+	tick(1.0)
+	return Vector2(economy.gold,economy.population)-before
+
+func logistics_center(site: String) -> Dictionary:
+	return game.registry.records[site].production.buildings.values().filter(func(b): return b.kind == "logistics_center")[0]
+
+func income_case() -> void:
+	check(Balance.load_workbook(),"The workbook loads")
+	check(Data.SETTINGS.fronts_base_income == 10.0 and Data.SETTINGS.outpost_gold == 10.0 and Data.SETTINGS.outpost_population == 10.0,"The workbook supplies the outpost income settings")
+	var rule := Economy.new()
+	rule.income_per_minute = 250.0
+	check(is_equal_approx(rule.outpost_gold_rate(),10.0),"An outpost adds a flat 10 g/min whatever the base rate")
+	var gold := rule.gold
+	rule.step_outposts(60.0,2)
+	check(is_equal_approx(rule.gold-gold,20.0),"Two outposts add twice that (%.1f)" % (rule.gold-gold))
+
+	await open_fronts()
+	game.auto_haul = false
+	var economy = game.economy
+	check(is_equal_approx(economy.income_per_minute,10.0),"The fronts start's base income is 10 g/min (%.1f)" % economy.income_per_minute)
+	check(game.registry.held_outposts() == 2,"Both forward outposts are held at the start")
+	var both := gained()
+	# Lose the north outpost (slice 3a: held means not taken): it no longer pays.
+	game.registry.outposts.blue_north.owner = "red"
+	MapStart.flip_outpost(game,"blue_north")
+	check(game.registry.held_outposts() == 1,"A lost outpost is not held")
+	var one := gained()
+	check(absf((both.x-one.x)-10.0/60.0) < 0.02,"Each held outpost adds 10 gold a minute (difference %.3f a second)" % (both.x-one.x))
+	check(absf((both.y-one.y)-10.0/60.0) < 0.02,"Each held outpost adds 10 population a minute (difference %.3f a second)" % (both.y-one.y))
+	var expected: float = (10.0+10.0)/60.0 # Base income plus one outpost.
+	for record: Dictionary in game.registry.records.values(): expected += game.mining.baseline_rate(record.production)
+	check(absf(one.x-expected) < 0.05,"With one outpost: base 10 + 10 g/min plus mining (%.3f, expected %.3f)" % [one.x,expected])
+
+	# Rearmament at the south outpost's Logistics Center: a Javelin fitted there and spent smoke refilled.
+	var centre: Dictionary = logistics_center("blue_south")
+	var squads: Array = game.forces._units.values().filter(func(u): return u.get("home_site_id","") == "blue_south" and u.get("variant","") == "infantry")
+	var squad: Dictionary = squads[0]
+	squad.position = centre.position+Vector2(0.0,30.0)
+	squad.destination = null
+	squad["smoke_used"] = 1
+	economy.gold = 1000.0
+	game.registry.activate(game,"blue_south")
+	var production = game.registry.records.blue_south.production
+	var error: String = production.start_javelin_training(squad.id,game.forces,economy)
+	check(error.begins_with("Needs an operational Barracks within"),"An outpost's Logistics Center does not train Javelins: "+error)
+	tick(1.0)
+	check(not squad.has("smoke_used"),"Its spent smoke is refilled at the Logistics Center")
+	var barracks: Dictionary = game.registry.records.blue_hub.production.buildings.values().filter(func(b): return b.kind == "barracks")[0]
+	squad.position = barracks.position+Vector2(0.0,30.0)
+	squad.destination = null
+	squad.route = PackedVector2Array()
+	error = production.start_javelin_training(squad.id,game.forces,economy)
+	check(error == "","The squad can be fitted near the hub's Barracks: "+error)
+	var saved := Save.snapshot(game)
+	check(Save.restore(game,saved) == "","The game restores mid-fit")
+	check(is_equal_approx(game.economy.income_per_minute,10.0) and game.registry.held_outposts() == 1,"Base income and the lost outpost survive the save")
+	squad = game.forces._units[squad.id]
+	for i in 1200:
+		game._physics_process(0.05)
+		if game.forces.has_kit(squad,"javelin"): break
+	check(game.forces.has_kit(squad,"javelin"),"The Javelin fit finishes at the Barracks")
+	await close_game()
+
+# --- Slice 3a (user 2026-11-28): Red's side mirrors Blue's in the fronts start (an outpost with trench, two bunkers
+# and a Logistics Center plus the starting army at each forward site; the rear hub's buildings, Bulldozer and Miner).
+# An outpost is taken by the other side's infantry standing in its zone (50 m round the trench's middle) for 30 s with
+# none of the holder's infantry or combat vehicles there. It flips: buildings, income and Tab access. Holding both
+# enemy outposts wins; the enemy holding both of yours loses, and play stops.
+func near_point(site: String, at: Vector2) -> bool:
 	return at.distance_to(Map.site_anchor(site))*World.METRES_PER_UNIT < 400.0
 
 func red_structures(site: String) -> Array:
@@ -59,15 +157,9 @@ func rule_checks() -> void:
 	outposts.blue_south.owner = "red"
 	check(OutpostCapture.result(outposts,"blue") == "defeat","Losing both your outposts loses")
 
-func _run() -> void:
+func take_case() -> void:
 	rule_checks()
-	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
-	game.map_options = {"site":"blue_north","template":"fronts"}
-	root.add_child(game)
-	current_scene = game
-	game.set_physics_process(false)
-	game.set_process(false)
-	await process_frame
+	await open_fronts()
 	game.auto_haul = false
 	var registry = game.registry
 	var field = game.forces.field
@@ -76,8 +168,8 @@ func _run() -> void:
 	check(registry.outposts.keys() == ["blue_north","blue_south","red_north","red_south"] and registry.outposts.values().all(func(o): return o.owner == "blue" or o.owner == "red"),"Four outposts, each held by its own side")
 	check(registry.records.keys() == ["blue_hub","blue_north","blue_south","red_north","red_south"],"A record for every location: %s" % [registry.records.keys()])
 	for site: String in ["red_north","red_south"]:
-		var trench: Array = field.structures.keys().filter(func(c): return field.structures[c] == "trench" and near(site,Field.key_center(c)))
-		var bunkers: Array = field.structures.keys().filter(func(c): return field.structures[c] == "bunker" and near(site,Field.key_center(c)))
+		var trench: Array = field.structures.keys().filter(func(c): return field.structures[c] == "trench" and near_point(site,Field.key_center(c)))
+		var bunkers: Array = field.structures.keys().filter(func(c): return field.structures[c] == "bunker" and near_point(site,Field.key_center(c)))
 		check(trench.size() == 10 and bunkers.size() == 2,site+": a 50 m trench and two bunkers (%d, %d)" % [trench.size(),bunkers.size()])
 		check(trench.all(func(c): return Field.key_center(c).x < Map.site_anchor(site).x),site+": the trench faces Blue, in front of the old Center")
 		check(red_structures(site) == ["logistics_center"],site+": a Red Logistics Center: %s" % [red_structures(site)])
@@ -151,9 +243,4 @@ func _run() -> void:
 	game.forces.submit_move(mover,before+Vector2(-20,0))
 	tick(2.0)
 	check(game.forces._units[mover].position == before,"Nothing moves after the result")
-	game.free()
-	current_scene = null
-	await process_frame
-	if failures == 0:
-		print("PASS: Red's mirrored side, outposts taken by standing 30 s, flips with buildings and Tab, save, win and loss")
-	quit(1 if failures > 0 else 0)
+	await close_game()

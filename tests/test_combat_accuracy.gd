@@ -131,9 +131,9 @@ func _suppression() -> void:
 	var guard: Dictionary = f._enemies.G
 	ticks(f,90)
 	var meter: float = squad.suppression
-	# Level 1: +20 points per second. The first events land after the first projectile flight.
-	check(meter > 15.0 and meter <= 30.0,"Level 1 builds 20 points/s under effective fire: %.1f after 1.5 s" % meter)
-	check(guard.suppression > 15.0,"A garrison (no experience) uses the general baseline, 20 points/s: %.1f" % guard.suppression)
+	# Level 1: +10 points per second. The first events land after the first projectile flight.
+	check(meter > 7.0 and meter <= 15.0,"Level 1 builds 10 points/s under effective fire: %.1f after 1.5 s" % meter)
+	check(guard.suppression > 7.0,"A garrison (no experience) uses the general baseline, 10 points/s: %.1f" % guard.suppression)
 	ticks(f,60*10)
 	check(is_equal_approx(squad.suppression,50.0),"Level 1 caps at 50: %.1f" % squad.suppression)
 	check(is_equal_approx(Combat.penalty(squad),0.5),"Suppression 50 is a 50% accuracy and speed penalty")
@@ -150,18 +150,18 @@ func _suppression() -> void:
 	f.step(2.5) # Fire counts as stopped after 1.25 volley intervals (2 s at the halved attack speed).
 	var after_stop: float = squad.suppression
 	f.step(4.0)
-	check(after_stop > 40.0 and absf((after_stop-squad.suppression)-20.0) < 0.01,"Recovery starts when fire stops, 5 points/s: %.1f -> %.1f" % [after_stop,squad.suppression])
-	ticks(f,60*10)
+	check(after_stop > 40.0 and absf((after_stop-squad.suppression)-4.0*50.0/15.0) < 0.01,"Recovery starts when fire stops, 3.33 points/s: %.1f -> %.1f" % [after_stop,squad.suppression])
+	ticks(f,60*16)
 	check(squad.suppression == 0.0,"Fully recovered")
 
-	# Experience profiles: Level 2 caps at 37.5 and recovers 7.5/s; Level 3 caps at 30 and recovers 10/s.
+	# Experience profiles: Level 2 caps at 37.5 and recovers 5/s; Level 3 caps at 30 and recovers 6.67/s.
 	var vet := {"kind":"rifle","hp":100.0,"max_hp":100.0,"members":12,"xp":100.0,"suppression":0.0,"fire_events":[]}
 	for i in 400:
 		Combat.add_event(vet,i*0.1,1.0)
 		Combat.step_suppression(vet,i*0.1,0.1)
 	check(is_equal_approx(vet.suppression,37.5),"Level 2 caps at 37.5: %.2f" % vet.suppression)
 	Combat.step_suppression(vet,41.0,2.0)
-	check(is_equal_approx(vet.suppression,22.5),"Level 2 recovers 7.5 points/s: %.2f" % vet.suppression)
+	check(is_equal_approx(vet.suppression,27.5),"Level 2 recovers 7.3.33 points/s: %.2f" % vet.suppression)
 	vet.xp = 300.0
 	vet.fire_events = []
 	vet.suppression = 0.0

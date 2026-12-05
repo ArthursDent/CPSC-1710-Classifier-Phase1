@@ -164,16 +164,16 @@ func _nearest_before_range(unit: Dictionary, candidates: Dictionary, reach: floa
 			closest = other
 	return closest
 
-func _can_see(observer: Dictionary, subject: Dictionary) -> bool:
+func _can_see(observer: Dictionary, subject: Dictionary, personal := false) -> bool:
 	if not (profile_level == "fine"):
-		return _can_see_before_lookup(observer,subject) if legacy_sight_lookup else super._can_see(observer,subject)
+		return _can_see_before_lookup(observer,subject,personal) if legacy_sight_lookup else super._can_see(observer,subject,personal)
 	var started := Time.get_ticks_usec()
-	var result: bool = _can_see_before_lookup(observer,subject) if legacy_sight_lookup else super._can_see(observer,subject)
+	var result: bool = _can_see_before_lookup(observer,subject,personal) if legacy_sight_lookup else super._can_see(observer,subject,personal)
 	record_stage("_can_see",started)
 	return result
 
 # Original pre-optimization visibility routine; profiling/test reference only.
-func _can_see_before_lookup(observer: Dictionary, subject: Dictionary) -> bool:
+func _can_see_before_lookup(observer: Dictionary, subject: Dictionary, personal := false) -> bool:
 	var point: Vector2 = subject.position
 	var distance := point.distance_squared_to(observer.position)
 	var airborne: bool = observer.kind == "large_drone" or observer.get("aircraft",false)
@@ -195,21 +195,16 @@ func _can_see_before_lookup(observer: Dictionary, subject: Dictionary) -> bool:
 	if not airborne and distance <= radius * radius and field.clear_segment(observer.position,point) \
 			and not _building_blocks(observer.position,point,subject.get("id","")) \
 			and not _woods_blocks_ground_sight(observer.position,subject):
-		if not subject.get("special_forces",false) or distance <= 12.0*12.0:
+		var firing := float(subject.get("active_fire_until",-INF)) > combat_clock
+		if Combat.tunnel_vision(observer) and not firing and not Combat.within_vision(observer,point):
+			return false if personal else _attached_sees(observer,subject,distance,airborne,radius)
+		if firing or not subject.get("special_forces",false) or distance <= 12.0*12.0:
 			return true
 		var facing: Vector2 = observer.get("watch_direction",Vector2.LEFT)
 		if facing.dot(observer.position.direction_to(point)) >= 0.7:
 			return true
-	if not airborne and not observer.get("drone_active",false):
-		return false
-	var opposing := _units if _enemies.has(observer.get("id","")) else _enemies
-	var jam := jam_radius()
-	for jammer: Dictionary in opposing.values():
-		if jammer.get("jamming",false) and point.distance_to(jammer.position) <= jam:
-			return false
-	var sensor_range := radius if airborne else attached_sight()
-	return distance <= sensor_range * sensor_range and (
-		subject.kind != "rifle" or _terrain(point) != "Woods" or _woods_fire_revealed(subject))
+	if personal: return false
+	return _attached_sees(observer,subject,distance,airborne,radius)
 
 # Original full-scan refresh; comparison only, with current exact sight rules.
 func _observed_before_grid(subject: Dictionary) -> bool:

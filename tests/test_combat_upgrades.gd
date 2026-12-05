@@ -42,7 +42,7 @@ func rules() -> void:
 		Combat.add_event(armor,1.0,1.0)
 	Combat.step_suppression(truck,1.0,1.0)
 	Combat.step_suppression(armor,1.0,1.0)
-	check(truck.fire_events.size() == 4 and truck.fire_events[0][1] == 0.5 and truck.suppression == 20.0,"Unarmored vehicles receive half-weight suppression events")
+	check(truck.fire_events.size() == 4 and truck.fire_events[0][1] == 0.5 and truck.suppression == 10.0,"Unarmored vehicles receive half-weight suppression events")
 	check(armor.get("suppression",0.0) == 0 and Combat.penalty(armor) == 0,"Armored vehicles resist suppression")
 	truck.suppression = 50
 	check(is_equal_approx(Combat.hit_chance(truck,false,0),Combat.accuracy(truck)*0.5),"Vehicle suppression reduces accuracy")
@@ -54,7 +54,7 @@ func rules() -> void:
 	f._advance(fresh_truck,0.1)
 	check(is_equal_approx(truck.position.distance_to(start)*2,fresh_truck.position.distance_to(start)),"Vehicle suppression halves movement at its cap")
 	Combat.step_suppression(truck,10,1)
-	check(truck.suppression == 45,"Vehicle suppression recovers")
+	check(is_equal_approx(truck.suppression,50.0-50.0/15.0),"Vehicle suppression recovers")
 	var gun: Dictionary = f._units[f.add_product("artillery_105",below+Vector2(30,0))]
 	check(is_equal_approx(f.artillery_reload(gun),gun.artillery.reload*2),"Artillery reload doubles in theatre")
 	f._shell(gun,below,"smoke",10,8)
