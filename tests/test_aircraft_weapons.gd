@@ -197,7 +197,7 @@ func _run() -> void:
 		f._enemies[s300_target.id] = s300_target
 		f._update_observations()
 		AntiAir.step(0.1,f)
-		check(s300_target.hp == s300_target.max_hp-100.0,"First S300 volley deals 100 without destroying a fresh aircraft")
+		check(not f._enemies.has(s300_target.id),"First S300 volley (500 x 4 launchers) destroys a fresh %s" % variant)
 		AntiAir.step(4.0,f)
 		if f._enemies.has(s300_target.id): AntiAir.step(4.0,f)
 		air_results["s300_"+variant] = not f._enemies.has(s300_target.id)

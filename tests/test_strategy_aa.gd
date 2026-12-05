@@ -27,27 +27,19 @@ func run() -> void:
 			check(targets[target].hp == 300.0,"Helicopter begins with 300 HP")
 			f._update_observations()
 			AA.step(0.01,f)
-			check(targets.has(target) and targets[target].hp == 200.0,"Full-health S300 first volley deals 100, red=%s %s" % [red,helicopter])
-			AA.step(3.99,f)
-			check(targets.has(target) and targets[target].hp == 200.0,"Four-second reload prevents early second volley")
-			AA.step(0.01,f)
-			check(targets.has(target) and targets[target].hp == 100.0,"Helicopter survives second volley")
-			AA.step(4.0,f)
-			check(not targets.has(target),"Third volley shoots down helicopter")
+			check(not targets.has(target),"First S300 volley (500 x 4 launchers) shoots down a full-health helicopter, red=%s %s" % [red,helicopter])
 			var operator := f.add_product("drone_infantry",at+Vector2(20,0)) if red else f.add_enemy_product("drone_infantry",at+Vector2(20,0))
 			var uav := f.launch_drone(operator,"isr","small")
 			check(uav != "","Small UAV launches")
 			if uav != "":
 				var drone_health: float = targets[uav].hp
 				f._update_observations()
-				AA.step(4.0,f)
-				check(not targets.has(uav) or is_equal_approx(targets[uav].hp,drone_health-100.0),"S300 damages a UAV for 100 per volley, red=%s" % red)
-				for volley in ceili(drone_health/100.0):
-					if not targets.has(uav): break
-					AA.step(4.0,f)
-				check(not targets.has(uav),"S300 still intercepts UAV after helicopter, red=%s" % red)
+				AA.step(3.98,f)
+				check(targets.has(uav) and is_equal_approx(targets[uav].hp,drone_health),"Four-second reload holds the next volley, red=%s" % red)
+				AA.step(0.05,f)
+				check(not targets.has(uav),"S300 intercepts a UAV after the helicopter, red=%s" % red)
 			var shooters: Dictionary = f._enemies if red else f._units
 			check(shooters[shooter].hp == shooters[shooter].max_hp,"S300 stays full health for timing check")
 	Data.reset()
-	if failures == 0: print("PASS: workbook S300 100-damage volleys, four-second reload, third-volley helicopter kills and UAV interception on both sides")
+	if failures == 0: print("PASS: workbook S300 2000-damage volleys, one-volley helicopter kills, four-second reload and UAV interception on both sides")
 	quit(0 if failures == 0 else 1)
