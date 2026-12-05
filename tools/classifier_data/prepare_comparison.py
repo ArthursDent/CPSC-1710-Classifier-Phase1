@@ -292,7 +292,9 @@ def prepare(matches, match_ids, out, window=6, stride=3, review_only=False):
         pilot = manifest.get("pilot", False) or match_id.startswith("pilot-")
         if not records or manifest.get("replay_of") or match_id.startswith("dry-") or (pilot and not review_only):
             raise ValueError("Select nonempty, non-replay research recordings: " + match_id)
-        sources.append((match_id, manifest, records))
+        # Keep only the path: holding every match's parsed records exhausts RAM on large collections.
+        sources.append((match_id, manifest, folder / "decisions.jsonl"))
+        del raw, records
     versions = {manifest.get("collection", {}).get("sha256", "") for _, manifest, _ in sources}
     if len(versions) > 1:
         raise ValueError("Selected runs have different or missing collection fingerprints; export versions separately")
@@ -302,7 +304,12 @@ def prepare(matches, match_ids, out, window=6, stride=3, review_only=False):
     (out / "provenance/prompts").mkdir()
     index, windows, exclusions, run_segments = [], [], Counter(), []
     baseline, params = [], []
-    for match_id, manifest, records in sources:
+    for match_id, manifest, decisions_path in sources:
+        raw = decisions_path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != source_hashes[match_id]:
+            raise ValueError("Source changed during export: " + match_id)
+        records = [json.loads(line) for line in raw.decode("utf-8").splitlines() if line.strip()]
+        del raw
         dump(out / "provenance" / (match_id + ".json"), manifest)
         group = ("%s-seed%s" % (manifest["condition"], manifest["seed"])) if manifest.get("condition") else match_id
         by_side = {}
