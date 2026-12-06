@@ -306,13 +306,15 @@ def finalize(col_name, prefix):
     return {"parts": len(meshes), "material": m.name}
 
 
-def export_glb(col_name, root_name, groups, out_path, animations=True, save_first=True, animation_mode='ACTIVE_ACTIONS'):
+def export_glb(col_name, root_name, groups, out_path, animations=True, save_first=True, animation_mode='ACTIVE_ACTIONS',
+               slide_to_zero=False):
     """Join parts and export, then revert the .blend so the source keeps its separate parts.
 
     groups: {"NewMeshName": (active_object_name, [object names to merge into it])}. Every mesh in the collection must
     be in exactly one group. Pivot empties (turret, barrel, rotors, wheels) are kept as-is; put each group's active
     object under the pivot that should move it. Saves the file first (save_first=False only for dry runs).
-    animation_mode='ACTIONS' exports every action by name (skinned infantry with a clip library)."""
+    animation_mode='ACTIONS' exports every action by name (skinned infantry with a clip library).
+    slide_to_zero=True removes the 1/24 s leading hold of clips keyed from frame 1 (C-130 props)."""
     if save_first:
         save()
     vl = bpy.context.view_layer
@@ -340,7 +342,8 @@ def export_glb(col_name, root_name, groups, out_path, animations=True, save_firs
     with bpy.context.temp_override(area=area, region=region):
         bpy.ops.export_scene.gltf(filepath=out_path, export_format='GLB', use_selection=True, export_yup=True,
                                   export_animations=animations, export_animation_mode=animation_mode,
-                                  export_merge_animation='ACTION', export_apply=True)
+                                  export_merge_animation='ACTION', export_apply=True,
+                                  export_anim_slide_to_zero=slide_to_zero)
     size = os.path.getsize(out_path)
     bpy.ops.wm.revert_mainfile()
     return {"out": out_path, "bytes": size, "meshes": list(groups)}

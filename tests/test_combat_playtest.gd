@@ -106,10 +106,55 @@ func flank_case() -> void:
 	playtest.free()
 	await process_frame
 
+func maneuver_case(in_woods := false) -> void:
+	seed(6)
+	var playtest = load("res://world/combat_playtest.tscn").instantiate()
+	playtest.test = "maneuver"
+	playtest.woods = in_woods
+	root.add_child(playtest)
+	var game = playtest.game
+	game.set_physics_process(false)
+	game.set_process(false)
+	playtest.set_physics_process(false)
+	await process_frame
+	var forces = game.forces
+	if in_woods:
+		check((forces._units.values()+forces._enemies.values()).all(func(u): return forces._terrain(u.position) == "Woods"),"woodland maneuver: every squad starts in Woods")
+	check(forces._units.size() == 4 and forces._enemies.size() == 4,"maneuver: equal four-squad forces")
+	check(playtest.maneuver_flankers.size() == 1,"maneuver: automatic formation order assigns one flanker")
+	var red_start := {}
+	for id: String in forces._enemies: red_start[id] = forces._enemies[id].position
+	var blue_health := _health(forces._units)
+	var red_health := _health(forces._enemies)
+	var blue_suppression := 0.0
+	var woods_cover := false
+	for i in 180*30:
+		forces.step(1.0/30.0)
+		playtest._physics_process(1.0/30.0)
+		for unit: Dictionary in forces._units.values():
+			blue_suppression = maxf(blue_suppression,float(unit.get("suppression",0.0)))
+		for unit: Dictionary in forces._enemies.values():
+			woods_cover = woods_cover or forces.cover_of(unit) == "Woods"
+	if in_woods: check(woods_cover,"woodland maneuver: defenders receive settled woodland cover")
+	check(playtest.maneuver_peak_suppression > 0.0,"maneuver: Blue's aimed fire suppresses Red")
+	check(blue_suppression > 0.0,"maneuver: Red's return fire suppresses Blue")
+	check(playtest.maneuver_struck,"maneuver: flanker completes the arc and engages")
+	check(_health(forces._units) < blue_health and _health(forces._enemies) < red_health,"maneuver: both sides inflict real damage")
+	check(forces._enemies.values().all(func(u): return u.position.is_equal_approx(red_start[u.id])),"maneuver: Red holds its posts")
+	var clock: float = playtest.elapsed
+	game.set_paused(true)
+	playtest._physics_process(1.0)
+	check(playtest.elapsed == clock,"maneuver: pause stops the demo commander clock")
+	print("CHECK: maneuver %s 180s, Blue %d Red %d, peak suppression Blue %.1f Red %.1f, flanker engaged %s, remaining HP Blue %.0f Red %.0f" % ["woods" if in_woods else "open",forces._units.size(),forces._enemies.size(),blue_suppression,playtest.maneuver_peak_suppression,playtest.maneuver_struck,_health(forces._units),_health(forces._enemies)])
+	playtest.free()
+	await process_frame
+
 func run() -> void:
 	Balance.load_workbook() # The scene plays with the live balance; so does this test.
 	await case("defense")
 	await case("offense")
 	await flank_case()
+	await maneuver_case()
+	await maneuver_case(true)
 	if failures == 0: print("PASS: combat playtests deploy equal forces; Red attacks the works and holds in the open")
 	quit(1 if failures else 0)

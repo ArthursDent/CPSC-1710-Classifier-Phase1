@@ -1,16 +1,15 @@
 extends RefCounted
 
-# Small authored-art trial on the north mountain. Terrain3D remains the ground;
+# Authored cliff/ridge outcrops across all theatre mountains. Terrain3D remains the ground;
 # these replace existing decorative boulders and never supply collision/navigation.
 const World = preload("res://shared/world.gd")
 const DIR := "res://assets/models/terrain/ridge_outcrops/"
-const TRIAL := Rect2(Vector2(400,-525),Vector2(200,110))
 const VARIANTS := 4
 static var _cache := {}
 static var _material: StandardMaterial3D
 
 static func contains(spot: Vector2) -> bool:
-	if not TRIAL.has_point(spot) or World.terrain_at(spot) != "Mountain":
+	if World.terrain_at(spot) != "Mountain":
 		return false
 	# Keep the entire enlarged silhouette away from passable ground and roads,
 	# including future mountain roads built by Bulldozers before scenery is rebuilt.

@@ -51,8 +51,20 @@ static func pair(id: String, flora := false) -> Dictionary:
 	_pairs[key] = result
 	return result
 
+const POLYHAVEN_TREE_DIR := "res://assets/third_party/polyhaven_trees/"
+const POLYHAVEN_TREES := ["pine_tree_01","fir_tree_01","fir_sapling_medium","tree_small_02"]
+
 static func tree(variant: int) -> Dictionary:
-	return pair(("pine_%02d" % (variant+1)) if variant < 4 else ("broadleaf_%02d" % (variant-3)),true)
+	var id: String = POLYHAVEN_TREES[variant % POLYHAVEN_TREES.size()]
+	var key := "ph_tree_" + id
+	if _pairs.has(key): return _pairs[key]
+	var near: Mesh = load("%s%s/%s_near.res" % [POLYHAVEN_TREE_DIR, id, id])
+	var far: Mesh = load("%s%s/%s_far.res" % [POLYHAVEN_TREE_DIR, id, id])
+	assert(near != null and far != null, "Missing Poly Haven tree LOD: " + id)
+	var size: Vector3 = near.get_aabb().size
+	var result := {"near": near, "far": far, "height": size.y, "extent": maxf(maxf(size.x, size.y), size.z), "source": id}
+	_pairs[key] = result
+	return result
 
 static func cover(variant: int) -> Dictionary:
 	return pair(("grass_%02d" % (variant+1)) if variant < 2 else ("shrub_%02d" % (variant-1)),true)

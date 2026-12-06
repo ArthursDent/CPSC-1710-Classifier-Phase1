@@ -94,7 +94,8 @@ func _structure_site(kind: String, side := "red") -> Dictionary:
 		var nearby: Array = nodes.filter(func(d): return (d.get("known",false) if kind == "oil_well" else d.get("resource","gold") == resource and d.owner == "") and d.position.distance_to(home) < reach)
 		nearby.sort_custom(func(a,b): return a.position.distance_to(home) < b.position.distance_to(home))
 		for node: Dictionary in nearby:
-			if producer.placement_error(kind,node.position,mining) == "": return {"position":node.position}
+			var at := _mine_site(kind,producer,node.position) if kind == "iron_mine" else Vector2(node.position)
+			if at.is_finite() and producer.placement_error(kind,at,mining) == "": return {"position":at}
 		return {}
 	var away: Vector2 = Vector2.LEFT if side == "blue" else Vector2.RIGHT
 	for ring in 12:

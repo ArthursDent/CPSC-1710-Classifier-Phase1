@@ -77,6 +77,7 @@ func world() -> void:
 	f.set_drone_economy(null)
 	var p = game.production_view.production
 	var factory: String = p.add_building("vehicle_factory",Vector2(270,333),true)
+	p.buildings[factory]["logistics_level"] = 2
 	game.economy.gold = 5000
 	game.economy.stockpiles.steel = 10
 	game.economy.stockpiles.semiconductor_chips = 10

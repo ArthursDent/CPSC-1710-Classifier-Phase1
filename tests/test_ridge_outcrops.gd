@@ -68,7 +68,7 @@ func run() -> void:
 					checked_spots += 1
 		else:
 			check(node.visibility_range_begin == Scenery.ROCK_NEAR_RANGE and node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,"Distant LOD switches at the existing range without shadows")
-	check(outcrops > 20 and outcrops < 400,"Bounded populated trial: %d outcrops" % outcrops)
+	check(outcrops > 100,"Populated across theatre mountains: %d outcrops" % outcrops)
 	var mountain := Vector2(500,-480)
 	for altitude in [120.0,400.0,1600.0]:
 		game.focus = World.to_metres(mountain)

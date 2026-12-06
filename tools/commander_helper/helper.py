@@ -43,7 +43,7 @@ _playbook_spec.loader.exec_module(_playbook_module)
 retrieve_playbook_hints = _playbook_module.retrieve_hints
 format_playbook_hints = _playbook_module.format_hints
 PRIMER = (HERE / "primer.md").read_text(encoding="utf-8")
-VERSION = "0.1"
+VERSION = "0.3"
 OPENROUTER_MODEL = os.environ.get("COMMANDER_OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
 ANTHROPIC_MODEL = os.environ.get("COMMANDER_ANTHROPIC_MODEL", "claude-haiku-5-5")
 EFFORT = os.environ.get("COMMANDER_EFFORT", "medium")
@@ -61,7 +61,8 @@ STAGING_RADIUS = 140.0  # map units (~580 m) to group forces near a hub or outpo
 ORDER_TYPES = ["scout_area", "attack_objective", "defend_position", "withdraw", "hold",
                "build_unit", "build_work", "trade", "launch_uav",
                "return_to_base", "land", "board", "unload", "build_structure",
-               "subsidize_birthrate", "allocate_uav", "upgrade_uav_factory", "lay_guns", "recover_guns", "fire_mission", "breach", "build_pipeline"]
+               "subsidize_birthrate", "allocate_uav", "upgrade_uav_factory", "upgrade_vehicle_factory", "lay_guns", "recover_guns", "fire_mission", "breach", "build_pipeline",
+               "paradrop", "flank"]
 NULLABLE_STRING = {"anyOf": [{"type": "string"}, {"type": "null"}]}
 SCHEMA = {
     "type": "object",
@@ -85,6 +86,7 @@ SCHEMA = {
                     "size": NULLABLE_STRING,
                     "price": {"anyOf": [{"type": "number"}, {"type": "null"}]},
                     "carrier": NULLABLE_STRING,
+                    "factory": NULLABLE_STRING,
                     "kind": NULLABLE_STRING,
                     "rejoin": NULLABLE_STRING,
                     "route": {"anyOf": [{"type": "string", "enum": ["north", "centre", "south", "woods"]}, {"type": "null"}]},
@@ -92,13 +94,14 @@ SCHEMA = {
                                            {"type": "null"}]},
                     "stance": {"anyOf": [{"type": "string", "enum": ["assault", "cautious"]}, {"type": "null"}]},
                     "withdraw_at": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+                    "side": {"anyOf": [{"type": "string", "enum": ["left", "right"]}, {"type": "null"}]},
                     "allocation": {"anyOf": [{"type": "object",
                                               "properties": {s: {"type": "integer"} for s in ("small", "medium", "large")},
                                               "required": ["small", "medium", "large"], "additionalProperties": False},
                                              {"type": "null"}]},
                 },
                 "required": ["type", "units", "target", "ammo", "product", "work", "site", "action", "supplier", "quantity", "role", "size",
-                             "price", "carrier", "kind", "rejoin", "allocation", "route", "priority", "stance", "withdraw_at"],
+                             "price", "carrier", "factory", "kind", "rejoin", "allocation", "route", "priority", "stance", "withdraw_at", "side"],
                 "additionalProperties": False,
             },
         },
@@ -123,11 +126,13 @@ FIELDS_BY_TYPE = {
     "launch_uav": {"units", "role", "size", "target"},
     "return_to_base": {"units"}, "land": {"units"}, "unload": {"units"}, "board": {"units", "carrier"},
     "build_structure": {"units", "kind", "rejoin", "site"},
-    "subsidize_birthrate": set(), "allocate_uav": {"role", "allocation"}, "upgrade_uav_factory": set(),
+    "subsidize_birthrate": set(), "allocate_uav": {"role", "allocation"}, "upgrade_uav_factory": set(), "upgrade_vehicle_factory": {"factory"},
     "lay_guns": {"units"}, "recover_guns": {"units"},
     "fire_mission": {"units", "target", "ammo", "quantity"},
     "breach": {"units", "target"},
     "build_pipeline": {"units", "site"},
+    "paradrop": {"units", "target"},
+    "flank": {"units", "target", "side"},
 }
 
 
@@ -567,6 +572,10 @@ def legal_summary(actions):
             out[kind] = {"cost": entry["cost"]["gold"], "seconds": entry["seconds"], "effect": entry["constraints"]}
         elif kind == "fire_mission":
             out.setdefault(kind, []).append({key: value for key, value in entry.items() if key != "type"})
+        elif kind == "flank":
+            out[kind] = {"units": entry["units"], "targets": entry["targets"], "sides": entry["sides"]}
+            if entry.get("constraints"):
+                out[kind]["constraints"] = entry["constraints"]
         elif kind == "allocate_uav":
             out[kind] = {"roles": entry["roles"], "sizes": entry["sizes"], "capacity_per_min": entry["capacity_per_minute"],
                          "current": entry["current"]}
@@ -574,8 +583,11 @@ def legal_summary(actions):
                 out[kind]["sizes_by_role"] = entry["sizes_by_role"]
             if entry.get("constraints"):
                 out[kind]["constraints"] = entry["constraints"]
-        elif kind == "upgrade_uav_factory":
+        elif kind in ("upgrade_uav_factory", "upgrade_vehicle_factory"):
             out[kind] = {"cost": entry["cost"]["gold"], "seconds": entry["seconds"], "effect": entry["constraints"]}
+            if kind == "upgrade_vehicle_factory":
+                out[kind]["factory"] = entry["factory"]
+                out[kind]["materials"] = entry.get("materials",{})
         else:
             out[kind] = {"units": entry["units"], "targets": entry["targets"]}
             if "constraints" in entry:
@@ -780,7 +792,7 @@ def build_user(memory, observation, actions, context, results, playbook=False):
 def _describe(order):
     parts = [order.get("type", "?")]
     for key in ("units", "target", "ammo", "product", "work", "site", "action", "supplier", "quantity", "role", "size",
-                "price", "carrier", "kind", "rejoin", "allocation", "route", "priority", "stance", "withdraw_at"):
+                "price", "carrier", "kind", "rejoin", "allocation", "route", "priority", "stance", "withdraw_at", "side"):
         if order.get(key) not in (None, [], ""):
             parts.append("%s=%s" % (key, order[key]))
     return " ".join(str(p) for p in parts)

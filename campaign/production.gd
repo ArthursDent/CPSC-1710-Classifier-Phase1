@@ -90,7 +90,7 @@ func import_state(state: Dictionary) -> void:
 static func repeatable(kind: String) -> bool:
 	return kind == "oil_well" or Data.BUILDINGS.get(kind,{}).get("includes","") == "miner"
 
-# The deposit resource a building of `kind` claims when placed on a free one: its own deposit, or gold for a Gold Mine
+# The deposit resource a building of `kind` claims when placed beside a free one: its own deposit, or gold for a Gold Mine
 # (user, 2026-11-29: a Gold Mine built on a free gold deposit claims it; infantry capture still works). "" for none.
 static func claims(kind: String) -> String:
 	return "gold" if kind == "gold_mine" else str(Data.BUILDINGS.get(kind,{}).get("deposit",""))
@@ -244,12 +244,16 @@ func placement_error(kind: String, at: Vector2, mining = null, working_age: floa
 		at = site.position
 	var resource: String = Data.BUILDINGS[kind].get("deposit","")
 	if resource != "":
-		if mining == null or mining.free_deposit(resource,at).is_empty():
+		if mining == null or mining.free_deposit(resource,at,30.0 if kind == "iron_mine" else 6.0).is_empty():
 			return "Needs a free %s deposit" % resource
-		at = mining.free_deposit(resource,at).position
+		if kind != "iron_mine": at = mining.free_deposit(resource,at).position
 	elif not Map.enabled and not Data.BUILDINGS[kind].get("anywhere",false) and at.distance_to(OUTPOST) > BUILD_RADIUS:
 		return "Too far from the outpost"
 	var rect := footprint_rect(kind,at,axis)
+	if kind in ["gold_mine","iron_mine"] and mining != null:
+		for deposit: Dictionary in mining.deposits:
+			if deposit.get("resource","gold") in ["gold","iron"] and rect.intersects(Rect2(deposit.position-Vector2(14,11)/World.METRES_PER_UNIT,Vector2(28,22)/World.METRES_PER_UNIT)):
+				return "Keep the ore deposit clear"
 	if Map.enabled:
 		if Map.excluded_rect(rect):
 			return "Buildings must remain outside the 50 m capture area"
@@ -273,6 +277,10 @@ func placement_error(kind: String, at: Vector2, mining = null, working_age: floa
 	# A building over a pipe would sit on pieces vehicles cannot enter, so Miners and trucks could never reach it.
 	if oil.pipes.keys().any(func(cell: Vector2i) -> bool: return rect.has_point(OilNetwork.centre(cell))):
 		return "A pipeline runs here"
+	if Data.BUILDINGS[kind].get("flat",false): # Airstrip: the whole runway on level open ground, not hills.
+		for probe: Vector2 in [rect.position,Vector2(rect.end.x,rect.position.y),rect.end,Vector2(rect.position.x,rect.end.y),rect.get_center()]:
+			if not World.BOUNDS.has_point(probe): return "Outside the theatre"
+			if World.terrain_at(probe) != "Open" or not World.passable(probe,"technical"): return "Needs flat open ground"
 	var field := Data.airfield_rect(at) if kind == "air_factory" else Rect2()
 	if kind == "air_factory":
 		for corner: Vector2 in [field.position,Vector2(field.end.x,field.position.y),field.end,Vector2(field.position.x,field.end.y)]:
@@ -286,11 +294,11 @@ func placement_error(kind: String, at: Vector2, mining = null, working_age: floa
 				return "The airfield would cover another building"
 			if other.kind == "air_factory" and rect.intersects(Data.airfield_rect(other.position)):
 				return "The Air Factory's airfield is there"
-			if (kind == "rail_station" or other.kind == "rail_station") and rect.intersects(footprint_rect(other.kind,other.position,other.get("axis",Vector2i.DOWN))):
+			if (kind in ["rail_station","airstrip"] or other.kind in ["rail_station","airstrip"]) and rect.intersects(footprint_rect(other.kind,other.position,other.get("axis",Vector2i.DOWN))):
 				return "Too close to another building"
 	return ""
 
-# Places a building and charges its cost and 20 Working-Age workers. A resource mine snaps to its deposit and claims it for `side`.
+# Places a building and charges its cost and 20 Working-Age workers. Iron/Gold Mines leave their claimed deposits clear.
 func place(kind: String, at: Vector2, economy, mining = null, side := "blue", axis := Vector2i.DOWN, height_fn := Callable()) -> String:
 	if kind == "antiair_battery" and int(economy.stockpiles.get("advanced_munitions",0)) < 1:
 		return ""
@@ -300,14 +308,14 @@ func place(kind: String, at: Vector2, economy, mining = null, side := "blue", ax
 	if economy != null and economy.has_method("working_age_count"):
 		economy.working_age -= float(staff_required())
 	if Data.BUILDINGS[kind].get("deposit","") != "":
-		var deposit: Dictionary = mining.free_deposit(Data.BUILDINGS[kind].deposit,at)
+		var deposit: Dictionary = mining.free_deposit(Data.BUILDINGS[kind].deposit,at,30.0 if kind == "iron_mine" else 6.0)
 		deposit.owner = side
 		if Map.enabled: deposit["credited_site_id"] = home_site_id
-		at = deposit.position
+		if kind != "iron_mine": at = deposit.position
 		if Data.BUILDINGS[kind].get("mountain",false):
 			Battlefield.pave_pad(at) # The mine's own pad: vehicles may drive onto it.
 	elif kind == "gold_mine" and mining != null:
-		var gold: Dictionary = mining.free_deposit("gold",at)
+		var gold: Dictionary = mining.free_deposit("gold",at,30.0)
 		if not gold.is_empty():
 			gold.owner = side
 			if Map.enabled: gold["credited_site_id"] = home_site_id
@@ -532,6 +540,10 @@ func queue_error(id: String, product: String, gold: float, stockpiles: Dictionar
 			return "Needs %s" % Data.BUILDINGS[needed].name
 	if int(building.get("uav_level",1)) < int(spec.get("uav_level",0)):
 		return "Needs Level %d" % spec.uav_level # UAS teams need this UAV Factory upgraded.
+	if logistics_level(building) < int(spec.get("vehicle_level",0)):
+		return "Needs Vehicle Factory Level %d" % spec.vehicle_level
+	if int(building.get("training_level",1)) < int(spec.get("training_level",0)):
+		return "Needs Barracks Level %d" % spec.training_level
 	if spec.get("sim",{}).get("commander",false) and commander_check.is_valid() \
 			and (commander_check.call() or buildings.values().any(func(b): return b.queue.any(func(item): return item.product == product))):
 		return "One Commander per site"
@@ -781,9 +793,11 @@ func step(delta: float, builders: Variant = null, economy = null) -> Array:
 			if item.remaining > EPSILON:
 				break
 			building.queue.pop_front()
-			finished.append({"building":building.id,"kind":building.kind,"product":item.product,"at":bay_point(building.kind,building.position),
-				"rally":building.rally,"rally_set":building.rally_set,"inputs":item.get("inputs",{}),
-				"upgrade":item.get("upgrade",""),"training":item.get("training",0.0),"gold_cost":paid_cost(item),"personnel":int(item.get("personnel",0))})
+			var teams := int(Data.PRODUCTS[item.product].get("teams",1)) # 120 mm mortars: one item, two spawns sharing its price.
+			for team in teams:
+				finished.append({"building":building.id,"kind":building.kind,"product":item.product,"at":bay_point(building.kind,building.position),
+					"rally":building.rally,"rally_set":building.rally_set,"inputs":item.get("inputs",{}) if team == 0 else {},
+					"upgrade":item.get("upgrade",""),"training":item.get("training",0.0),"gold_cost":paid_cost(item)/teams,"personnel":int(item.get("personnel",0))/teams})
 	return finished
 
 func munitions_supply_running() -> bool:

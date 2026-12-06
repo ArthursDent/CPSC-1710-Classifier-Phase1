@@ -31,20 +31,26 @@ const FORMATION := {
 const SUPPORT := ["apc","chinook","ew_vehicle","commander","breacher","engineer_technical","s300"]
 
 var test := "defense"
+var woods := false
 var game
 var elapsed := 0.0
 var _think := 0.0
 var _plan := {} # red unit id -> {"wave","post"}
 var _status := Label.new()
 var _result := ""
+var maneuver_flankers: Array = []
+var maneuver_peak_suppression := 0.0
+var maneuver_struck := false
 
 func _ready() -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--test="): test = arg.get_slice("=",1)
-	if test not in ["defense","offense","flank"]:
-		push_error("Use --test=defense, --test=offense or --test=flank")
+		if arg == "--woods": woods = true
+	if test not in ["defense","offense","flank","maneuver"]:
+		push_error("Use --test=defense, --test=offense, --test=flank or --test=maneuver")
 		get_tree().quit(2)
 		return
+	if test == "maneuver": seed(6)
 	game = load("res://world/world.tscn").instantiate()
 	game.map_options = {"site":"blue_north","template":"normal"}
 	add_child(game)
@@ -56,11 +62,13 @@ func _ready() -> void:
 	_status.add_theme_color_override("font_outline_color",Color.BLACK)
 	_status.add_theme_constant_override("outline_size",6)
 	layer.add_child(_status)
-	DisplayServer.window_set_title("Modern Drone RTS - %s test" % test.capitalize())
+	if test == "maneuver" and "--paused" in OS.get_cmdline_user_args(): game.set_paused(true)
+	_report()
+	DisplayServer.window_set_title("Modern Drone RTS - %s%s test" % [test.capitalize()," woods" if woods else ""])
 
 # Metres east and south of the central capture point, in map units.
 func at(east: float, south: float) -> Vector2:
-	return Map.point(CENTRE_M)+Vector2(east,south)/World.METRES_PER_UNIT
+	return Map.point([1000,2550] if woods else CENTRE_M)+Vector2(east,south)/World.METRES_PER_UNIT
 
 func _deploy() -> void:
 	var forces = game.forces
@@ -74,8 +82,9 @@ func _deploy() -> void:
 		for size: String in ["small","medium","large"]:
 			for role: String in ["isr","attack"]:
 				bank.stockpiles[Data.uav_stock_key(size,role)] = STOCK
-	if test == "flank":
+	if test in ["flank","maneuver"]:
 		_deploy_flank()
+		if test == "maneuver": _start_maneuver()
 		return
 	var blue_front := -150.0 if test == "defense" else -750.0
 	var red_front := 850.0 if test == "defense" else 220.0
@@ -114,6 +123,31 @@ func _deploy_flank() -> void:
 	production.add_building("barracks",at(-800,60),true)
 	game.formation = "right_flank"
 	_show(at(-350,0),500.0)
+
+# Use the player's formation order so the automatic demo exercises the real flank script.
+func _start_maneuver() -> void:
+	var forces = game.forces
+	game.set_fog(false)
+	game.selected_group.assign(forces._units.keys())
+	game.selected_id = game.selected_group[0]
+	game.order_to_point(at(-200,0),Vector2.RIGHT)
+	for unit: Dictionary in forces._units.values():
+		var record: Dictionary = unit.get("commander",{})
+		if record.get("script","") == "right_flank":
+			maneuver_flankers = record.flank.flankers.duplicate()
+	game.select_unit("")
+	_show(at(-150,0),900.0)
+	game.duel_pause.visible = true
+	game._notify("Blue: pin and right flank. Red: hold and return aimed fire. Space pauses.")
+
+func _observe_maneuver() -> void:
+	var forces = game.forces
+	for unit: Dictionary in forces._enemies.values():
+		maneuver_peak_suppression = maxf(maneuver_peak_suppression,float(unit.get("suppression",0.0)))
+	for id: String in maneuver_flankers:
+		var unit: Dictionary = forces._units.get(id,{})
+		if not unit.is_empty() and not unit.has("flank_leg") and unit.destination == null and forces._enemies.has(String(unit.get("focus",""))):
+			maneuver_struck = true
 
 func _show(focus: Vector2, altitude: float) -> void:
 	var forces = game.forces
@@ -179,6 +213,9 @@ func _post_in_works(product: String, copy: int, fallback: Vector2) -> Vector2:
 
 func _physics_process(delta: float) -> void:
 	if game == null: return
+	if test == "maneuver":
+		if game.duel_paused: return
+		_observe_maneuver()
 	elapsed += delta
 	_think += delta
 	if _think < THINK_SECONDS: return
@@ -206,6 +243,12 @@ func _nearest(from: Vector2, units: Array) -> Dictionary:
 func _command_red() -> void:
 	if test == "flank": return # Red stands and shoots.
 	var seen := _seen_by_red()
+	if test == "maneuver":
+		for unit: Dictionary in game.forces._enemies.values():
+			var target := _nearest(unit.position,seen.filter(func(t): return game.forces._can_see(unit,t)))
+			if target.is_empty(): unit.erase("focus")
+			else: unit["focus"] = target.id
+		return
 	for id: String in _plan:
 		var unit: Dictionary = game.forces._enemies.get(id,{})
 		if unit.is_empty() or float(unit.hp) <= 0.0: continue
@@ -280,6 +323,9 @@ func _report() -> void:
 		if red == 0: _result = "Blue wins"
 		elif blue == 0: _result = "Red wins"
 	var line := "%s test  %02d:%02d   Blue %d  Red %d" % [test.capitalize(),int(elapsed)/60,int(elapsed)%60,blue,red]
+	if test == "maneuver":
+		if woods: line += "   WOODLAND"
+		line += "\nBlue: pin + right flank | Red: hold + aimed fire\nPeak Red suppression: %.0f%% | Flank firing position: %s | Space: pause" % [maneuver_peak_suppression,"reached" if maneuver_struck else "pending"]
 	if test == "defense":
 		var next := WAVES.filter(func(t): return t > elapsed)
 		if not next.is_empty(): line += "   next Red wave in %d s" % ceili(next[0]-elapsed)

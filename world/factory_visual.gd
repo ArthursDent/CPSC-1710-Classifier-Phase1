@@ -2,7 +2,7 @@ extends RefCounted
 
 # Render-only building imports. Production still owns footprint,
 # selection, construction progress, health and queues.
-const KINDS := ["barracks","vehicle_factory","helo_factory","air_factory","antiair_battery","artillery_factory","uav_factory","training_complex","gold_mine","iron_mine","rare_earth_mine","steel_mill","chip_factory","oil_well","refinery","munitions_foundry","embassy","construction_center","rail_station"]
+const KINDS := ["barracks","vehicle_factory","helo_factory","air_factory","antiair_battery","artillery_factory","uav_factory","training_complex","gold_mine","iron_mine","rare_earth_mine","steel_mill","chip_factory","oil_well","refinery","munitions_foundry","embassy","construction_center","rail_station","airstrip"]
 static var scenes := {}
 static var foundation_paint: StandardMaterial3D
 

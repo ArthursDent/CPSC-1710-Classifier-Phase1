@@ -6,10 +6,14 @@
 [ext_resource type="Texture2D" path="res://assets/third_party/ambientcg/ground110_nrm_rgh.png" id="4_road"]
 [ext_resource type="Texture2D" path="res://assets/third_party/ambientcg/rock051_alb_ht.png" id="5_rock"]
 [ext_resource type="Texture2D" path="res://assets/third_party/ambientcg/rock051_nrm_rgh.png" id="6_rock"]
-[ext_resource type="Texture2D" path="res://assets/third_party/ambientcg/ground078_alb_ht.png" id="7_forest"]
-[ext_resource type="Texture2D" path="res://assets/third_party/ambientcg/ground078_nrm_rgh.png" id="8_forest"]
+[ext_resource type="Texture2D" path="res://assets/third_party/polyhaven_terrain/forest_floor_alb_ht.png" id="7_forest"]
+[ext_resource type="Texture2D" path="res://assets/third_party/polyhaven_terrain/forest_floor_nrm_rgh.png" id="8_forest"]
 [ext_resource type="Texture2D" path="res://assets/third_party/ambientcg/ground054_alb_ht.png" id="9_mud"]
 [ext_resource type="Texture2D" path="res://assets/third_party/ambientcg/ground054_nrm_rgh.png" id="10_mud"]
+[ext_resource type="Texture2D" path="res://assets/third_party/polyhaven_terrain/aerial_grass_rock_alb_ht.png" id="11_hill"]
+[ext_resource type="Texture2D" path="res://assets/third_party/polyhaven_terrain/aerial_grass_rock_nrm_rgh.png" id="12_hill"]
+[ext_resource type="Texture2D" path="res://assets/third_party/polyhaven_terrain/forest_leaves_02_alb_ht.png" id="13_leaves"]
+[ext_resource type="Texture2D" path="res://assets/third_party/polyhaven_terrain/forest_leaves_02_nrm_rgh.png" id="14_leaves"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_rd8er"]
 transparency = 4
@@ -52,20 +56,44 @@ normal_texture = ExtResource("6_rock")
 uv_scale = 0.12
 
 [sub_resource type="Terrain3DTextureAsset" id="Terrain3DTextureAsset_forest"]
-name = "Forest floor · ambientCG Ground078"
+name = "Forest floor · Poly Haven forest_floor"
 id = 3
-albedo_color = Color(0.55, 0.6, 0.45, 1)
+albedo_color = Color(0.68, 0.74, 0.62, 1)
 albedo_texture = ExtResource("7_forest")
 normal_texture = ExtResource("8_forest")
-uv_scale = 0.35
+uv_scale = 0.12
+detiling_rotation = 0.45
+detiling_shift = 0.45
 
 [sub_resource type="Terrain3DTextureAsset" id="Terrain3DTextureAsset_mud"]
 name = "Riverbed mud · ambientCG Ground054"
 id = 4
 albedo_texture = ExtResource("9_mud")
 normal_texture = ExtResource("10_mud")
-uv_scale = 0.35
+uv_scale = 0.25
+detiling_rotation = 0.35
+detiling_shift = 0.35
+
+[sub_resource type="Terrain3DTextureAsset" id="Terrain3DTextureAsset_hill"]
+name = "Hillside grass & rock · Poly Haven aerial_grass_rock"
+id = 5
+albedo_color = Color(0.82, 0.90, 0.78, 1)
+albedo_texture = ExtResource("11_hill")
+normal_texture = ExtResource("12_hill")
+uv_scale = 0.075
+detiling_rotation = 0.5
+detiling_shift = 0.5
+
+[sub_resource type="Terrain3DTextureAsset" id="Terrain3DTextureAsset_leaves"]
+name = "Forest leaf litter · Poly Haven forest_leaves_02"
+id = 6
+albedo_color = Color(0.70, 0.74, 0.64, 1)
+albedo_texture = ExtResource("13_leaves")
+normal_texture = ExtResource("14_leaves")
+uv_scale = 0.14
+detiling_rotation = 0.45
+detiling_shift = 0.45
 
 [resource]
 mesh_list = Array[Terrain3DMeshAsset]([SubResource("Terrain3DMeshAsset_3etdb")])
-texture_list = Array[Terrain3DTextureAsset]([SubResource("Terrain3DTextureAsset_grass"), SubResource("Terrain3DTextureAsset_road"), SubResource("Terrain3DTextureAsset_rock"), SubResource("Terrain3DTextureAsset_forest"), SubResource("Terrain3DTextureAsset_mud")])
+texture_list = Array[Terrain3DTextureAsset]([SubResource("Terrain3DTextureAsset_grass"), SubResource("Terrain3DTextureAsset_road"), SubResource("Terrain3DTextureAsset_rock"), SubResource("Terrain3DTextureAsset_forest"), SubResource("Terrain3DTextureAsset_mud"), SubResource("Terrain3DTextureAsset_hill"), SubResource("Terrain3DTextureAsset_leaves")])

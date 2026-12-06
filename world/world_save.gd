@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 114 # Fronts ridgeback terrain (map revision two_site_fronts_ridgeback_v1). No migration.
+const VERSION := 123 # Vehicle Factory levels; 122 HE shells in flight; 121 81/120 mm mortars; 120 leaderless commander flank scripts; 119 added C-130 paradrops/Airstrips, 118 added 60 mm mortar crews. No migration.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces

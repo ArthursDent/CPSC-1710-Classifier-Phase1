@@ -33,6 +33,11 @@ const FIRE_STOPPED := 1.0 # No event for this long means the fire has stopped: r
 const PROJECTILE_SPEED_M := 600.0 # Matches the world's tracer speed, so tracers land when the hit does.
 static var MAX_HIT_CHANCE := 0.98
 static var HILL_ACCURACY := 1.15
+static var ELEVATION_CAP_M := 15.0
+static var ELEVATION_ACCURACY := 0.2
+static var ELEVATION_RANGE := 0.15
+static var ELEVATION_PROTECTION := 0.25
+static var TRENCH_CLIMB_SECONDS := 2.0
 static var VEHICLE_SUPPRESSION_WEIGHT := 0.5
 static var INFANTRY_BUILD := 10.0
 static var INFANTRY_L2_BUILD := 5.0
@@ -73,6 +78,11 @@ const DEFAULT_ACCURACY := {"rifle":0.5, "technical":0.6, "armored_car":0.6}
 const MEMBERS := {"rifle":12, "technical":4, "armored_car":4, "large_drone":1, "mortar":4, "105mm":4, "M777":4}
 
 static func apply_settings(settings: Dictionary) -> void:
+	TRENCH_CLIMB_SECONDS = maxf(0.0,settings.get("trench_climb_seconds",2.0))
+	ELEVATION_CAP_M = maxf(0.1,settings.get("elevation_cap_m",15.0))
+	ELEVATION_ACCURACY = maxf(0.0,settings.get("elevation_accuracy",0.2))
+	ELEVATION_RANGE = maxf(0.0,settings.get("elevation_range",0.15))
+	ELEVATION_PROTECTION = clampf(settings.get("elevation_protection",0.25),0.0,1.0)
 	HILL_ACCURACY = maxf(0.0,settings.get("hill_accuracy",1.15))
 	COVER.Hills = clampf(settings.get("hill_cover",0.2),0.0,1.0)
 	VEHICLE_SUPPRESSION_WEIGHT = maxf(0.0,settings.get("vehicle_suppression_weight",0.5))

@@ -110,8 +110,11 @@ func _run() -> void:
 	check(squad.position.distance_to(goal) < 0.5 and f.cover_of(squad) == "Trench","It arrives inside and takes cover")
 	squad.destination = squad.position+Vector2(0,8) # A march that leaves the trench.
 	squad.route = PackedVector2Array([squad.destination])
+	for i in 30:
+		f.step(0.05)
+		if squad.has("trench_climb_remaining"): break
 	game._sync_units(0.0)
-	check(not view.trench_slots.has(squad.id) and shown(squad.id,game.unit_nodes)[0].scale == Vector3.ONE*game.UNIT_VISUAL_SCALE,"A moving company is drawn on the field again")
+	check(squad.has("trench_climb_remaining") and not view.trench_slots.has(squad.id) and shown(squad.id,game.unit_nodes)[0].scale == Vector3.ONE*game.UNIT_VISUAL_SCALE,"A climbing company is exposed and drawn on the field")
 
 	f.field.structures.clear()
 	view._sync_works()

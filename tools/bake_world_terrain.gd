@@ -12,12 +12,14 @@ const Landforms = preload("res://shared/landforms.gd")
 const SURFACES := "res://world/terrain/surfaces.tres"
 const OUT := "res://world/terrain"
 const REGION := 256
-# Surface slots in world/terrain/surfaces.tres (ambientCG textures, 2026-11-13).
+# Surface slots in world/terrain/surfaces.tres (ambientCG + Poly Haven CC0).
 const MEADOW := 0
 const ROAD := 1
 const STONE := 2
 const FOREST := 3
 const RIVERBED := 4
+const HILLSIDE := 5
+const FOREST_LEAVES := 6
 # Height model (metres). Rolling base land, carved rivers, raised mountains.
 const BASE := 6.0
 const RIVER_DEPTH := 5.0
@@ -119,18 +121,25 @@ func bake() -> void:
 			h += massif*(MOUNTAIN_HEIGHT*0.55+ridges.get_noise_2d(x,y)*MOUNTAIN_HEIGHT*0.45)
 			h -= soft_water[i]*RIVER_DEPTH
 			# Gameplay hills (Landforms.HILLS): the same polygons the simulation uses for speed and sight.
-			h += Landforms.hill_strength(World.BOUNDS.position+Vector2(x+0.5,y+0.5))*Landforms.HILL_HEIGHT
+			var hill := Landforms.hill_strength(World.BOUNDS.position+Vector2(x+0.5,y+0.5))
+			h += hill*Landforms.HILL_HEIGHT
 			heights[i] = h
 			low = minf(low,h)
 			high = maxf(high,h)
-			# Each vertex blends meadow with its strongest other surface.
+			# Each vertex blends meadow with its strongest other surface; deep inside woods, smoothly blend two forest-floor textures.
+			var base_slot := MEADOW
 			var overlay := ROAD
 			var blend := road_edge
-			for pair: Array in [[FOREST,wood_edge*0.9],[RIVERBED,soft_water[i]],[STONE,soft_rock[i]]]:
+			for pair: Array in [[HILLSIDE,hill*0.9],[FOREST,wood_edge*0.92],[RIVERBED,soft_water[i]],[STONE,soft_rock[i]]]:
 				if pair[1] > blend:
 					overlay = pair[0]
 					blend = pair[1]
-			var bits := Terrain3DUtil.enc_base(MEADOW)|Terrain3DUtil.enc_overlay(overlay)|Terrain3DUtil.enc_blend(roundi(clampf(blend,0,1)*255))
+			if overlay == FOREST and wood_edge > 0.85 and road_edge < 0.05 and soft_water[i] < 0.05 and soft_rock[i] < 0.05:
+				base_slot = FOREST
+				overlay = FOREST_LEAVES
+				var leaf_patch := 0.5+0.5*noise.get_noise_2d(x*1.1+1200.0,y*1.1)
+				blend = smoothstep(0.32,0.72,leaf_patch)*smoothstep(0.85,0.98,wood_edge)
+			var bits := Terrain3DUtil.enc_base(base_slot)|Terrain3DUtil.enc_overlay(overlay)|Terrain3DUtil.enc_blend(roundi(clampf(blend,0,1)*255))
 			controls[i] = Terrain3DUtil.as_float(bits)
 			var shade := 0.96+0.035*sin(x*0.19)*cos(y*0.27)
 			# The textures carry the colour now; the colour map only adds gentle large-scale variation

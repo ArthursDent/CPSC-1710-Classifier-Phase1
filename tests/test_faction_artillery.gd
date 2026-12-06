@@ -16,6 +16,12 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	call_deferred("run")
 
+# Shells fly before landing; arrive every in-flight shell now and resolve it through the normal step.
+func land(f) -> void:
+	for flying: Dictionary in f.rounds:
+		if flying.has("shell"): flying.remaining = 0.0
+	f.step(1.0/60)
+
 func recruit(f: Forces, product: String, at: Vector2, red: bool) -> String:
 	var id := f.add_enemy_product(product,at) if red else f.add_product(product,at)
 	if product.begins_with("artillery"):
@@ -39,6 +45,7 @@ func setup(f: Forces, red: bool) -> Dictionary:
 	var own: Dictionary = f._enemies if red else f._units
 	var opposing: Dictionary = f._units if red else f._enemies
 	own[gun].sight = 0.0
+	own[gun].artillery["dispersion_m"] = Vector2.ZERO # Isolate selection from the sampling check below.
 	var near := recruit(f,"infantry",BASE+Vector2(100,0),not red)
 	var far := recruit(f,"infantry",BASE+Vector2(150,0),not red)
 	for id: String in [near,far]:
@@ -78,7 +85,7 @@ func rules() -> void:
 		check(c.battery.focus == c.far,"Temporary range loss retains focus")
 		c.opposing[c.far].position = BASE+Vector2(150,0)
 		var friend := recruit(f,"drone_infantry",BASE+Vector2(150,1),red)
-		fire(f,c,c.opposing[c.near].position,"Danger-close focus falls back to safe enemy")
+		fire(f,c,c.opposing[c.far].position,"Danger-close focus fires with friendly fire enabled")
 		c.own.erase(friend)
 		var aircraft := observer(f,red,BASE+Vector2(150,1))
 		fire(f,c,c.opposing[c.far].position,"Friendly UAV in blast does not block restored focus")
@@ -106,6 +113,7 @@ func buildings() -> void:
 		f.theatre = true
 		var gun := recruit(f,"artillery_105",BASE,red)
 		var own: Dictionary = f._enemies if red else f._units
+		own[gun].artillery["dispersion_m"] = Vector2.ZERO
 		var structures := Production.new()
 		var target := structures.add_building("barracks",BASE+Vector2(150,0),true)
 		structures.buildings[target].hp = 5000.0 # Unarmored buildings fall to a second volley otherwise.
@@ -116,7 +124,9 @@ func buildings() -> void:
 			f.add_enemy_structure(structures.buildings[target])
 		observer(f,red)
 		f.step(1.0/60)
-		check(own[gun].get("volleys",0) == 1 and structures.buildings[target].hp < structures.buildings[target].max_hp,"Either faction automatically shells observed enemy buildings")
+		check(own[gun].get("volleys",0) == 1 and structures.buildings[target].hp == structures.buildings[target].max_hp and f.rounds.size() == 1,"The shell is in flight: no damage on the firing tick")
+		land(f)
+		check(structures.buildings[target].hp < structures.buildings[target].max_hp,"Either faction automatically shells observed enemy buildings")
 		# A stale/friendly focus cannot direct automatic artillery at its own building.
 		var friendly: Dictionary = structures.buildings[target].duplicate(true)
 		friendly.id = "OWN"
@@ -153,14 +163,17 @@ func world() -> void:
 	game.production_view.production.buildings.clear()
 	f.set_world_buildings({})
 	var c := setup(f,true)
+	c.battery.artillery.erase("dispersion_m") # Exercise live dispersion through the world entry point.
 	observer(f,true)
 	focus(f,c,true)
 	var near_hp: float = c.opposing[c.near].hp
 	game._physics_process(1.0/60)
 	check(c.battery.aim == c.opposing[c.far].position and c.opposing[c.near].hp == near_hp,"Normal world red artillery fires at chosen contact")
 	var state := Save.snapshot(game)
+	var expected_impact := f.artillery_impact(c.battery,c.opposing[c.far].position)
 	c.battery.erase("focus")
 	check(Save.restore(game,state) == "" and f._enemies[c.gun].focus == c.far,"World save restores contact focus")
+	check(f.artillery_impact(f._enemies[c.gun],f._units[c.far].position) == expected_impact,"Save restores the next dispersed impact through combat RNG")
 	f._enemies[c.gun].reload = 0.0
 	game._physics_process(1.0/60)
 	check(f._enemies[c.gun].aim == f._units[c.far].position,"Restored focus drives normal world fire")
@@ -178,7 +191,157 @@ func world() -> void:
 	game.free()
 	await process_frame
 
+func dispersion() -> void:
+	var f := Forces.new()
+	f.combat_rng.seed = 74621
+	for product: String in ["artillery_105","artillery_155","mortar_60","mortar_81"]:
+		var id := f.add_product(product,BASE)
+		var battery: Dictionary = f._units[id]
+		var inner: float = {"artillery_105":10.0,"mortar_81":22.5}.get(product,15.0)/World.METRES_PER_UNIT
+		var central := 0
+		for sample in 10000:
+			var state: int = f.combat_rng.state
+			var offset := f.artillery_impact(battery,BASE)-BASE
+			var after: int = f.combat_rng.state
+			f.combat_rng.state = state
+			var far := BASE+Vector2(battery.fire_range,0)
+			check((f.artillery_impact(battery,far)-far).distance_to(offset) < 0.0001,"Dispersion fixed at short and maximum range")
+			f.combat_rng.state = after
+			var extent := maxf(absf(offset.x),absf(offset.y))
+			check(extent <= inner*3.0+0.0001,"Impact remains inside outer square")
+			if extent <= inner: central += 1
+		check(absf(central/10000.0-0.66) < 0.02,"Inner square contains approximately 66 percent of impacts")
+	var gun: Dictionary = f._units.values()[0]
+	f.combat_rng.seed = 18
+	var state: int = f.combat_rng.state
+	var aim := BASE+Vector2(80,0)
+	var impact := f.artillery_impact(gun,aim)
+	f.combat_rng.state = state
+	var friend := f.add_product("infantry",impact)
+	var damage := {}
+	f._he_salvo(gun,aim,damage)
+	var shell: Dictionary = f.rounds.back()
+	check(damage.is_empty() and shell.impact == impact and is_equal_approx(shell.remaining,maxf(1.0,gun.position.distance_to(impact)*World.METRES_PER_UNIT/400.0)),"HE flies for distance / artillery shell speed before landing")
+	# Damage resolves against whoever is at the impact on arrival, not at firing.
+	var late := f.add_enemy_product("infantry",impact+Vector2(1,0))
+	f._enemies[late]["unarmed"] = true
+	f.step(shell.remaining-0.05)
+	check(f.rounds.has(shell) and f._units[friend].hp == f._units[friend].max_hp,"No damage before the shell lands")
+	f.rounds.erase(shell)
+	f._land_shell(shell,damage)
+	check(damage.get(friend,0.0) > 0.0 and damage.get(late,0.0) > 0.0,"Friendly at actual impact, and a unit that arrived after firing, take damage")
+	check(f.shell_effects.back().position == impact,"Presentation burst uses actual impact")
+	check(gun.aim == aim,"Intended aim retained independently of impact")
+	gun.gun_deployment = 1.0
+	gun.reload = 0.0
+	check(f.artillery_mission_error(gun.id,impact,"HE") == "","Manual HE permits friendlies inside blast")
+
+func mortars() -> void:
+	var data = preload("res://campaign/production_data.gd")
+	var balance = preload("res://campaign/balance.gd")
+	for workbook: bool in [false,true]:
+		data.reset()
+		if workbook: check(balance.load_workbook(),"Mortar workbook loads")
+		var spec: Dictionary = data.PRODUCTS.mortar_60
+		check(spec.cost == 75.0 and spec.seconds == 20.0 and spec.members == 3 and spec.personnel == 3 and spec.health == 150.0,"60 mm complete option costs 75, 20 seconds, three crew and 150 HP")
+		check(data.BUILDINGS.barracks.products.has("mortar_60"),"Level-one Barracks lists mortar")
+		# Change the live references to prove the shell does not use a copied constant.
+		data.PRODUCTS.abrams.sheet.range = 1200.0
+		data.PRODUCTS.drone_infantry.sheet.attack = 180.0
+		for red: bool in [false,true]:
+			var f := Forces.new()
+			f.theatre = true
+			var id := f.add_enemy_product("mortar_60",BASE) if red else f.add_product("mortar_60",BASE)
+			var gun: Dictionary = (f._enemies if red else f._units)[id]
+			check(gun.members == 3 and gun.max_hp == 150.0 and gun.move_kind == "rifle","Both factions receive a three-person foot crew")
+			check(is_equal_approx(gun.fire_range,600.0) and is_equal_approx(gun.artillery.salvo,90.0),"Mortar uses live Abrams range and half small-drone raw damage")
+			check(is_equal_approx(f.artillery_reload(gun),6.0) and is_equal_approx(gun.artillery.blast*World.METRES_PER_UNIT,8.0),"One mortar fires every six seconds with an eight-metre blast")
+			var orders := Orders.new()
+			orders.faction = "red" if red else "blue"
+			var seen := {"own":{"units":[{"id":id,"role":"artillery"}]}}
+			check(orders.execute({"type":"lay_guns","units":[id]},seen,f,0).status == "accepted","Commander can deploy the mortar")
+			f.step(7.9)
+			check(not f.artillery_ready(gun),"Mortar cannot fire before eight seconds of deployment")
+			f.step(0.1)
+			check(f.artillery_ready(gun),"Mortar ready at eight seconds")
+			gun.artillery.dispersion_m = Vector2.ZERO
+			var aim := BASE+Vector2(50,0)
+			var centre := f.add_product("infantry",aim)
+			var half := f.add_enemy_product("infantry",aim+Vector2(4.0/World.METRES_PER_UNIT,0))
+			var edge := f.add_product("infantry",aim+Vector2(8.0/World.METRES_PER_UNIT,0))
+			var damage := {}
+			f._he_salvo(gun,aim,damage)
+			f._land_shell(f.rounds.pop_back(),damage)
+			check(is_equal_approx(damage.get(centre,0),90.0) and is_equal_approx(damage.get(half,0),45.0) and absf(damage.get(edge,0)) < 0.00001,"Mortar blast falls linearly to zero and damages either faction")
+			f._units.erase(centre)
+			f._units.erase(edge)
+			f._enemies.erase(half)
+			check(f._assign_route(gun,BASE+Vector2(15,0)),"Mortar accepts a foot travel route")
+			f.step(4.9)
+			check(gun.position == BASE and not f.artillery_ready(gun),"Crew waits five seconds to pack before moving")
+			f.step(0.2)
+			check(gun.position != BASE and gun.gun_deployment == 0.0,"Packed mortar travels on foot")
+		var heavy: Dictionary = data.PRODUCTS.mortar_81
+		check(heavy.cost == 125.0 and heavy.seconds == 30.0 and heavy.members == 6 and heavy.personnel == 6 and heavy.health == 300.0 and heavy.training_level == 2,"81 mm option costs 125, 30 seconds, six crew, 300 HP at Barracks level two")
+		data.PRODUCTS.uas_team_medium.sheet.attack = 160.0
+		for red: bool in [false,true]:
+			var f := Forces.new()
+			f.theatre = true
+			var id := f.add_enemy_product("mortar_81",BASE) if red else f.add_product("mortar_81",BASE)
+			var gun: Dictionary = (f._enemies if red else f._units)[id]
+			check(gun.members == 6 and gun.max_hp == 300.0 and gun.move_kind == "rifle","Both factions receive a six-person 81 mm foot crew")
+			check(is_equal_approx(gun.fire_range,750.0) and is_equal_approx(gun.artillery.salvo,80.0),"81 mm uses 2.5x live Abrams range and half live medium-drone raw damage")
+			check(is_equal_approx(f.artillery_reload(gun),8.0) and is_equal_approx(gun.artillery.blast*World.METRES_PER_UNIT,12.0) and gun.artillery.dispersion_m == Vector2(45,135),"81 mm fires every eight seconds, 12 m blast, 45/135 m dispersion")
+			gun.gun_deployment = 1.0
+			var aim := BASE+Vector2(50,0)
+			gun.artillery.dispersion_m = Vector2.ZERO
+			var half := f.add_product("infantry",aim+Vector2(6.0/World.METRES_PER_UNIT,0))
+			var damage := {}
+			f._he_salvo(gun,aim,damage)
+			f._land_shell(f.rounds.pop_back(),damage)
+			check(is_equal_approx(damage.get(half,0),40.0),"81 mm blast is half strength at six metres")
+		mortar_120(data)
+	data.reset()
+	balance.load_workbook()
+
+func mortar_120(data) -> void:
+	var spec: Dictionary = data.PRODUCTS.mortar_120
+	check(spec.cost == 300.0 and spec.seconds == 50.0 and spec.members == 6 and spec.personnel == 12 and spec.health == 300.0 and spec.training_level == 3 and spec.teams == 2,"120 mm option costs 300, 50 seconds, two six-person teams (12 personnel), 300 HP each, Barracks level three")
+	# One completed item yields two spawns that share its price and personnel.
+	var p := Production.new()
+	var barracks := p.add_building("barracks",BASE,true)
+	p.buildings[barracks].training_level = 3
+	p.buildings[barracks].queue.append({"product":"mortar_120","remaining":0.5,"duration":50.0,"gold_cost":300.0,"personnel":12})
+	var done: Array = p.step(1.0)
+	check(done.size() == 2 and done.all(func(d): return d.product == "mortar_120" and d.gold_cost == 150.0 and d.personnel == 6),"120 mm item finishes as two teams splitting its price and personnel")
+	data.PRODUCTS.uas_team_large.sheet.attack = 240.0
+	data.PRODUCTS.technical.health = 260.0
+	for red: bool in [false,true]:
+		var f := Forces.new()
+		f.theatre = true
+		var truck_id := f.add_enemy_product("mortar_120",BASE) if red else f.add_product("mortar_120",BASE)
+		var roster: Dictionary = f._enemies if red else f._units
+		var truck: Dictionary = roster[truck_id]
+		check(roster.size() == 1 and truck.variant == "mortar_technical" and truck.unarmed and truck.members == 1 and truck.max_hp == 260.0 and truck.fire_range == 0.0,"Both factions receive one unarmed mortar technical with live Technical health")
+		check(truck.cargo.size() == 1 and truck.cargo[0].members == 6 and truck.cargo[0].max_hp == 300.0 and truck.cargo[0].variant == "mortar_120","The technical carries one six-person team aboard")
+		var team_id: String = truck.cargo[0].id
+		check(team_id.begins_with("E-") == red,"Carried team takes its faction's id")
+		check(f.submit_gun_order(team_id,"lay") != "","A carried team cannot lay its gun")
+		check(f.unload(truck_id) == "" and roster.has(team_id) and truck.immobile,"Unloading places the team; the carrier becomes stationary")
+		check(not f._assign_route(truck,BASE+Vector2(30,0)),"Unloaded carrier refuses to move")
+		var gun: Dictionary = roster[team_id]
+		check(is_equal_approx(gun.fire_range,900.0) and is_equal_approx(gun.artillery.salvo,120.0) and gun.move_kind == "rifle","120 mm uses 3x live Abrams range and half live large-drone raw damage")
+		check(is_equal_approx(f.artillery_reload(gun),12.0) and is_equal_approx(gun.artillery.blast*World.METRES_PER_UNIT,18.0) and gun.artillery.dispersion_m == Vector2(60,180),"120 mm fires every 12 seconds, 18 m blast, 60/180 m dispersion")
+		var orders := Orders.new()
+		orders.faction = "red" if red else "blue"
+		var seen := {"own":{"units":[{"id":team_id,"role":"artillery"}]}}
+		check(orders.execute({"type":"lay_guns","units":[team_id]},seen,f,0).status == "accepted","Commander can deploy the unloaded team")
+		f.step(8.0)
+		check(f.artillery_ready(gun),"Unloaded 120 mm team is ready after eight seconds")
+
 func run() -> void:
+	mortars()
+	dispersion()
 	rules()
 	buildings()
 	await world()

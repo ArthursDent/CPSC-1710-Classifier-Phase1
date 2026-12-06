@@ -160,6 +160,96 @@ func _run() -> void:
 	step(40.0)
 	check(is_equal_approx(tc.hp,tc.max_hp),"The pad repairs it")
 
+	# C-130 paradrop and Airstrip (V2 proposal, 2026-12-06): parks on an Airstrip stand, boards only there, drops in flight.
+	check(Data.PRODUCTS.c130.capacity == 48 and Data.PRODUCTS.c130.paradrop and Data.BUILDINGS.air_factory.products.has("c130"),"C-130: Air Factory, 48 members, paradrop")
+	check(Data.BUILDINGS.airstrip.cost == 250.0 and Data.BUILDINGS.airstrip.seconds == 60.0 and Data.BUILDINGS.airstrip.size == Vector3(70,4,120),"Airstrip: 250g/60s, 70 x 120 m")
+	var production = game.production_view.production
+	var strip_at := Vector2.INF
+	for ring in 40:
+		for k in 16:
+			var probe: Vector2 = Vector2(300,260)+Vector2.from_angle(TAU*k/16.0)*ring*10.0
+			if production.placement_error("airstrip",probe) == "":
+				strip_at = probe
+				break
+		if strip_at.is_finite(): break
+	check(strip_at.is_finite(),"Some flat open ground takes an Airstrip")
+	var strip: String = production.add_building("airstrip",strip_at,true)
+	var stand: Vector2 = Data.airstrip_stand(strip_at)
+	var hc: String = f.add_product("c130",stand)
+	var plane: Dictionary = f._units[hc]
+	check(hc.begins_with("HC") and f.landing_site(plane) == strip and f.on_pad(plane),"A C-130 on the Airstrip stand is parked at its landing site")
+	check(f.paradrop_error(hc,stand+Vector2(100,0)) == "No troops aboard" and f.paradrop_error(two,stand) == "Only a C-130 can drop paratroopers","Paradrop needs a loaded C-130")
+	var jumpers: Array[String] = []
+	for k in 2:
+		var squad: String = f.add_product("infantry",open_point(stand+Vector2(8+6*k,4)))
+		jumpers.append(squad)
+		check(f.submit_board(squad,hc) == "","Company %d boards the parked C-130" % k)
+	step(12.0)
+	check(f.transport_load(plane) == 24,"Two companies aboard (24/48)")
+	var drop := open_point(stand+Vector2(-160,-40))
+	var heading: Vector2 = (drop-plane.position).normalized()
+	# The normal entry point: the transport button reads Paradrop and arms a click order on the drop zone.
+	game.select_unit(hc)
+	view.refresh()
+	check(view.unload_button.visible and view.unload_button.text.begins_with("Paradrop") and view.unload_button.text.contains("24/48"),"A loaded C-130 offers Paradrop 24/48: %s" % view.unload_button.text)
+	check(view.return_button.text.contains("Airstrip"),"Parked C-130 names the Airstrip: %s" % view.return_button.text)
+	view.unload_button.pressed.emit()
+	check(game.pending_order == "paradrop","The Paradrop button arms the click order")
+	look_at(drop,120.0)
+	mouse(game.screen_position(drop),MOUSE_BUTTON_LEFT)
+	check(game.pending_order == "" and not plane.landed and plane.has("paradrop") and Vector2(plane.paradrop).distance_to(drop) < 3.0,"A left-click on the drop zone sends the C-130 off")
+	drop = plane.paradrop
+	game._sync_units(0.0)
+	game.battlefield_feedback.sync()
+	var legs: Array = game.battlefield_feedback.movements.filter(func(m): return m.id == hc)
+	check(legs.size() == 1 and legs[0].label == "PARADROP" and legs[0].has("home"),"The flight path shows the drop leg and the return leg home")
+	check(f.boarding_error(e,hc) == "The C-130 must land first" and f.unload(hc) == "Order a paradrop, or land first","No boarding or unloading in flight")
+	var jumped := false
+	for i in 1800:
+		f.step(1.0/60)
+		if f._units.has(jumpers[0]):
+			jumped = true
+			break
+	check(jumped and plane.get("cargo",[]).is_empty() and not plane.has("paradrop") and plane.has("returning"),"Over the drop point every company jumps and the C-130 heads home")
+	var first: Dictionary = f._units[jumpers[0]]
+	var second: Dictionary = f._units[jumpers[1]]
+	var spacing: float = Data.SETTINGS.paradrop_spacing_m/World.METRES_PER_UNIT
+	check(f.descending(first) and float(first.descent_remaining) > Data.SETTINGS.paradrop_descent_seconds-0.1,"Jumpers start %ds under canopy" % Data.SETTINGS.paradrop_descent_seconds)
+	look_at(first.position,60.0)
+	var jumper = game.unit_nodes[jumpers[0]].members[0]
+	var figure = jumper.get_child(0)
+	check(figure.canopy != null and figure.motion == "para_descent" and not figure.weapon.visible,"Jumpers hang under parachutes, weapons stowed")
+	check(jumper.position.y > game.DRONE_HEIGHT*0.9,"They start at the aircraft's height (%.1f)" % jumper.position.y)
+	check(game.unit_status(first).begins_with("Under canopy"),"Hover status: %s" % game.unit_status(first))
+	for i in 240: f.step(1.0/60) # A few seconds into the descent, with the C-130 climbing away.
+	look_at(first.position-Vector2(0,20),200.0)
+	await snap("world-paradrop.png")
+	check(absf((second.position-first.position).dot(heading)-spacing) < 1.0 and first.position.distance_to(drop) < spacing,"Companies land spread %.0f m apart along the track" % Data.SETTINGS.paradrop_spacing_m)
+	var held: Vector2 = first.position
+	check(f.submit_move(jumpers[0],held+Vector2(30,0)),"A move order is accepted under canopy")
+	var far_observer := {"id":"radar","kind":"rifle","position":held+Vector2(400,0),"sight":5.0}
+	check(f._can_see(far_observer,first) and f.cover_of(first) == "" and not f._can_engage(first,second,999.0),"Under canopy: seen from afar (radar), no cover, no firing")
+	var mid := Save.snapshot(game)
+	for i in 300: f.step(1.0/60)
+	check(first.position == held and f.descending(first),"It cannot move until it lands")
+	check(Save.restore(game,mid) == "","Save restores mid-descent")
+	f = game.forces
+	first = f._units[jumpers[0]]
+	check(f.descending(first) and f._units[hc].has("returning") and f._units[hc].get("cargo",[]).is_empty(),"Save/load keeps jumpers under canopy and the C-130 flying home")
+	for i in roundi(Data.SETTINGS.paradrop_descent_seconds*60)+30: f.step(1.0/60)
+	check(not f.descending(first) and not f._can_see(far_observer,first),"Landed paratroopers are ordinary infantry, no longer on radar")
+	look_at(first.position,60.0)
+	jumper = game.unit_nodes[jumpers[0]].members[0]
+	figure = jumper.get_child(0)
+	check(figure.canopy == null and figure.weapon.visible and jumper.position.y < 5.0,"On landing the parachute goes and the rifle comes back")
+	check(figure.motion == "para_land" or figure.landing_remaining > 0.0 or figure.motion == "run_rifle","Touchdown clip plays (%s)" % figure.motion)
+	check(first.position.distance_to(held) > 1.0,"After landing, the waiting move order goes ahead")
+	plane = f._units[hc]
+	for i in 3600:
+		f.step(1.0/60)
+		if plane.landed: break
+	check(plane.landed and plane.position.distance_to(stand) < 1.0 and f.on_pad(plane),"The C-130 lands back on the Airstrip stand")
+
 	# Render.
 	var spot := open_point(Vector2(300,260))
 	var r: String = f.add_product("chinook",spot)
@@ -173,5 +263,5 @@ func _run() -> void:
 	game.production_view.refresh()
 	await snap("world-chinook-landed.png")
 	game.free()
-	if failures == 0: print("PASS: Chinook lifts 24 members while landed, field landing, cargo cards/Unload/Land, shoot-down spill, pad-only repair and save/load")
+	if failures == 0: print("PASS: Chinook lifts 24 members while landed, field landing, cargo cards/Unload/Land, shoot-down spill, pad-only repair and save/load; C-130 Airstrip parking, paradrop stick, canopy rules and save/load")
 	quit(1 if failures else 0)

@@ -71,6 +71,7 @@ func _rules() -> void:
 	check(economy.stockpiles.steel == 50 and diplomacy.orders.is_empty(),"The queued shipment is delivered")
 
 	var vehicle_factory := production.add_building("vehicle_factory",Vector2(240,260),true)
+	production.buildings[vehicle_factory]["logistics_level"] = 2
 	economy.stockpiles.steel = 0
 	check(production.queue_error(vehicle_factory,"bmp2",economy.gold,economy.stockpiles) == "Needs 1 Steel",
 		"Armored Vehicle Factory orders require one unit of Steel")

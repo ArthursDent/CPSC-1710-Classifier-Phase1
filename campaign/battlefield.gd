@@ -641,6 +641,18 @@ func mine_on_segment(start: Vector2, end: Vector2) -> Vector2i:
 	return Vector2i(-1,-1)
 
 
+# Sight and direct fire use the rendered map height; routing still uses clear_segment.
+func clear_sight(start: Vector2, target: Vector2) -> bool:
+	if not clear_segment(start,target): return false
+	if not Map.enabled: return true
+	var a := Map.height_at(start*Map.METRES_PER_UNIT)+1.7
+	var b := Map.height_at(target*Map.METRES_PER_UNIT)+1.7
+	var steps := maxi(1,ceili(start.distance_to(target)*Map.METRES_PER_UNIT/5.0))
+	for i in range(1,steps):
+		var fraction := float(i)/steps
+		if Map.height_at(start.lerp(target,fraction)*Map.METRES_PER_UNIT) > lerpf(a,b,fraction): return false
+	return true
+
 func clear_segment(start: Vector2, target: Vector2) -> bool:
 	if not Map.enabled and Landforms.hill_blocks(start,target):
 		return false

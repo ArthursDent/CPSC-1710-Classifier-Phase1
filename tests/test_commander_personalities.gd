@@ -2,7 +2,7 @@ extends SceneTree
 
 # Enemy commander slice 2 behaviours (planning/enemy-commander.md).
 # Rules: red engineers build works under the player's rules, red infantry occupies its
-# bunkers, red artillery fires HE at blue that red sees (not danger close, not unseen),
+# bunkers, red artillery fires HE at blue that red sees (not unseen; friendly fire is allowed),
 # and red trades through Diplomacy with trucks from the east edge that blue can destroy.
 # Personalities: rush sends early infantry waves and keeps extra Miners; turtle builds
 # its works, garrisons its bunkers, trades for Steel and holds back for heavy units;
@@ -87,15 +87,6 @@ func _red_artillery() -> void:
 	forces._enemies[battery].gun_deployment = 1.0
 	_run(forces,8.0)
 	check(int(forces._enemies[battery].get("volleys",0)) == 0,"Red artillery holds fire at blue nobody red sees")
-	# Danger close: a red formation beside the target.
-	forces = _forces()
-	forces.add_product("infantry",Vector2(300,333))
-	battery = forces.add_enemy_product("artillery_105",Vector2(450,333))
-	forces._enemies[battery].gun_deployment = 1.0
-	var close := forces.add_enemy_product("technical",Vector2(303,333))
-	forces._enemies[close].disengage = true
-	_run(forces,3.0)
-	check(int(forces._enemies[battery].get("volleys",0)) == 0,"Red artillery holds fire when red is inside the blast")
 
 func _red_trade() -> void:
 	var forces := _forces()

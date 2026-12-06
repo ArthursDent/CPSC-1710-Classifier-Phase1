@@ -44,3 +44,8 @@ __pycache__/
 
 # Local virtual environments.
 /.venv*
+
+# Raw Poly Haven tree downloads (~1.6 GB); refetch per SOURCE.md. The game loads only the decimated *_near/_far.res.
+/assets/third_party/polyhaven_trees/*/*.bin
+/assets/third_party/polyhaven_trees/*/*_1k.gltf
+/assets/third_party/polyhaven_trees/*/*_1k.gltf.import

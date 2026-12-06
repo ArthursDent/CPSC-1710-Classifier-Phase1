@@ -63,6 +63,7 @@ func _run() -> void:
 	# The same production bay constructor must show imports before deployment.
 	var view = game.production_view
 	var factory: String = view.production.add_building("vehicle_factory",Vector2(270,270),true)
+	view.production.buildings[factory]["logistics_level"] = 3
 	game.economy.gold = 10000
 	game.economy.stockpiles.steel = 100
 	game.economy.stockpiles.chips = 100

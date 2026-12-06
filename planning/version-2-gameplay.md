@@ -1,6 +1,6 @@
 # Version 2 gameplay design
 
-Agreed in the design interview on 2026-12-04. The first suppression slice is now implemented locally (verification below). Other sections remain design only. This complements [the infantry research plan](version-2-technology-tree.md). Keep V2 work separate from frozen Test Version 1 collections; do not deploy this workspace to the active EC2 Main v13 run.
+Agreed in the design interview on 2026-12-04. Suppression, elevation, trench assaults and planned logistics now have verified first local playable implementations (results below). This complements [the infantry research plan](version-2-technology-tree.md), which remains design only. Keep V2 work separate from frozen Test Version 1 collections; do not deploy this workspace to the active EC2 Main v13 run.
 
 ## Intent
 
@@ -48,10 +48,18 @@ Reward fire and maneuver: use sustained fire to suppress an enemy, then flank or
 
 ### Elevation details still open
 
-- Exact scaling curve, small-height tolerances, and shooter/target reference heights.
+- Playtest the initial linear scaling and 1.7 m ground-observer reference height.
 - Observation range benefit, if any, beyond improved physical sightlines; no numerical sight-range bonus was selected.
 - Defensive modifier's scope by incoming weapon type and interaction with other existing terrain cover. Explicitly avoid accidentally duplicating the old hill accuracy bonus when replacing it.
 - Sightline sampling for squads, weapon positions, trench parapets, and partial exposure.
+
+### First elevation implementation (2026-12-04)
+
+- Two-site and Fronts use `Map.height_at`, matching their rendered terrain. Original retains the legacy hill rules. Relative accuracy/range/protection scales linearly to the selected 15 m cap; the old fixed hill accuracy bonus is replaced on these maps. Existing natural cover remains and combines with the relative protection modifier.
+- Ground observation and direct/area fire sample the terrain every 5 m with a 1.7 m eye reference. Ridges obstruct sight and fire without changing movement routing. Airborne spotting can report a target but cannot enable ground direct fire through a crest.
+- Ground guns, including vehicle secondary machine guns, gain range; dedicated anti-armor/SAM weapons, artillery and aircraft do not. A rifle unit's missile attachment keeps its existing range and does not receive the new accuracy/protection factor for its share of a combined volley.
+- Hover reports ground height and maximum modifiers. The held-range display adds a separately labeled maximum downhill envelope; actual engagement checks use target-relative height. Commander observations expose own-unit height and maximum downhill range. Both factions use the same actual firing rule.
+- Global Settings rows 75-78 expose height cap, accuracy, range and protection; C15 labels the retained original-map setting.
 
 ## Trench warfare: agreed
 
@@ -63,8 +71,14 @@ Reward fire and maneuver: use sustained fire to suppress an enemy, then flank or
 
 ### Trench details still open
 
-- Climb duration, exact exposure/cover transition, occupancy and movement through narrow sections, and any special handling for non-infantry occupants.
+- Playtest the initial 2 s climb time; occupancy and movement through narrow sections, and any special handling for non-infantry occupants.
 - Interaction of channel sightlines with grenade equipment in the separate infantry research plan.
+
+### First trench implementation (2026-12-04)
+
+- Clear shots through a straight orthogonal module channel bypass trench hit/suppression protection. Bends, gaps and diagonal shortcuts across the soil block sight and direct fire. Network connectivity alone is no longer a firing permission.
+- Infantry retain protection while moving within the channel. Crossing any edge pauses them for an exposed 2 s climb and prevents firing. Stop cancels the crossing; a completed climb resumes the route. The normal hover/status reports climbing and exposure. This is a gameplay pause using existing visuals, not a new climbing animation.
+- Global Settings row 79 exposes climb time. Pending crossing position and remaining time live on the unit dictionary and survive save/load. Trench protection does not increase under suppression.
 
 ## Economy and micro logistics: agreed
 
@@ -79,14 +93,21 @@ Reward fire and maneuver: use sustained fire to suppress an enemy, then flank or
 
 ### Logistics details still open
 
-- Cargo selection granularity, load quantities and the definition of full when destination storage is smaller than truck capacity; waiting-time defaults and empty-source behavior.
-- Congestion capacity, slowdown strength, loading-bay capacity, and how parallel road placement increases capacity.
-- Interaction of automatic and dedicated assignments, return loads, full destinations, lost endpoints, route editing, and alert behavior.
-- Route and bottleneck displays, throughput measurements, and commander parity. Current design notes describe enemy instant-stock exceptions; do not mistake those for an accepted permanent V2 asymmetry.
+- Playtest loading defaults, queue behavior and throughput in larger economies. Full-load waiting can be indefinite by player choice; timed loading provides an alternative.
+- Congestion tuning and more extensive bottleneck displays. Existing road-cell/bay slowdowns and per-building bay upgrades are retained.
+- Commander economy parity. Current design notes describe enemy instant-stock exceptions; these remain in the current start and are not an accepted permanent V2 asymmetry.
+
+### First logistics implementation (2026-12-04)
+
+- Reuses the existing repeating Cargo Truck shuttle and congestion systems. Player cargo dropdowns now expose producer/consumer buildings and their actual output inventory. A shuttle can deliver directly to a consumer's local store, without passing through the Logistics Center.
+- Plan with Move/Shift+right-click, then select **Use queued path** in the cargo panel before starting **Shuttle**. Assigned trucks repeat those explicit points outbound and reverse them on the return. Physical detours remain possible between points; new obstructions stop/retry the leg. No threat-based rerouting or multi-stop circuit is added.
+- Choose **available**, **full**, or **full / timeout** loading. Timeout defaults to 15 s and is editable per issued shuttle. Timing begins after handling. Full means the requested manifest capped by remaining truck capacity (including other cargo already aboard) and destination room when loading starts; partially loaded goods stay on the truck while waiting. Auto cargo uses compatible goods.
+- Full consumers retain undelivered cargo on the truck. Missing/unreachable endpoints or waypoints wait and retry, with an alert on a changed waiting reason and persistent status in the cargo panel. Per-leg counters reset on reversal. Route, cargo, loading and retry state survive save/load on truck dictionaries.
+- Automatic hauling remains optional and separate; a manual shuttle takes its assigned trucks off automatic hauling. Gold/fuel rules and trains retain the existing resource split and behavior.
 
 ## Future playable acceptance checks
 
-These are planned checks, not tests run in this interview. Implement one playable slice at a time, including campaign rules, normal world input/display, applicable workbook data, commander behavior, and development save versioning.
+These acceptance checks were defined in the interview. Focused implementation checks now exercise the new behavior, as recorded below. Keep campaign rules, normal world input/display, applicable workbook data, commander behavior, and development save versioning together.
 
 - **Suppression:** through normal world combat, sustain effective fire on inexperienced infantry in the open and measure approximately 5 s buildup / 15 s full recovery. Verify existing penalty caps, gradual 60-degree tunnel vision, strongest-source orientation, visible active shooters, and rejection of targets known only through friendly spotting. In a controlled flank scenario, an otherwise detectable quiet flanker outside the cone is not personally acquired until it enters the squad's permitted vision.
 - **Elevation:** on real terrain, verify capped relative bonuses at 15 m, no bonus at equal elevation, combined cover protection, blocked ground observation/direct fire across a ridge, and a concealed reverse-slope approach until exposure.
@@ -97,4 +118,8 @@ These are planned checks, not tests run in this interview. Implement one playabl
 
 First slice on 2026-12-04: focused combat_rules, combat_upgrades, combat_accuracy, balance_sheet and world_save checks passed. World-entry regression exercises real volleys, quiet flanking despite friendly/attached-drone spotting, the two-second active-shooter exception, smoke obstruction, faction parity, full recovery and save/load. Rendered world check passed and the hover card was visually inspected; evidence in `outputs/v2-suppression-20261204/`. Full regression: 206/212 in 671 s, then all four corrected selection/profiler failures passed on follow-up (210/212 verified overall). Follow-up combat_rules, balance_sheet, commander_parity and commander_replay also passed. The two remaining failures, aircraft_weapons and strategy_aa, assert the old 100-damage S300 volley despite the earlier approved attack=500 (four launchers = 2,000). Their old expectations were not changed in this slice. No independent human playtest or SOAK run yet. Existing unrelated V1 balance discrepancies remain separate.
 
-Next action: reconcile the two stale S300 regression fixtures with the approved balance, then playtest suppression flanking and veteran recovery before selecting the next V2 slice. Implementation order beyond that has not been agreed.
+Remaining gameplay implementation on 2026-12-04 (local, uncommitted): focused elevation/combat/sight/target-grid/range/workbook and trench/formation suites passed, including actual downhill volleys from both factions, reverse-slope concealment, bend obstruction, exposed climbing and save/load. Planned-hauling rules and normal cargo UI/direct delivery/save checks passed. Elevation hover, trench climbing, logistics controls and final workbook ranges rendered and inspected. Save version 116 rejects old development saves. Full regression **212/212 in 1,010 s** with unchanged source hashes during that run. Final review then fixed secondary machine-gun range and capacity accounting for other cargo already aboard; **9/9 affected follow-up suites** passed. Existing automatic-hauling/Embassy/UAV/station-transfer SOAK suites **logistics_center + logistics_step3: 2/2 passed in 72 s**. Final **339 gameplay/workbook/test hashes** remained unchanged during follow-up/play-out verification. Evidence: `outputs/v2-elevation-20261204/verification.json` and related logs/screenshots. The separate session's approved S300 fixture corrections are already committed on the local branch.
+
+Free integrated play-out: `outputs/v2-integrated-playout-20261204/`, Medium infantry_rush versus turtle, start_1 / seed 1, **600 simulated seconds**, **166.53 s wall time**, no script errors or rejected orders. Time limit, no captures, formation losses Red 3 / Blue 1. One run with no matched V1 baseline does not establish stronger flanking or balanced sides; the existing Blue-hauling/Red-instant-stock asymmetry remains. Godot shutdown ObjectDB/resource warnings remain in logs. No full SOAK sweep, independent human playtest or FPS benchmark was run.
+
+Next action: human playtest the combined Fronts build, especially suppress-and-assault timing and full/timed shuttles on a congested road, then tune from observations. No EC2/SSH/AWS/helper/deployment commands were used for these local changes; the frozen local experiment tree's tracked source remains at `2625bb9`.

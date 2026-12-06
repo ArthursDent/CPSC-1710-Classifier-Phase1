@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Economy slice (user design, 2026-11-14) through the world entry point: the revised start, an Iron Mine
-# placed on a deposit with the Bulldozer card, its included Miner, a Steel Mill and Steel in the treasury,
+# placed beside a deposit with the Bulldozer card, its included Miner, a Steel Mill and Steel in the treasury,
 # a Bulldozer-built mountain road, and a save that keeps all of it.
 const World = preload("res://shared/world.gd")
 const Field = preload("res://campaign/battlefield.gd")
@@ -64,14 +64,20 @@ func _run() -> void:
 	check(view.build_buttons.has("iron_mine") and view.build_buttons.has("steel_mill") and view.work_buttons.has("road"),"The Bulldozer's bar has Iron Mine, Steel Mill and Road cards")
 	check(view.build_buttons.steel_mill.disabled,"The Steel Mill card is locked until an Iron Mine stands")
 
-	# An Iron Mine on a deposit, placed with the card, claims it and costs 250g.
+	# An Iron Mine beside a deposit, placed with the card, claims it and costs 250g.
 	var deposit: Dictionary = game.mining.deposits.filter(func(d): return d.id == "IRN-B1")[0]
+	var mine_at := Vector2.INF
+	for radius: float in [12.0,20.0,28.0]:
+		for k in 8:
+			var candidate: Vector2 = deposit.position+Vector2.from_angle(TAU*k/8.0)*radius
+			if mine_at == Vector2.INF and production.placement_error("iron_mine",candidate,game.mining) == "": mine_at = candidate
+	check(mine_at.is_finite(),"A clear site exists beside the deposit")
 	look_at(deposit.position)
 	view.choose_building("iron_mine")
 	check(view.placing == "iron_mine","The Iron Mine card starts placement")
-	check(view.try_place(game.screen_position(deposit.position+Vector2(1,1))),"Clicking beside the deposit places the mine")
+	check(view.try_place(game.screen_position(mine_at)),"Clicking beside the deposit places the mine")
 	var mine: Dictionary = production.buildings.values().filter(func(b): return b.kind == "iron_mine")[0]
-	check(mine.position == deposit.position and deposit.owner == "blue" and is_equal_approx(game.economy.gold,250.0),"The mine sits on the deposit, claims it and costs 250g")
+	check(mine.position.distance_to(mine_at) < 0.1 and deposit.owner == "blue" and is_equal_approx(game.economy.gold,250.0),"The mine leaves the ore clear, claims it and costs 250g")
 	game._sync_deposits()
 	check(game.deposit_labels["IRN-B1"].text.contains("your mine"),"The deposit label shows the claim: %s" % game.deposit_labels["IRN-B1"].text)
 	run_for(120.0)
@@ -138,5 +144,5 @@ func _run() -> void:
 	check(Field.road_cells.has(cell) and again.owner == "blue" and game.economy.stockpiles.steel == steel,"The save restores the road, the claim and the Steel")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	if not failures:
-		print("PASS: revised start, Iron Mine on a deposit, Steel Mill and Steel, Bulldozer mountain road, save")
+		print("PASS: revised start, Iron Mine beside a deposit, Steel Mill and Steel, Bulldozer mountain road, save")
 	quit(1 if failures else 0)

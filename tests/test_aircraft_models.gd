@@ -23,7 +23,7 @@ func run() -> void:
 		var body: Node3D = model.get_node("Airframe")
 		check(body.transform.basis.z.is_equal_approx(Vector3.FORWARD),kind+" export faces world -Z")
 		var meshes := body.find_children("*","MeshInstance3D",true,false)
-		check(meshes.size() == {"apache":4,"chinook":3,"f18":1}[kind],kind+" uses exported meshes")
+		check(meshes.size() == {"apache":4,"chinook":3,"f18":1,"c130":6}[kind],kind+" uses exported meshes")
 		var marking: MeshInstance3D = model.get_node("TeamMarking")
 		check(marking.material_override == second.get_node("TeamMarking").material_override,"Team paint shared between units")
 		check(marking.material_override != hostile.get_node("TeamMarking").material_override,"Enemy marking differs")
@@ -33,9 +33,9 @@ func run() -> void:
 		if kind != "f18":
 			var player: AnimationPlayer = model.rotor_animation
 			check(player != null and player.current_animation == "Animation",kind+" rotor clip ready")
-			var pivot_name: String = "AH_MainRotor" if kind == "apache" else "CH_FrontRotor"
+			var pivot_name: String = {"apache":"AH_MainRotor","chinook":"CH_FrontRotor","c130":"HC_Prop1"}[kind]
 			var pivot: Node3D = body.find_child(pivot_name,true,false)
-			var second_pivot: Node3D = body.find_child("AH_TailRotor" if kind == "apache" else "CH_RearRotor",true,false)
+			var second_pivot: Node3D = body.find_child({"apache":"AH_TailRotor","chinook":"CH_RearRotor","c130":"HC_Prop4"}[kind],true,false)
 			var initial := pivot.transform
 			var second_initial := second_pivot.transform
 			model.animate(0.1,false)

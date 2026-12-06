@@ -13,6 +13,8 @@ const Forces = preload("res://campaign/forces.gd")
 const Diplomacy = preload("res://campaign/diplomacy.gd")
 const FIXTURE := "user://test_balance_fixture.xlsx"
 const COMBAT_KEYS := ["hill_accuracy","hill_cover","vehicle_suppression_weight","artillery_rate_scale",
+	"elevation_cap_m","elevation_accuracy","elevation_range","elevation_protection",
+	"trench_climb_seconds",
 	"moving_target_accuracy","max_hit_chance","near_miss_m","miss_scatter_m","suppression_window",
 	"infantry_suppression_cap","infantry_suppression_build","infantry_l2_suppression_build","infantry_l3_suppression_build","infantry_suppression_recover",
 	"general_suppression_cap","general_suppression_build","general_suppression_recover",
@@ -28,6 +30,9 @@ func live_combat_settings() -> Dictionary:
 	var infantry_l3: Dictionary = combat.profile({"xp":300.0})
 	var general: Dictionary = combat.profile({})
 	return {"hill_accuracy":combat.HILL_ACCURACY,"hill_cover":combat.COVER.Hills,
+		"elevation_cap_m":combat.ELEVATION_CAP_M,"elevation_accuracy":combat.ELEVATION_ACCURACY,
+		"elevation_range":combat.ELEVATION_RANGE,"elevation_protection":combat.ELEVATION_PROTECTION,
+		"trench_climb_seconds":combat.TRENCH_CLIMB_SECONDS,
 		"vehicle_suppression_weight":combat.VEHICLE_SUPPRESSION_WEIGHT,"artillery_rate_scale":Data.SETTINGS.artillery_rate_scale,
 		"moving_target_accuracy":combat.MOVING_TARGET,"max_hit_chance":combat.MAX_HIT_CHANCE,
 		"near_miss_m":combat.NEAR_MISS_M,"miss_scatter_m":combat.MISS_SCATTER_M,"suppression_window":combat.EFFECTIVE_WINDOW,
@@ -192,6 +197,7 @@ const SETTING_HOME := {
 	"miner_load_rate":"Vehicle Information Sheet","miner_capacity":"Vehicle Information Sheet","ore_load_rate":"Vehicle Information Sheet",
 	"ew_pair_baseline":"Vehicle Information Sheet","ew_origin_radius":"Vehicle Information Sheet","ew_report_seconds":"Vehicle Information Sheet",
 	"apc_capacity":"Vehicle Information Sheet","air_chinook_fuel":"Vehicle Information Sheet","chinook_capacity":"Vehicle Information Sheet",
+	"air_c130_fuel":"Vehicle Information Sheet","c130_capacity":"Vehicle Information Sheet",
 	"uav_output_cap":"Vehicle Information Sheet","boxcar_uav_small":"Vehicle Information Sheet","boxcar_uav_medium":"Vehicle Information Sheet","boxcar_uav_large":"Vehicle Information Sheet",
 	"factory_store_cap":"Vehicle Information Sheet","producer_output_cap":"Vehicle Information Sheet",
 	"cargo_truck_boxcars":"Vehicle Information Sheet","cargo_handling_seconds":"Vehicle Information Sheet",

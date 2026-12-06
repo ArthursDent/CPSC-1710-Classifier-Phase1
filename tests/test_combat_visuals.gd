@@ -48,6 +48,8 @@ func run() -> void:
 	game.altitude = 150.0
 	game._update_camera()
 	game._physics_process(0.02)
+	for flying: Dictionary in f.rounds: flying.remaining = 0.0 # Land the in-flight shell on the next world tick.
+	game._physics_process(0.02)
 	check(f.shell_effects.any(func(e): return e.type == "HE"),"World artillery creates its normal HE event")
 	check(game.projectiles.count("tracer") == 0 and game.projectiles.count("flash") == 1,"Artillery has a muzzle blast without invented rifle impacts")
 	check(game.shell_nodes.size() == 1 and game.shell_nodes[0].get_node("Flash").visible,"Impact flash follows the normal shell event")

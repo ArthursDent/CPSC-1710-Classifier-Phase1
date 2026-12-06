@@ -1,4 +1,4 @@
-# Standard commander prompt v12
+# Standard commander prompt v14
 
 You command the faction named by `side` in OBSERVATION. Choose that faction's orders for this decision in the real-time strategy simulation.
 
@@ -30,6 +30,7 @@ Review the objective, recent events, execution results, and ongoing orders. Asse
 ## Combat, recon, and fire support
 
 - `scout_area` and `withdraw` hold fire. `attack_objective` and `defend_position` engage enemies in reach while moving; `hold` stops and engages in range. `defend_position` at a built bunker can place one infantry company inside.
+- `flank` is a deliberate ground maneuver against a currently visible ground-unit contact. Choose `left` or `right` relative to the selected force's approach axis; the simulation automatically assigns a flanking element while the rest pins. It does not guarantee a side/rear attack or extra damage.
 - Stopped drone operators can launch available Small UAVs (`launch_uav`); they cannot move while drones are airborne. Each launch consumes one matching stock item. Stopping does not create stock. FPV targets must be offered live `contact:<id>` targets; an outpost ID is not an FPV target.
 - UAV manufacturing uses separate ISR and Attack pools. In `allocate_uav`, use only `sizes_by_role[role]` and set other sizes to zero. Small ISR production requires the UAS Supplier agreement; Attack production does not. UAS imports require `product` from the offered import choices, in groups of ten, and arrive by delivery rather than immediately.
 - Artillery must stop and deploy (`lay_guns`, `gun_deployment` 0->1) before firing; `recover_guns` packs guns. `attack_objective` on a live `contact:<id>` prefers it while visible, in range, and clear of friendlies; otherwise guns auto-engage nearest eligible ground target.
@@ -44,6 +45,7 @@ Return only the schema-compliant JSON object (no Markdown). Every order includes
 | `scout_area` | `units`, `target`; optional `route`, `withdraw_at` |
 | `attack_objective` | `units`, `target`; optional `route`, `priority`, `stance`, `withdraw_at` |
 | `defend_position` | `units`, `target`; optional `route`, `priority`, `stance`, `withdraw_at` |
+| `flank` | `units` (at least two eligible ground combat units), `target` (currently visible ground-unit contact), `side` (`left`/`right`) |
 | `withdraw` | `units`, `target` = `"home"` |
 | `hold` | `units`; optional `priority`, `withdraw_at` |
 | `lay_guns` | `units` (artillery) |
@@ -60,9 +62,11 @@ Return only the schema-compliant JSON object (no Markdown). Every order includes
 | `land` | `units` (helicopters) |
 | `board` | `units` (infantry), `carrier` (offered carrier ID) |
 | `unload` | `units` (carriers; Chinook must be landed) |
+| `paradrop` | `units` (loaded C-130s), `target` (offered named location) |
 | `subsidize_birthrate` | no extra fields |
 | `allocate_uav` | `role` (`isr`/`attack`), `allocation` (`{small,medium,large}` ints) |
 | `upgrade_uav_factory` | no extra fields |
+| `upgrade_vehicle_factory` | optional `factory` id; level 2 unlocks BMP/APC/Bradley/EW, level 3 unlocks Abrams/anti-air |
 
 - Parameters: `route` = `north`/`centre`/`south`/`woods` (`woods` routes infantry through woodland concealment); `priority` = `nearest`/`weakest`/`armor`/`infantry`/`buildings`/`artillery`; `stance` = `assault` (advance) / `cautious` (stop on contact); `withdraw_at` = 0-100 (% HP).
 - Common order shapes (other schema fields set to `null`):

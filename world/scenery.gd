@@ -10,8 +10,7 @@ const Assets = preload("res://world/scenery_assets.gd")
 const Ridge = preload("res://world/ridge_outcrops.gd")
 # [kind, legacy shape seed, height in metres] for each authored tree variant; a
 # placed tree's height varies by the 0.8-1.35 size factor of its spot.
-const TREES := [["conifer",1,13.0],["conifer",2,12.0],["conifer",3,15.0],["conifer",4,10.5],
-	["broadleaf",5,10.0],["broadleaf",6,9.0],["broadleaf",7,11.0],["broadleaf",8,8.5]]
+const TREES := [["conifer",1,13.5],["conifer",2,12.5],["conifer",3,10.5],["broadleaf",4,9.5]]
 const TREE_NEAR_RANGE := 380.0
 const ROCK_DIR := "res://assets/third_party/polyhaven_rocks/"
 const ROCKS := ["rock_07","rock_09","stone_01","boulder_01"]
@@ -33,7 +32,7 @@ const COVER_CHUNK := 500.0 # Metres per ground-cover chunk.
 const COVER_NEAR_RANGE := 180.0
 const COVER_RANGE := 420.0 # Metres from the camera at which ground cover disappears.
 const ROCK_RANGE := 5000.0
-const TREE_RANGE := 3000.0
+const TREE_RANGE := 2200.0
 
 
 static func layer(parent: Node3D, name: String, mesh: Mesh, transforms: Array, range_end: float) -> MultiMeshInstance3D:
@@ -82,6 +81,7 @@ static func trees(parent: Node3D, spots: Array[Transform3D], prefix := "Woods", 
 			layers.append(near)
 			var far := layer(parent,"%s_%d_%d_%d_far" % [prefix,key.x,key.y,v],meshes[v][1],placed,TREE_RANGE)
 			far.visibility_range_begin = TREE_NEAR_RANGE
+			far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			far.visibility_range_begin_margin = 60.0
 	return layers
 

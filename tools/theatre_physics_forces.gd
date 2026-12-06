@@ -192,7 +192,7 @@ func _can_see_before_lookup(observer: Dictionary, subject: Dictionary, personal 
 		return false
 	if not airborne and World.on_hill(observer.position):
 		radius *= HILL_SIGHT_BONUS
-	if not airborne and distance <= radius * radius and field.clear_segment(observer.position,point) \
+	if not airborne and distance <= radius * radius and field.clear_sight(observer.position,point) and not _trench_blocks(observer,subject) \
 			and not _building_blocks(observer.position,point,subject.get("id","")) \
 			and not _woods_blocks_ground_sight(observer.position,subject):
 		var firing := float(subject.get("active_fire_until",-INF)) > combat_clock
@@ -225,7 +225,7 @@ func _observed_before_grid(subject: Dictionary) -> bool:
 		var from := World.locate(building.position)
 		var to := World.locate(subject.position)
 		if from.district == "central" and to.district == "central" \
-				and not field.clear_segment(from.local,to.local):
+				and not field.clear_sight(from.local,to.local):
 			continue
 		if _building_blocks(building.position,subject.position,subject.get("id",""),building.id):
 			continue
@@ -280,7 +280,7 @@ func _observed_by_before_buildings(subject: Dictionary, observers: Array) -> boo
 		var from := World.locate(building.position)
 		var to := World.locate(subject.position)
 		if from.district == "central" and to.district == "central" \
-				and not field.clear_segment(from.local,to.local):
+				and not field.clear_sight(from.local,to.local):
 			continue
 		if _building_blocks(building.position,subject.position,subject.get("id",""),building.id):
 			continue

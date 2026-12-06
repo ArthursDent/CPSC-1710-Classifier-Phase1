@@ -223,6 +223,12 @@ static func _draw(product: String) -> Image:
 			_circle(image,Vector2(21,17),3,Color("#78866c"))
 		"f18":
 			_plane(image,Vector2i(20,20),Color("#b7c5ce"))
+		"c130": # Top view: straight high wing, four engines, broad tail.
+			_rect(image,Rect2i(17,3,6,34),Color("#8e9690"))
+			_rect(image,Rect2i(2,13,36,4),Color("#8e9690"))
+			for x in [6,12,26,32]: _rect(image,Rect2i(x,10,3,6),METAL)
+			_rect(image,Rect2i(11,32,18,3),Color("#8e9690"))
+			_rect(image,Rect2i(18,4,4,3),Color("#69b2c0"))
 		"helo_factory", "air_factory":
 			_factory(image,Color("#788898"))
 			if product == "helo_factory":
@@ -241,6 +247,10 @@ static func _draw(product: String) -> Image:
 			_rect(image,Rect2i(26,9,6,4),Color("#3a3d3a")) # Missile box.
 		"abrams":
 			_tracked(image,Color("#9a8c66"),Rect2i(12,10,16,8),Rect2i(0,12,14,3))
+		"mortar_60", "mortar_81", "mortar_120":
+			_rect(image,Rect2i(8,30,25,4),METAL)
+			for i in 21: _rect(image,Rect2i(21-i/2,29-i,5,2),METAL)
+			for i in 14: _rect(image,Rect2i(22+i/2,17+i,2,2),SIGNAL)
 		"artillery_105", "artillery_155":
 			var heavy := product == "artillery_155"
 			for i in (14 if heavy else 11):
@@ -429,6 +439,12 @@ static func _draw(product: String) -> Image:
 				_rect(image,Rect2i(x,11,3,18),Color("#8f8776"))
 			_rect(image,Rect2i(4,14,32,3),METAL)
 			_rect(image,Rect2i(4,23,32,3),METAL)
+		"airstrip":
+			_rect(image,Rect2i(4,3,14,34),Color("#2b2c2a"))
+			for y in [7,15,23,31]: _rect(image,Rect2i(10,y,2,4),Color("#d9d2b5"))
+			_rect(image,Rect2i(20,12,16,18),Color("#4a4c48"))
+			_rect(image,Rect2i(28,4,6,6),Color("#5f6a59"))
+			_rect(image,Rect2i(27,14,2,14),SIGNAL)
 		"rail_station":
 			_rect(image,Rect2i(4,25,32,10),Color("#5a5850"))
 			_rect(image,Rect2i(4,29,32,2),METAL)

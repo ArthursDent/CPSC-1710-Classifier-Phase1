@@ -454,7 +454,7 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 	var units := []
 	for unit: Dictionary in _red_units(side).values():
 		var role := "combat"
-		if unit.kind == "delivery_truck":
+		if unit.kind == "delivery_truck" or unit.get("cargo_truck",false):
 			role = "truck"
 		elif unit.get("miner",false):
 			role = "miner"
@@ -467,12 +467,15 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 		elif unit.get("unarmed",false):
 			role = "support"
 		units.append({"id":unit.id,"kind":unit.kind,"product":unit.get("variant",""),"role":role,"position":unit.position,
+			"ground_height_m":forces.Map.height_at(forces.World.to_metres(unit.position)) if forces.Map.enabled else 0.0,
+			"maximum_downhill_range":forces.direct_reach(unit)*(1.0+forces.Combat.ELEVATION_RANGE) if forces.elevation_weapon(unit) else float(unit.get("fire_range",0.0)),
 			"gun_deployment":unit.get("gun_deployment",0.0),"gun_action":unit.get("gun_action",""),"fire_range":unit.get("fire_range",0.0),
 			"reload_s":unit.get("reload",0.0),"blast_radius":float(unit.get("artillery",{}).get("blast",0.0)),"fire_mission":unit.get("fire_mission",{}).duplicate(true),
 			"uav_launch_errors":{"isr":forces.launch_error(unit.id,"isr","small"),"fpv":forces.launch_error(unit.id,"fpv","small")} if unit.get("has_drone",false) else {},
 			"has_drone":unit.get("has_drone",false),"drones":unit.get("drones",{}).duplicate(),"drone_role":unit.get("drone_role",""),
 			"aircraft":unit.get("aircraft",false),"helicopter":unit.get("helicopter",false),"landed":unit.get("landed",false),
-			"capacity":forces.transport_capacity(unit),"cargo_load":forces.transport_load(unit),"ammo":unit.get("ammo",{}).duplicate(),
+			"capacity":forces.transport_capacity(unit),"cargo_load":forces.transport_load(unit),
+			"paradrop":bool(forces.ProductionData.PRODUCTS.get(unit.get("variant",""),{}).get("paradrop",false)),"descending":forces.descending(unit),"ammo":unit.get("ammo",{}).duplicate(),
 			"carrying_goods":unit.get("cargo_truck",false) and not forces.Rail.clean_freight(unit.get("freight",{})).is_empty(),
 			"hp":unit.hp,"max_hp":unit.max_hp,"moving":unit.destination != null,"suppression":float(unit.get("suppression",0.0)),
 			"personal_vision_degrees":forces.Combat.vision_degrees(unit),"personal_vision_direction":unit.get("suppression_direction",unit.get("watch_direction",Vector2.LEFT)),
@@ -606,6 +609,13 @@ func _red_economy_view(side := "red") -> Dictionary:
 			"upgrade_cost":Production.uav_upgrade_cost(level),"upgrade_seconds":Production.uav_upgrade_seconds(level),
 			"sizes":Data.UAV_SIZES.slice(0,level),"capacity":capacity,"small_isr_locked":producer.uav_import_locked,
 			"allocation":{"isr":producer.uav_allocation(building.id,"isr"),"attack":producer.uav_allocation(building.id,"attack")}})
+	var vehicle_factories := []
+	for building: Dictionary in producer.buildings.values():
+		if building.kind != "vehicle_factory": continue
+		var level := Production.logistics_level(building)
+		vehicle_factories.append({"id":building.id,"level":level,"operational":producer.operational(building.id),
+			"upgrade_error":producer.logistics_upgrade_error(building.id,bank),"upgrade_cost":Production.logistics_upgrade_spec(level).gold,"upgrade_seconds":Production.logistics_upgrade_spec(level).seconds,
+			"materials":{"steel":Production.logistics_upgrade_spec(level).steel,"semiconductor_chips":Production.logistics_upgrade_spec(level).semiconductor_chips}})
 	return {"gold":bank.gold,"baseline_per_second":mining.baseline_rate(producer),"base_income_per_second":bank.income_per_minute/60.0,
 		"mining":{"miner_load_per_second":Mining.LOAD_RATE,"miner_ore_per_second":Mining.ORE_RATE,"miner_trip_capacity":Mining.CAPACITY,
 			"full_rate_miners_per_deposit":Mining.FULL_MINERS,"extra_miner_loss":Mining.CROWD_LOSS,
@@ -617,7 +627,7 @@ func _red_economy_view(side := "red") -> Dictionary:
 			"staffed":producer.staffed_workers(),"available":producer.available_population(bank),
 			"subsidize_remaining":bank.subsidize_remaining,"subsidize_cost":bank.subsidize_cost(),
 			"subsidize_seconds":bank.subsidize_duration(),"subsidize_error":bank.subsidize_error(producer)},
-		"uav_factories":factories,
+		"uav_factories":factories,"vehicle_factories":vehicle_factories,
 		"catalogue":catalogue,"structures":structures,"deposits":deposits,"stockpiles":bank.stockpiles.duplicate(),
 		"trade":{"embassy":embassy,"suppliers":suppliers,"trucks":trucks.size(),
 			"idle_trucks":trucks.filter(func(t): return t.delivery_state == "idle").size()}}
@@ -663,7 +673,10 @@ func _deposit_sites(kind: String, side: String, default: Dictionary) -> Array:
 		home = producer.buildings.values()[0].position
 	var free: Array = mining.deposits.filter(func(d): return d.get("resource","gold") == Production.claims(kind) and d.owner == "" 		and Mining.remaining(d) > 0.0)
 	free.sort_custom(func(a,b): return a.position.distance_to(home) < b.position.distance_to(home))
-	var out: Array = free.map(func(d): return {"id":"deposit:"+d.id,"position":d.position})
+	var out: Array = []
+	for deposit: Dictionary in free:
+		var position := _mine_site(kind,producer,deposit.position)
+		if position.is_finite(): out.append({"id":"deposit:"+deposit.id,"position":position})
 	if kind == "gold_mine" and not default.is_empty() and not producer.buildings.values().any(func(b): return b.kind == kind):
 		out.push_front({"id":"base","position":default.position})
 	return out
@@ -680,7 +693,9 @@ func _structure_site(kind: String, side := "red") -> Dictionary:
 			if deposit.get("resource","gold") == resource and deposit.owner == "" and deposit.position.distance_to(home) < 300.0 \
 					and (best.is_empty() or deposit.position.distance_to(home) < best.position.distance_to(home)):
 				best = deposit
-		return {} if best.is_empty() else {"position":best.position}
+		if best.is_empty(): return {}
+		var position := _mine_site(kind,producer,best.position)
+		return {"position":position} if position.is_finite() else {}
 	if kind == "oil_well":
 		var best := {}
 		for reservoir: Dictionary in producer.oil.reservoirs:
@@ -693,6 +708,16 @@ func _structure_site(kind: String, side := "red") -> Dictionary:
 		return {"position":_open_near(producer,RED_HOME+STRUCTURE_OFFSETS[kind])} # Placement used before matched starts existed.
 	var enemy: Vector2 = BASE if side == "red" else RED_HOME
 	return {"position":_open_near(producer,home+enemy.direction_to(home)*45.0)}
+
+func _mine_site(kind: String, producer, deposit: Vector2) -> Vector2:
+	if kind not in ["gold_mine","iron_mine"]: return deposit
+	for radius: float in [12.0,20.0,28.0]:
+		for k in 8:
+			var offset := Vector2.from_angle(TAU*k/8.0)*radius
+			if producer == red_production: offset.x = -offset.x
+			var at := deposit+offset
+			if producer.placement_error(kind,at,mining) == "": return at
+	return Vector2.INF
 
 func _open_near(producer, anchor: Vector2) -> Vector2:
 	for ring in 12:
@@ -844,7 +869,7 @@ func _place(side: String, kind: String, at: Vector2) -> String:
 	building.rally_set = true
 	var resource: String = Data.BUILDINGS[kind].get("deposit","")
 	if resource != "":
-		var deposit: Dictionary = mining.free_deposit(resource,at)
+		var deposit: Dictionary = mining.free_deposit(resource,at,30.0 if kind == "iron_mine" else 6.0)
 		if not deposit.is_empty():
 			deposit.owner = side
 	if red:

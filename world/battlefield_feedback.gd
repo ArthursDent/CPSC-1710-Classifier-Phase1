@@ -54,8 +54,14 @@ func sync() -> void:
 				route_cache[id] = {"route":route.duplicate(),"destination":destination,"points":points}
 			var key := "move:"+id
 			_remember(key,destination)
-			movements.append({"id":id,"start":world.ground(unit.position,1.5),"points":route_cache[id].points,
-				"destination":world.ground(destination,1.5),"key":key,"label":"CAPTURE" if unit.get("capture","") != "" else "MOVE"})
+			var movement := {"id":id,"start":world.ground(unit.position,1.5),"points":route_cache[id].points,
+				"destination":world.ground(destination,1.5),"key":key,"label":"CAPTURE" if unit.get("capture","") != "" else "MOVE"}
+			if unit.has("paradrop"): # Drop leg, then a faint return leg to where the C-130 will land.
+				movement.label = "PARADROP"
+				var site: String = world.forces.landing_site(unit)
+				var buildings: Dictionary = world.forces._own_buildings(unit)
+				if buildings.has(site): movement["home"] = world.ground(world.forces.unit_pad(unit,buildings[site]),1.5)
+			movements.append(movement)
 		for id: String in world.selected_units():
 			var unit: Dictionary = world.player_units().get(id,{})
 			var area: Variant = unit.get("search",unit.get("search_area",{})).get("area")
@@ -124,6 +130,10 @@ func _draw() -> void:
 			var next: Variant = _screen(point)
 			if previous != null and next != null: _line(previous,next,Color(MOVE,0.7),1)
 			previous = next
+		if movement.has("home"):
+			var a: Variant = _screen(movement.destination)
+			var b: Variant = _screen(movement.home)
+			if a != null and b != null: draw_dashed_line(a,b,Color(MOVE,0.45),1.0,6.0)
 	# Keep nearby formation slots separate in the simulation, but cluster their
 	# destination labels on screen so a group move doesn't produce stacked text.
 	var clusters: Array[Dictionary] = []

@@ -12,6 +12,12 @@ func check(ok: bool, message: String) -> void:
 		printerr(message)
 func _initialize() -> void:
 	call_deferred("run")
+# Shells fly before landing; arrive every in-flight shell now and resolve it through the normal step.
+func land(f) -> void:
+	for flying: Dictionary in f.rounds:
+		if flying.has("shell"): flying.remaining = 0.0
+	f.step(1.0/60)
+
 func fresh() -> Forces:
 	var f := Forces.new()
 	f.theatre = true
@@ -29,6 +35,7 @@ func artillery_rules() -> void:
 	target(f,"G",BASE+Vector2(150,0))
 	target(f,"H",BASE+Vector2(152,0))
 	f.step(0.1)
+	land(f)
 	check(f._enemies.is_empty(),"Artillery kills both enemies through normal combat step")
 	check(f._units[gun].xp+f._units[second].xp == 20.0,"Overlapping salvos award exactly one infantry kill credit per enemy")
 	f.step(8.0)
@@ -41,6 +48,7 @@ func artillery_rules() -> void:
 	f._enemies[armored].hp = 1.0
 	f._enemies[armored].reload = 999.0
 	f.step(0.1)
+	land(f)
 	check(not f._enemies.has(armored) and f._units[gun].xp == 30.0,"Artillery uses armored kill XP")
 func drone_rules() -> void:
 	for variant: String in ["drone_infantry","uas_team_medium","uas_team_large"]:

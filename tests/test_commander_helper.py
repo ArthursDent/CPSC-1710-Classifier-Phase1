@@ -424,6 +424,7 @@ class StandardPrompt(unittest.TestCase):
     def test_prompt_documents_every_order_and_does_not_invent_fire_missions(self):
         for kind in helper.ORDER_TYPES:
             self.assertIn("| `" + kind + "` |", helper.PRIMER)
+        self.assertIn("relative to the selected force's approach axis", helper.PRIMER)
         self.assertIn("frozen at request-time location", helper.PRIMER)
         self.assertIn("`ammo`: `HE` or `smoke`", helper.PRIMER)
         self.assertNotIn("20-minute", helper.build_system({}))
@@ -472,15 +473,35 @@ class NewerOrders(unittest.TestCase):
 
     def test_schema_offers_all_order_types_with_every_field_required(self):
         item = helper.SCHEMA["properties"]["orders"]["items"]
-        for kind in ("return_to_base", "land", "board", "unload", "build_structure", "build_pipeline", "allocate_uav", "upgrade_uav_factory", "lay_guns", "recover_guns"):
+        for kind in ("return_to_base", "land", "board", "unload", "build_structure", "build_pipeline", "allocate_uav", "upgrade_uav_factory", "upgrade_vehicle_factory", "lay_guns", "recover_guns"):
             self.assertIn(kind, item["properties"]["type"]["enum"])
-        self.assertEqual(len(helper.ORDER_TYPES), 22)
+        self.assertEqual(len(helper.ORDER_TYPES), 25)
         allocation = item["properties"]["allocation"]["anyOf"][0]
         self.assertEqual(sorted(allocation["required"]), ["large", "medium", "small"])
         self.assertEqual(sorted(item["required"]), sorted(k for k in item["properties"]))  # strict schemas need every field
-        for key in ("carrier", "kind", "rejoin", "price", "allocation", "route", "priority", "stance", "withdraw_at"):
+        for key in ("carrier", "kind", "rejoin", "price", "allocation", "route", "priority", "stance", "withdraw_at", "side"):
             self.assertIn(key, item["properties"])
         self.assertEqual(item["properties"]["route"]["anyOf"][0]["enum"], ["north", "centre", "south", "woods"])
+
+    def test_flank_reaches_schema_legal_summary_prompt_and_clean_orders(self):
+        order = {"type": "flank", "units": ["B-1", "B-2"], "target": "contact:E-1", "side": "left"}
+        self.assertEqual(helper.clean_order(order), (order, 0))
+        self.assertIn("side=left", helper._describe(order))
+        self.assertIn("side", helper.SCHEMA["properties"]["orders"]["items"]["required"])
+        self.assertEqual(helper.VERSION, "0.3")
+        actions = {"orders": [{"type": "flank", "units": order["units"], "targets": [order["target"]],
+                               "sides": ["left", "right"], "constraints": "Visible ground unit"}], "unavailable": []}
+        self.assertEqual(helper.legal_summary(actions)["flank"],
+                         {"units": order["units"], "targets": [order["target"]],
+                          "sides": ["left", "right"], "constraints": "Visible ground unit"})
+        self.assertIn("| `flank` |", helper.PRIMER)
+
+    def test_vehicle_upgrade_keeps_factory_and_material_costs(self):
+        order = {"type": "upgrade_vehicle_factory", "factory": "VEH-1"}
+        self.assertEqual(helper.clean_order(order), (order, 0))
+        offer = dict(order, cost={"gold": 150}, seconds=20, materials={"steel": 2}, constraints="Level 1 -> 2")
+        summary = helper.legal_summary({"orders": [offer], "unavailable": []})["upgrade_vehicle_factory"]
+        self.assertEqual((summary["factory"], summary["cost"], summary["materials"]), ("VEH-1", 150, {"steel": 2}))
 
     def test_primer_offers_no_removed_order(self):
         self.assertNotIn("set_economy", helper.PRIMER)

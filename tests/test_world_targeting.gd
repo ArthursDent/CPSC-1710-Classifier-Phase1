@@ -31,6 +31,12 @@ func volley_at(f, id: String) -> float:
 			total += r.per_hit*(1.0 if f._world_buildings.has(id) else Forces.Combat.accuracy(shooter))
 	return total
 
+# Shells fly before landing; arrive every in-flight shell now and resolve it through the normal step.
+func land(f) -> void:
+	for flying: Dictionary in f.rounds:
+		if flying.has("shell"): flying.remaining = 0.0
+	f.step(1.0/60)
+
 func ticks(f: Forces, n: int) -> void:
 	for i in n:
 		f.step(1.0/60)
@@ -130,6 +136,7 @@ func _rules() -> void:
 		return
 	check(a.submit_attack(gun,"F") == "","Battery accepts a chosen target")
 	ticks(a,1)
+	land(a)
 	check(a._enemies.F.hp < 10000.0 and a._enemies.N.hp == 10000.0,"HE falls on the chosen target, not the nearest")
 
 # On screen and not under a HUD control that takes clicks (command bar, minimap).

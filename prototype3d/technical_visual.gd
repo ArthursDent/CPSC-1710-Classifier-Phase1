@@ -10,6 +10,7 @@ const SCENES := {
 	"uas_team_medium":preload("res://assets/models/vehicles/uas_team_medium.glb"),
 	"uas_team_large":preload("res://assets/models/vehicles/uas_team_large.glb"),
 	"delivery_truck":preload("res://assets/models/vehicles/delivery_truck.glb"),
+	"mortar_technical":preload("res://assets/models/vehicles/mortar_technical.glb"),
 }
 const PREFIXES := {
 	"technical":"TP",
@@ -18,6 +19,7 @@ const PREFIXES := {
 	"uas_team_medium":"MU",
 	"uas_team_large":"LU",
 	"delivery_truck":"DT",
+	"mortar_technical":"MT",
 }
 const WHEEL_RADII := {
 	"delivery_truck":0.6,

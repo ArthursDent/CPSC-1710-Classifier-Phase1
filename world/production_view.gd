@@ -24,12 +24,12 @@ const Rail = preload("res://campaign/rail.gd")
 const CELL_METRES := Field.CELL_SIZE*World.METRES_PER_UNIT # One engineer work fills one field cell.
 # Bulldozer build menu tabs (user, 2026-11-18): pick a category, then its buildings.
 const BUILD_CATEGORIES := {
-	"military":["barracks","vehicle_factory","helo_factory","air_factory","artillery_factory","uav_factory","training_complex","construction_center"],
+	"military":["barracks","vehicle_factory","helo_factory","air_factory","airstrip","artillery_factory","uav_factory","training_complex","construction_center"],
 	"economy":["gold_mine","iron_mine","steel_mill","rare_earth_mine","chip_factory","oil_well","refinery","munitions_foundry","logistics_center","embassy","road","pipeline","rail_station","rail_track"],
 	"defense":["antiair_battery","wall","trench","bunker","minefield"],
 }
 const CATEGORY_NAMES := {"military":"Military","economy":"Economy","defense":"Defense"}
-const BUILD_ORDER := ["barracks","vehicle_factory","helo_factory","air_factory","antiair_battery","artillery_factory","uav_factory","training_complex","gold_mine","iron_mine","steel_mill","rare_earth_mine","chip_factory","oil_well","refinery","munitions_foundry","logistics_center","embassy","construction_center","rail_station"]
+const BUILD_ORDER := ["barracks","vehicle_factory","helo_factory","air_factory","airstrip","antiair_battery","artillery_factory","uav_factory","training_complex","gold_mine","iron_mine","steel_mill","rare_earth_mine","chip_factory","oil_well","refinery","munitions_foundry","logistics_center","embassy","construction_center","rail_station"]
 const SELECT := Color("#f2d16b")
 const SLOT := Vector2(40,34) # One queue slot.
 const INFO_WIDTH := 150.0
@@ -122,6 +122,9 @@ var cargo_source_id := ""
 var cargo_dest_id := ""
 var cargo_controls := {}
 var cargo_return: Variant = null # Shuttle load on the way back; null carries nothing.
+var cargo_waypoints := PackedVector2Array()
+var cargo_loading := "available"
+var cargo_timeout := 15.0
 var train_priority: Array[String] = ["steel","semiconductor_chips","advanced_munitions","fuel","gold"]
 var train_manifest_qty := {"gold":0,"fuel":0,"steel":0,"semiconductor_chips":0,"advanced_munitions":0}
 var train_source_id := ""
@@ -250,7 +253,7 @@ func _ready() -> void:
 	unload_button.focus_mode = Control.FOCUS_NONE
 	unload_button.add_theme_font_size_override("font_size",12)
 	unload_button.visible = false
-	unload_button.pressed.connect(func(): world.unload_selected(); refresh())
+	unload_button.pressed.connect(press_unload)
 	info.add_child(unload_button)
 	leave_button.name = "LeaveCommander"
 	leave_button.focus_mode = Control.FOCUS_NONE
@@ -699,7 +702,7 @@ func hover(screen: Vector2) -> void:
 	else:
 		ok = production.placement_error(placing,target,world.mining,world.economy.working_age_count(),work_facing,world.height_at) == "" and _works_under(placing,target) == ""
 		var site: Dictionary = world.mining.free_deposit(Data.BUILDINGS[placing].get("deposit",""),target) if Data.BUILDINGS[placing].get("deposit","") != "" else {}
-		if not site.is_empty():
+		if not site.is_empty() and placing != "iron_mine":
 			target = site.position # A resource mine snaps to its deposit.
 		if placing == "oil_well":
 			var oil_site := production.oil.site_at(target,true)
@@ -936,10 +939,23 @@ func _update_transport(lead: Dictionary) -> void:
 		cards.add_child(cargo_box)
 	if capacity <= 0: return
 	var used: int = world.forces.transport_load(lead)
-	unload_button.text = "Unload\n%d/%d carried" % [used,capacity]
+	var drop: bool = _paradrop(lead)
+	unload_button.text = "%s\n%d/%d carried" % ["Paradrop" if drop else "Unload",used,capacity]
 	unload_button.disabled = used == 0
 	_sync_cargo_cards(lead)
 	unload_button.tooltip_text = "Right-click the transport with infantry selected to board. Passengers cannot fire or be hit; if it is destroyed they spill out wounded."
+	if _paradrop(lead):
+		unload_button.tooltip_text = "Paradrop: click, then left-click the drop zone. The C-130 takes off and flies there; every company jumps along its track and spends %ds under canopy, exposed and on enemy radar. Troops board only while it is parked." % int(Data.SETTINGS.get("paradrop_descent_seconds",15.0))
+
+# A C-130's transport button arms the paradrop order; any other transport unloads.
+func press_unload() -> void:
+	var lead := _lead()
+	if _paradrop(lead): world.begin_order("paradrop")
+	else: world.unload_selected()
+	refresh()
+
+func _paradrop(lead: Dictionary) -> bool:
+	return Data.PRODUCTS.get(lead.get("variant",""),{}).get("paradrop",false)
 
 # A card for every carried company: strength, type and a click to unload just that company.
 func _sync_cargo_cards(lead: Dictionary) -> void:
@@ -974,7 +990,7 @@ func _update_aircraft(lead: Dictionary) -> void:
 		land_button.tooltip_text = "Sets the helicopter down on open ground."+(" Troops board and unload only while it is landed." if carrier else "")+" A factory pad repairs and rearms. Any move order takes off."
 	if not return_button.visible: return
 	var site: String = world.forces.landing_site(lead)
-	var name: String = Data.BUILDINGS.get(lead.landing,{}).get("name","factory")
+	var name: String = Data.BUILDINGS.get(production.buildings.get(site,{}).get("kind",lead.landing),{}).get("name","factory")
 	var parked: bool = lead.get("landed",false) and world.forces.on_pad(lead)
 	return_button.text = "Parked at %s\nrepair · rearm" % name if parked else "Return to base\n%s" % (name if site != "" else "none operational")
 	return_button.disabled = site == "" or parked
@@ -2499,6 +2515,8 @@ func _structure() -> String:
 	return ""
 
 func refresh() -> void:
+	if not world.forces.freight_waiting.is_connected(_cargo_alert):
+		world.forces.freight_waiting.connect(_cargo_alert)
 	world.follow_selection()
 	if world.pending_order != "breach":
 		clear_breach_ghost()
@@ -3746,12 +3764,37 @@ func _cargo_send_shuttle() -> void:
 	for id: String in world.selected_units():
 		if not world.player_units().get(id,{}).get("cargo_truck",false):
 			continue
-		var err: String = world.forces.order_freight_shuttle(id,cargo_source_id,cargo_dest_id,cargo_manifest(),cargo_return)
+		var err: String = world.forces.order_freight_shuttle(id,cargo_source_id,cargo_dest_id,cargo_manifest(),cargo_return,
+			{"loading":cargo_loading,"timeout":cargo_timeout,"waypoints":cargo_waypoints})
 		if err == "":
 			sent += 1
 		elif error == "":
 			error = err
 	world.notify("%d Cargo Truck(s) running a shuttle" % sent if sent > 0 else error)
+	refresh()
+
+func _cargo_alert(id: String, message: String) -> void:
+	world.notify("Cargo Truck %s: %s" % [id,message])
+
+func _cargo_capture_path() -> void:
+	var points: PackedVector2Array = _lead().get("route",PackedVector2Array())
+	if points.size() > 128:
+		world.notify("Use a shorter queued path (128 waypoints maximum)")
+		return
+	cargo_waypoints = points.duplicate()
+	# Clicking the destination building is useful when planning; its handoff replaces that final point.
+	var dest: Dictionary = world.forces.freight_endpoint(cargo_dest_id)
+	if not dest.is_empty() and not cargo_waypoints.is_empty() and world.forces._rect_distance(dest.rect,cargo_waypoints[-1]) <= Rail.CARGO_HANDOFF_MARGIN:
+		cargo_waypoints.remove_at(cargo_waypoints.size()-1)
+	world.notify("Shuttle path captured: %d waypoints; return follows them in reverse" % cargo_waypoints.size())
+	refresh()
+
+func _cargo_clear_path() -> void:
+	cargo_waypoints.clear()
+	refresh()
+
+func _cargo_loading_selected(index: int) -> void:
+	cargo_loading = ["available","full","timeout"][index]
 	refresh()
 
 func _train_send_shuttle() -> void:
@@ -3811,6 +3854,43 @@ func _build_cargo_truck() -> void:
 	haul.pressed.connect(_cargo_toggle_haul)
 	haul.tooltip_text = "On: this truck supplies factories and collects from producers. Any order you give turns it off."
 	shuttle_row[0].get_parent().add_child(haul)
+	var loading_row := HBoxContainer.new()
+	box.add_child(loading_row)
+	var loading := OptionButton.new()
+	loading.custom_minimum_size = Vector2(192,24)
+	loading.focus_mode = Control.FOCUS_NONE
+	loading.add_theme_font_size_override("font_size",11)
+	for label: String in ["Load: available","Load: full","Load: full / timeout"]: loading.add_item(label)
+	loading.tooltip_text = "Shuttles only. Full waits for the cargo list, capped by truck capacity and destination room. Empty list: fill with any compatible goods. The timeout starts after handling."
+	loading.item_selected.connect(_cargo_loading_selected)
+	loading_row.add_child(loading)
+	var timeout := SpinBox.new()
+	timeout.min_value = 1.0
+	timeout.max_value = 3600.0
+	timeout.value = cargo_timeout
+	timeout.suffix = "s"
+	timeout.custom_minimum_size = Vector2(90,24)
+	timeout.add_theme_font_size_override("font_size",11)
+	timeout.value_changed.connect(func(value: float): cargo_timeout = value)
+	loading_row.add_child(timeout)
+	var path_row := HBoxContainer.new()
+	box.add_child(path_row)
+	var use_path := Button.new()
+	use_path.text = "Use queued path"
+	use_path.focus_mode = Control.FOCUS_NONE
+	use_path.add_theme_font_size_override("font_size",11)
+	use_path.tooltip_text = "Plan from From toward To: Move, then Shift+right-click each waypoint. Capture the lead truck's remaining path here before pressing Shuttle. The return reverses this path."
+	use_path.pressed.connect(_cargo_capture_path)
+	path_row.add_child(use_path)
+	var clear_path := Button.new()
+	clear_path.text = "Clear"
+	clear_path.focus_mode = Control.FOCUS_NONE
+	clear_path.add_theme_font_size_override("font_size",11)
+	clear_path.pressed.connect(_cargo_clear_path)
+	path_row.add_child(clear_path)
+	var path_label := Label.new()
+	path_label.add_theme_font_size_override("font_size",11)
+	path_row.add_child(path_label)
 	var from_lbl := Label.new()
 	from_lbl.text = "From"
 	from_lbl.add_theme_font_size_override("font_size",11)
@@ -3899,7 +3979,8 @@ func _build_cargo_truck() -> void:
 		max_btn.pressed.connect(_cargo_max.bind(slot))
 		row.add_child(max_btn)
 		rows.append({"name":name_lbl,"qty":qty_lbl,"plus":plus,"minus":minus,"max":max_btn})
-	cargo_controls = {"source":source,"dest":dest,"send":send_btn,"auto":auto_btn,"rows":rows,"shuttle":shuttle_row[0],"return":shuttle_row[1],"haul":haul}
+	cargo_controls = {"source":source,"dest":dest,"send":send_btn,"auto":auto_btn,"rows":rows,"shuttle":shuttle_row[0],"return":shuttle_row[1],"haul":haul,
+		"loading":loading,"timeout":timeout,"path":use_path,"clear_path":clear_path,"path_label":path_label}
 
 # Turns hauling on for the selected trucks, or off when the lead truck already hauls.
 func _cargo_toggle_haul() -> void:
@@ -3924,6 +4005,11 @@ func _update_cargo_truck() -> void:
 		elif ph == "move_load": task = "Heading to pickup"
 		elif ph == "move_unload": task = "Hauling to dropoff"
 		if fo.get("auto",false): task = "Shuttle · "+task
+		if fo.has("waiting"): task = String(fo.waiting)
+		if fo.get("loading","") == "timeout" and fo.has("load_wait") and fo.has("waiting"):
+			task += " (%ds)" % ceili(maxf(0.0,float(fo.timeout)-float(fo.load_wait)))
+		if fo.get("auto",false):
+			task += "\nPath: %d/%d · %s" % [int(fo.get("waypoint_index",0)),fo.get("waypoints",[]).size(),String(fo.get("loading","available"))]
 		if fo.has("haul"):
 			var target: Dictionary = world.forces.freight_endpoint("building:"+String(fo.haul))
 			task = "%s · %s" % [target.get("label","Hauling"),task]
@@ -3935,7 +4021,7 @@ func _update_cargo_truck() -> void:
 		cap,roundi(Rail.cargo_handling_seconds())]
 	if cargo_controls.is_empty():
 		return
-	var endpoints: Array[Dictionary] = world.forces.freight_endpoints()
+	var endpoints: Array[Dictionary] = world.forces.cargo_endpoints()
 	var source: OptionButton = cargo_controls.source
 	var dest: OptionButton = cargo_controls.dest
 	var sig: String = "|".join(endpoints.map(func(e): return e.id+":"+e.label))
@@ -3970,6 +4056,12 @@ func _update_cargo_truck() -> void:
 	cargo_controls.shuttle.disabled = send_btn.disabled
 	cargo_controls["return"].text = _return_text(cargo_return)
 	cargo_controls.haul.text = "Haul: %s" % ("on" if lead.get("haul",true) else "off")
+	cargo_controls.loading.select(["available","full","timeout"].find(cargo_loading))
+	cargo_controls.timeout.editable = cargo_loading == "timeout"
+	cargo_controls.path.disabled = lead.get("route",PackedVector2Array()).is_empty() or lead.has("freight_order")
+	cargo_controls.clear_path.disabled = cargo_waypoints.is_empty()
+	cargo_controls.path_label.text = "%d points" % cargo_waypoints.size()
+	cargo_controls.path_label.tooltip_text = "Outbound: %s\nReturn: reverse order" % str(cargo_waypoints)
 	drone_buttons["cancel_freight"].disabled = not lead.has("freight_order") and lead.destination == null
 	var rows: Array = cargo_controls.rows
 	for slot in mini(rows.size(),cargo_priority.size()):
@@ -4621,6 +4713,13 @@ func _update_building() -> void:
 			var fuel_scale := float(item.get("fuel_scale",1.0))
 			button.tooltip_text += "\nFuel: %.2f/min moving · %.2f/min stationary" % [world.forces.Fuel.FUEL_PER_MIN*fuel_scale,world.forces.Fuel.FUEL_IDLE_PER_MIN*fuel_scale]
 			if item.sim.get("aircraft",false): button.tooltip_text += "\nLanded: no Fuel"
+		if product.begins_with("mortar_"):
+			var reference: Dictionary = Data.PRODUCTS[item.damage_ref]
+			var crew := "Two %d-person teams in unarmed mortar technicals; unload, then Lay Guns. Technicals stay where they unload" % item.members if item.has("carrier") else "%d-person foot crew. One mortar" % item.members
+			button.tooltip_text = "%s\n%s.\nRange %.0f m (%.1fx Abrams base). Damage %.1f per shell (%.2fx %s).\nOne shell every %.1fs. Blast radius %.0f m.\nDispersion: 66%% in %.0f m square; 34%% in outer %.0f m band.\nLay Guns %.0fs before firing; Recover Guns %.0fs before moving. Friendly fire enabled." % [
+				item.name,crew,float(Data.PRODUCTS.abrams.sheet.range)*float(item.sheet.range_multiplier)/Data.SHEET_UNITS_PER_MAP_UNIT*world.World.METRES_PER_UNIT,
+				item.sheet.range_multiplier,float(reference.sheet.attack)*float(item.sheet.attack_multiplier),item.sheet.attack_multiplier,reference.name,
+				1.0/float(item.sheet.shots_per_second),item.sheet.blast_m,item.sheet.dispersion_inner_m,item.sheet.dispersion_outer_m,item.sheet.lay_seconds,item.sheet.recover_seconds]
 	for product: String in product_buttons:
 		ConstructionCard.refresh(product_buttons[product],false)
 	if queue_box == null: return

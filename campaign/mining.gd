@@ -30,7 +30,7 @@ const DEPOSIT_SITES := {
 
 # Iron (economy design, 2026-11-14). Iron deposits are seeded: each side has three
 # candidate sites close to its base and the seed picks two. A deposit is claimed by building an Iron
-# Mine on it. Miners haul Iron Ore from a claimed deposit to a Steel Mill, which refines
+# Mine beside it. Miners haul Iron Ore from a claimed deposit to a Steel Mill, which refines
 # ORE_PER_STEEL ore into one Steel every STEEL_SECONDS and adds it to the shared Steel stockpile.
 static var ORE_RATE := 1.25 # Iron Ore per second while a Miner loads at an iron deposit.
 static var ORE_PER_STEEL := 5.0
@@ -251,10 +251,10 @@ func order_capture(unit: Dictionary, deposit: Dictionary, forces) -> String:
 	unit["capture"] = deposit.id
 	return ""
 
-# The unclaimed deposit of `resource` within DEPOSIT_REACH of `at` (where an Iron Mine may go), or {}.
-func free_deposit(resource: String, at: Vector2) -> Dictionary:
+# The unclaimed deposit of `resource` within `reach` of `at`, or {}.
+func free_deposit(resource: String, at: Vector2, reach := DEPOSIT_REACH) -> Dictionary:
 	for deposit: Dictionary in deposits:
-		if deposit.get("resource","gold") == resource and deposit.owner == "" and deposit.position.distance_to(at) <= DEPOSIT_REACH:
+		if deposit.get("resource","gold") == resource and deposit.owner == "" and deposit.position.distance_to(at) <= reach:
 			return deposit
 	return {}
 
@@ -481,7 +481,7 @@ func deliver_early(unit: Dictionary, forces, production) -> String:
 static func _has_operational_mine(production, mine_kind: String, at: Vector2) -> bool:
 	for prod in _productions(production):
 		for b: Dictionary in prod.buildings.values():
-			if b.kind == mine_kind and b.position.distance_to(at) <= 1.0 and prod.operational(b.id):
+			if b.kind == mine_kind and b.position.distance_to(at) <= (30.0 if mine_kind == IRON_MINE else 1.0) and prod.operational(b.id):
 				return true
 	return false
 
@@ -494,7 +494,7 @@ func assignment_error(unit: Dictionary, deposit: Dictionary, forces, production)
 	if deposit.owner != _side_of(unit,forces): return "You do not own this deposit"
 	if remaining(deposit) <= 0.0: return "This deposit is mined out"
 	if resource != "gold" and not _has_operational_mine(production,mine_of(resource),deposit.position):
-		return "Build a %s on this deposit" % {"iron":"Iron Mine","rare_earth":"Rare Earth Mine"}[resource]
+		return "Build a %s %s this deposit" % [{"iron":"Iron Mine","rare_earth":"Rare Earth Mine"}[resource],"beside" if resource == "iron" else "on"]
 	if nearest_sink(production,resource,unit.position).is_empty():
 		return "No %s to deliver to" % SINK_NAMES[resource]
 	return ""
@@ -547,7 +547,7 @@ func _free_spot(unit: Dictionary, deposit: Dictionary, forces) -> Vector2:
 		if claimed.all(func(at): return at.distance_to(spot) > 1.0): return spot
 	return deposit.position
 
-# The `resource` deposit nearest `from` that `side` owns and that has its operational mine on it.
+# The `resource` deposit nearest `from` that `side` owns and that has its operational mine beside it (on it for Rare Earth).
 func _worked_deposit(production, resource: String, from: Vector2, side: String) -> Dictionary:
 	var best := {}
 	var mine_kind := mine_of(resource)

@@ -3,19 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dcrqghhuokut7"
-path="res://.godot/imported/ground110_alb_ht.png-d921b187bb07dd9c444fffc9421e53f5.ctex"
+path.s3tc="res://.godot/imported/ground110_alb_ht.png-d921b187bb07dd9c444fffc9421e53f5.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/third_party/ambientcg/ground110_alb_ht.png"
-dest_files=["res://.godot/imported/ground110_alb_ht.png-d921b187bb07dd9c444fffc9421e53f5.ctex"]
+dest_files=["res://.godot/imported/ground110_alb_ht.png-d921b187bb07dd9c444fffc9421e53f5.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -50,7 +50,7 @@ func _run() -> void:
 	check(Balance.load_workbook(),"Workbook loads")
 	# Data: buildings, products, requirements.
 	check(Data.BUILDINGS.helo_factory.cost == 450.0 and Data.BUILDINGS.air_factory.cost == 600.0,"Factory prices")
-	check(Data.BUILDINGS.helo_factory.products == ["chinook","apache"] and Data.BUILDINGS.air_factory.products == ["f18"],"Factory products")
+	check(Data.BUILDINGS.helo_factory.products == ["chinook","apache"] and Data.BUILDINGS.air_factory.products == ["f18","c130"],"Factory products")
 	var expected := {"chinook":[225.0,35.0,300.0],"apache":[400.0,50.0,300.0],"f18":[600.0,75.0,200.0]}
 	for id: String in expected:
 		var spec: Dictionary = Data.PRODUCTS[id]

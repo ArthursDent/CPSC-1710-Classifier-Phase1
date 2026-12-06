@@ -184,6 +184,15 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 	orders.append_array(_trade(observation,budget,notes))
 	orders.append_array(_structures(observation,budget,notes))
 	orders.append_array(_works(observation,budget,notes))
+	var vehicle_level := 1
+	for product: String in personality.mix:
+		vehicle_level = maxi(vehicle_level,int(Data.PRODUCTS.get(product,{}).get("vehicle_level",1)))
+	for factory: Dictionary in observation.own.economy.get("vehicle_factories",[]):
+		if int(factory.level) >= vehicle_level: continue
+		if factory.upgrade_error == "" and budget[0] >= float(factory.upgrade_cost):
+			orders.append({"type":"upgrade_vehicle_factory","factory":factory.id})
+			budget[0] -= float(factory.upgrade_cost)
+			break
 	orders.append_array(_builds(observation,actions,budget,notes))
 	if personality.get("focus","") == "drones":
 		orders.append_array(_drones(observation,notes))

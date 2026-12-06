@@ -56,6 +56,8 @@ func _unit(result: Dictionary, unit: Dictionary) -> void:
 		var ground: float = unit.get("fire_range",0.0) if unit.has("artillery") else f.direct_reach(unit)
 		ground = maxf(ground,float(unit.get("secondary",{}).get("range",0.0)))
 		_add(result,unit.id+":ground","ground",unit.position,ground,"Ground")
+		if f.elevation_weapon(unit):
+			_add(result,unit.id+":downhill","ground",unit.position,f.direct_reach(unit)*(1.0+f.Combat.ELEVATION_RANGE),"Maximum downhill range")
 	var aa: Dictionary = f.AntiAir.sheet(unit)
 	if not aa.is_empty():
 		var reach := float(aa.range)/Data.SHEET_UNITS_PER_MAP_UNIT*float(Data.SETTINGS.range_scale)*(1.0+float(unit.get("training",0.0)))

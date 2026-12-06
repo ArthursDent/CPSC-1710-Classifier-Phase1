@@ -31,6 +31,7 @@ func battle(f: Forces, product: String, red: bool, step: Callable) -> Dictionary
 	opposing[victim].unarmed = true
 	if artillery:
 		unit.gun_deployment = 1.0 # XP fixture starts with guns laid.
+		unit.artillery["dispersion_m"] = Vector2.ZERO # Isolate kill credit from dispersion/misses.
 		recruit(f,"drone_infantry",at-Vector2(25,0),red)
 	elif product == "drone_infantry":
 		var drone := f.launch_drone(shooter,"fpv")

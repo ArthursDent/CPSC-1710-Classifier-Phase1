@@ -69,7 +69,7 @@ func _initialize() -> void:
 		command.quantity = 1
 		command.ammo = "HE"
 		var friend: String = f.add_enemy_product("infantry",Vector2(300,333)) if side == "red" else f.add_product("infantry",Vector2(300,333))
-		check(book.execute(command,old,f,3.0).status == "rejected",side+": friendly blast safety enforced")
+		check(book.execute(command,old,f,3.0).status == "accepted",side+": friendly proximity permits HE mission")
 	var provider := MissionProvider.new()
 	var m := Match.new({"match_id":"test-commander-fire-mission","provider":provider,"capture_spatial":true})
 	provider.gun = m.forces.add_enemy_product("artillery_105",Vector2(450,333))

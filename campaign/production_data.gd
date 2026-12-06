@@ -15,7 +15,7 @@ const DEFAULT_BUILDINGS := {
 		"color":Color("#786750"), "inputs":["Gold"], "products":[], "requires":["steel_mill","chip_factory","refinery"]},
 	"barracks": {"name":"Barracks", "cost":100.0, "seconds":30.0, "health":600.0, "size":Vector3(26,9,16),
 		"color":Color("#7b8a63"), "inputs":["Gold","Personnel"],
-		"products":["infantry","engineer","drone_infantry","commander"]},
+		"products":["infantry","engineer","drone_infantry","mortar_60","mortar_81","mortar_120","commander"]},
 	"vehicle_factory": {"name":"Vehicle Factory", "cost":400.0, "seconds":60.0, "health":1000.0, "size":Vector3(32,10,20),
 		"color":Color("#8a7d5f"), "inputs":["Gold","Personnel","Steel"],
 		"products":["technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams","ew_vehicle","breacher","s300"]},
@@ -25,8 +25,13 @@ const DEFAULT_BUILDINGS := {
 		"color":Color("#76806a"), "inputs":["Gold","Personnel","Steel"], "products":["chinook","apache"],
 		"requires":["vehicle_factory","refinery","steel_mill"], "placeholder":true},
 	"air_factory": {"name":"Air Factory", "cost":800.0, "seconds":75.0, "health":1000.0, "size":Vector3(38,10,26),
-		"color":Color("#6e7683"), "inputs":["Gold","Personnel","Steel"], "products":["f18"],
+		"color":Color("#6e7683"), "inputs":["Gold","Personnel","Steel"], "products":["f18","c130"],
 		"requires":["vehicle_factory","refinery","steel_mill"], "placeholder":true},
+	# Forward airstrip (V2 proposal, user 2026-12-06; planning/version-2-technology-tree.md): a Bulldozer builds it on flat open
+	# ground anywhere, with no outpost radius. Jets and the C-130 land, repair and rearm on its stand. 70 x 120 m footprint:
+	# the Training Complex's width at twice its length. Health is a placeholder.
+	"airstrip": {"name":"Airstrip", "cost":250.0, "seconds":60.0, "health":800.0, "size":Vector3(70,4,120),
+		"color":Color("#5a5d55"), "inputs":["Gold"], "products":[], "anywhere":true, "flat":true, "placeholder":true},
 	"antiair_battery": {"name":"Anti-Air Battery", "cost":150.0, "seconds":40.0, "health":500.0, "size":Vector3(22,8,22),
 		"color":Color("#657165"), "inputs":["Gold","Advanced Munitions"], "products":[]},
 	# The ore mine and Miner Vehicle factory (2026-11-13 design; it replaced the Mining Facility): Miners
@@ -34,7 +39,7 @@ const DEFAULT_BUILDINGS := {
 	# anywhere. Cost 250g (user, 2026-11-13); build time, health and size are placeholders until the workbook has a row.
 	"gold_mine": {"name":"Gold Mine", "cost":250.0, "seconds":60.0, "health":600.0, "size":Vector3(20,8,16),
 		"color":Color("#74705f"), "inputs":["Gold"], "products":["miner"], "includes":"miner"},
-	# Resource chain (economy design, 2026-11-14): an Iron Mine is built on an iron deposit, which it
+	# Resource chain (economy design, 2026-11-14): an Iron Mine is built beside an iron deposit, which it
 	# claims, and includes one Miner. Miners haul Iron Ore to a Steel Mill, which refines it into Steel
 	# for the shared stockpile. Costs, times and health are the agreed first-pass values.
 	"iron_mine": {"name":"Iron Mine", "cost":250.0, "seconds":45.0, "health":600.0, "size":Vector3(20,8,16),
@@ -80,7 +85,7 @@ const NO_MATERIALS := ["technical","anti_armor","engineer_technical","bulldozer"
 # "sim" maps a product onto simulation kinds: kind, optional flags.
 # members are the sheet's formation size; health the sheet's formation health.
 const DEFAULT_PRODUCTS := {
-	"s300": {"name":"Anti-Air Vehicle (S300)", "cost":100.0, "seconds":30.0, "building":"vehicle_factory", "requires":[],
+	"s300": {"name":"Anti-Air Vehicle (S300)", "cost":100.0, "seconds":30.0, "building":"vehicle_factory", "vehicle_level":3, "requires":[],
 		"sim":{"kind":"technical","anti_air":true}, "members":4, "health":200.0, "personnel":4,
 		"sheet":{"weapon":"Surface-to-air missile","damage":"Non-armor-piercing","attack":500,"shots_per_second":0.25,"rate":"0.25 per second",
 			"armor":"unarmored","range":800,"observation":800,"targets":"UAVs","armor_pen":0,"movement":[200,180,10],"firing":"Fire while moving"}},
@@ -99,12 +104,12 @@ const DEFAULT_PRODUCTS := {
 	# Armored vehicles and artillery (sheets of 2026-11-13). Cut-off cells: movement units
 	# ("180 units ..."), the BMP-2 target list ("Armored V..."), artillery firing condition
 	# ("Must position"/"Must esta...") and area of effect. Target types are recorded, not enforced.
-	"bmp2": {"name":"BMP-2", "cost":200.0, "seconds":40.0, "building":"vehicle_factory", "requires":[], "fuel_scale":1.5,
+	"bmp2": {"name":"BMP-2", "cost":200.0, "seconds":40.0, "building":"vehicle_factory", "vehicle_level":2, "requires":[], "fuel_scale":1.5,
 		"sim":{"kind":"armored_car"}, "members":4, "health":250.0, "personnel":8,
 		"sheet":{"weapon":"Machine cannon","damage":"Armor-piercing","attack":20,"rate":"1 per second","shots_per_second":1.0,"armor":"light armor","range":800,"observation":800,"targets":"Armored vehicles","armor_pen":50,"accuracy":60,"suppression":2,"movement":[180,180,10],"firing":"Fire while moving"}},
 	# Armored Personnel Carrier (user, 2026-11-18): BMP-2 hull, health, movement and sight with heavy armor and
 	# the Technical's machine gun; carries 12 infantry members. Cost and time are PLACEHOLDERS (no workbook row yet).
-	"apc": {"name":"Armored Personnel Carrier", "cost":250.0, "seconds":45.0, "building":"vehicle_factory", "requires":[], "placeholder":true, "capacity":12, "fuel_scale":1.5,
+	"apc": {"name":"Armored Personnel Carrier", "cost":250.0, "seconds":45.0, "building":"vehicle_factory", "vehicle_level":2, "requires":[], "placeholder":true, "capacity":12, "fuel_scale":1.5,
 		"sim":{"kind":"armored_car"}, "members":4, "health":250.0, "personnel":8,
 		"sheet":{"weapon":"Machine gun","damage":"Non-armor-piercing","attack":5,"rate":"1.25 per second","shots_per_second":1.25,"armor":"heavy armor","range":600,"observation":800,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":60,"suppression":1,"movement":[180,180,10],"firing":"Fire while moving"}},
 	# Aircraft (kind "large_drone" keeps them above ground rules: no terrain, walls or ground fire). Weapons arrive in a
@@ -121,6 +126,13 @@ const DEFAULT_PRODUCTS := {
 		"sim":{"kind":"large_drone","aircraft":true}, "members":1, "health":300.0, "personnel":4,
 		"sheet":{"weapon":"Chain gun + Hellfire","damage":"Armor-piercing","attack":10,"rate":"1.25 per second","shots_per_second":1.25,"armor":"medium armor","range":600,"observation":1000,"targets":"Infantry, armored","armor_pen":0,"accuracy":60,"suppression":1,"movement":[105,105,105],"firing":"Fire while moving",
 			"secondary":{"attack":50,"shots_per_second":0.25,"targets":"Armored vehicles","range":1000}}},
+	# C-130 (V2 proposal, user 2026-12-06): unarmed, the F-18's health and speed, 300g/45s at the Air Factory. "4 units" is read
+	# as four 12-member infantry companies (48 members). It parks in an Air Factory slot or on an Airstrip stand, boards and
+	# unloads only while parked, and drops its riders by parachute in flight ("paradrop"). Fuel burn is a placeholder.
+	"c130": {"name":"C-130 Transport Aircraft", "cost":300.0, "seconds":45.0, "building":"air_factory", "requires":[], "placeholder":true,
+		"capacity":48, "paradrop":true, "landing":"air_factory", "fuel_scale":10.0, "ammo":{},
+		"sim":{"kind":"large_drone","aircraft":true}, "members":1, "health":200.0, "personnel":4,
+		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"unarmored","range":0,"observation":1000,"targets":"None","armor_pen":0,"movement":[210,210,210],"firing":"None"}},
 	"f18": {"name":"F/A-18 Strike Fighter", "cost":600.0, "seconds":75.0, "building":"air_factory", "requires":[], "placeholder":true,
 		"landing":"air_factory", "fuel_scale":15.0, "ammo":{"bombs":2},
 		"weapons":[{"id":"bomb","kind":"bomb","attack":150,"rate":0.5,"range":1000,"targets":"All types","pen":0,"blast_m":50.0,"ammo":"bombs"},
@@ -128,10 +140,10 @@ const DEFAULT_PRODUCTS := {
 		"sim":{"kind":"large_drone","aircraft":true}, "members":1, "health":200.0, "personnel":2,
 		"sheet":{"weapon":"Bombs + cannon","damage":"Explosive","attack":150,"rate":"0.5 per second","shots_per_second":0.5,"armor":"unarmored","range":1000,"observation":1500,"targets":"All types","armor_pen":0,"accuracy":60,"movement":[210,210,210],"firing":"Fire while moving","blast_m":50.0,
 			"secondary":{"attack":8,"shots_per_second":4.0,"targets":"All types","range":600}}},
-	"bradley": {"name":"Bradley Fighting Vehicle", "cost":225.0, "seconds":40.0, "building":"vehicle_factory", "requires":[], "fuel_scale":1.5,
+	"bradley": {"name":"Bradley Fighting Vehicle", "cost":225.0, "seconds":40.0, "building":"vehicle_factory", "vehicle_level":2, "requires":[], "fuel_scale":1.5,
 		"sim":{"kind":"armored_car"}, "members":4, "health":300.0, "personnel":8,
 		"sheet":{"weapon":"Rocket","damage":"Armor-piercing","attack":25,"rate":"1 per second","shots_per_second":1.0,"armor":"medium armor","range":800,"observation":800,"targets":"Infantry, armored","armor_pen":50,"accuracy":60,"suppression":2,"movement":[180,180,10],"firing":"Fire while moving"}},
-	"abrams": {"name":"Abrams Tank", "cost":350.0, "seconds":40.0, "building":"vehicle_factory", "requires":[], "fuel_scale":2.0,
+	"abrams": {"name":"Abrams Tank", "cost":350.0, "seconds":40.0, "building":"vehicle_factory", "vehicle_level":3, "requires":[], "fuel_scale":2.0,
 		"sim":{"kind":"armored_car"}, "members":4, "health":500.0, "personnel":8,
 		"sheet":{"weapon":"Rocket + machine gun","damage":"Armor-piercing","attack":50,"rate":"1 per second","shots_per_second":1.0,"armor":"heavy armor","range":1000,"observation":1000,"targets":"Infantry, armored","armor_pen":50,"accuracy":60,"suppression":3,"movement":[180,140,10],"firing":"Fire while moving",
 			"secondary":{"attack":25,"shots_per_second":1.0,"targets":"Infantry","range":600}}},
@@ -141,11 +153,34 @@ const DEFAULT_PRODUCTS := {
 	"artillery_155": {"name":"155 mm Artillery", "cost":150.0, "seconds":45.0, "building":"artillery_factory", "requires":[],
 		"sim":{"kind":"M777","artillery":true,"blast_m":35.0}, "inputs":["Advanced Munitions"], "members":4, "health":300.0, "personnel":8,
 		"sheet":{"weapon":"155 mm cannon","damage":"Explosive","attack":75,"rate":"0.2 per second","shots_per_second":0.2,"armor":"unarmored","range":1000,"observation":500,"targets":"Infantry, soft","armor_pen":20,"movement":[100,100,10],"firing":"Must be stationary","second_weapon":"Smoke (terrain), range 1000"}},
-	"ew_vehicle": {"name":"Electronic Warfare Vehicle", "cost":100.0, "seconds":30.0, "building":"vehicle_factory", "requires":[],
+	"ew_vehicle": {"name":"Electronic Warfare Vehicle", "cost":100.0, "seconds":30.0, "building":"vehicle_factory", "vehicle_level":2, "requires":[],
 		"sim":{"kind":"technical","electronic_warfare":true}, "members":4, "health":200.0, "personnel":4,
 		"sheet":{"weapon":"None","damage":"Non-armor-piercing","attack":500,"rate":"Constant Emission","shots_per_second":1.0,
 			"armor":"unarmored","range":600,"observation":800,"targets":"UAVs","armor_pen":0,"accuracy":100,
 			"movement":[200,180,10],"firing":"Fire while moving"}},
+	# Mortars (planning/mortars-artillery.md): "training_level" is the Barracks level needed; "damage_ref" is the drone
+	# product whose live sheet attack, times attack_multiplier, gives the raw damage of one shell.
+	"mortar_60": {"name":"60 mm Mortar Team", "cost":75.0, "seconds":20.0, "building":"barracks", "requires":[], "damage_ref":"drone_infantry",
+		"sim":{"kind":"mortar","artillery":true,"blast_m":8.0}, "members":3, "health":150.0, "personnel":3,
+		"sheet":{"weapon":"60 mm mortar","damage":"Explosive","attack":62.5,"rate":"1 per 6 seconds","shots_per_second":0.16666666666666666,
+			"armor":"unarmored","range":2000,"observation":600,"targets":"All types","armor_pen":0,
+			"range_multiplier":2.0,"attack_multiplier":0.5,"blast_m":8.0,"dispersion_inner_m":30.0,"dispersion_outer_m":90.0,
+			"lay_seconds":8.0,"recover_seconds":5.0,"firing":"Deploy before firing; pack before moving"}},
+	"mortar_81": {"name":"81 mm Mortar Team", "cost":125.0, "seconds":30.0, "building":"barracks", "requires":[], "training_level":2, "damage_ref":"uas_team_medium",
+		"sim":{"kind":"mortar","artillery":true,"blast_m":12.0}, "members":6, "health":300.0, "personnel":6,
+		"sheet":{"weapon":"81 mm mortar","damage":"Explosive","attack":62.5,"rate":"1 per 8 seconds","shots_per_second":0.125,
+			"armor":"unarmored","range":2500,"observation":600,"targets":"All types","armor_pen":0,
+			"range_multiplier":2.5,"attack_multiplier":0.5,"blast_m":12.0,"dispersion_inner_m":45.0,"dispersion_outer_m":135.0,
+			"lay_seconds":8.0,"recover_seconds":5.0,"firing":"Deploy before firing; pack before moving"}},
+	# 120 mm: one purchase yields "teams" spawns; each is an unarmed "carrier" pickup (live Technical health) carrying one
+	# six-person team. Teams unload, then lay guns; a carrier stays where it unloaded. Cost and personnel cover both.
+	"mortar_120": {"name":"120 mm Mortar Teams", "cost":300.0, "seconds":50.0, "building":"barracks", "requires":[], "training_level":3, "damage_ref":"uas_team_large",
+		"carrier":"technical", "teams":2,
+		"sim":{"kind":"mortar","artillery":true,"blast_m":18.0}, "members":6, "health":300.0, "personnel":12,
+		"sheet":{"weapon":"120 mm mortar","damage":"Explosive","attack":100.0,"rate":"1 per 12 seconds","shots_per_second":0.08333333333333333,
+			"armor":"unarmored","range":3000,"observation":600,"targets":"All types","armor_pen":0,
+			"range_multiplier":3.0,"attack_multiplier":0.5,"blast_m":18.0,"dispersion_inner_m":60.0,"dispersion_outer_m":180.0,
+			"lay_seconds":8.0,"recover_seconds":5.0,"firing":"Unload, then deploy before firing; pack before moving"}},
 	"infantry": {"name":"Infantry", "cost":50.0, "seconds":20.0, "building":"barracks", "requires":[],
 		"sim":{"kind":"rifle"}, "members":12, "health":300.0, "personnel":12,
 		"sheet":{"weapon":"Rifle","damage":"Non-armor-piercing","attack":4,"rate":"1.25 per second","shots_per_second":1.25,"armor":"unarmored","range":400,"observation":600,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50,"suppression":1}},
@@ -233,6 +268,10 @@ const DEFAULT_SETTINGS := {
 	"apache_hellfire_ammo":8.0, "apache_hellfire_damage":50.0, "apache_hellfire_rate":0.25, "apache_hellfire_range":1000.0,
 	"f18_bomb_ammo":2.0, "f18_bomb_blast_m":50.0, "f18_cannon_damage":8.0, "f18_cannon_rate":4.0, "f18_cannon_range":600.0,
 	"aircraft_repair_seconds":30.0, "aircraft_rearm_seconds":10.0, "chinook_capacity":24.0, "apc_capacity":12.0,
+	"air_c130_fuel":10.0, "c130_capacity":48.0,
+	# Paradrop (placeholders, 2026-12-06): seconds under canopy (no moving or firing, seen by the enemy) and metres between
+	# companies along the aircraft's track.
+	"paradrop_descent_seconds":15.0, "paradrop_spacing_m":40.0,
 	"pipeline_section_cost":5.0, "pipeline_section_seconds":2.0, # Per 5 m piece; the Bulldozer's time (2026-11-26).
 	# Rail (user, 2026-11-26; planning/two-site-theatre.md slice 4 & 6): 25 m sections, 4% max slope, 120 m curve; trains 200g+20 Steel, 30s, 1000 HP, 20 cars, 81.67 m/s, 5x Technical Fuel.
 	"rail_section_cost":15.0, "rail_section_steel":1.0, "rail_section_seconds":5.0, "rail_section_health":200.0,
@@ -258,6 +297,8 @@ const DEFAULT_SETTINGS := {
 	"training_bonus_per_extra":0.1, "training_l2_retrain_cost":25.0,
 	"training_l3_retrain_cost":50.0, "training_radius":100.0,
 	"hill_accuracy":1.15, "hill_cover":0.2, "vehicle_suppression_weight":0.5, "artillery_rate_scale":0.5,
+	"elevation_cap_m":15.0,"elevation_accuracy":0.2,"elevation_range":0.15,"elevation_protection":0.25,
+	"trench_climb_seconds":2.0, "mortar_shell_speed":200.0, "artillery_shell_speed":400.0,
 	"artillery_lay_seconds":8.0, "artillery_recover_seconds":5.0,
 	"moving_target_accuracy":0.7, "max_hit_chance":0.98, "near_miss_m":5.0, "miss_scatter_m":15.0, "suppression_window":5.0,
 	"infantry_suppression_cap":50.0, "infantry_suppression_build":10.0, "infantry_l2_suppression_build":5.0, "infantry_l3_suppression_build":3.0, "infantry_suppression_recover":50.0/15.0,
@@ -299,8 +340,9 @@ static var SETTINGS: Dictionary = DEFAULT_SETTINGS.duplicate()
 static func apply_shared_stats() -> void:
 	# The Commander marches at infantry pace (user, 2026-11-26).
 	var march: Variant = PRODUCTS.infantry.sheet.get("movement")
-	if march == null: PRODUCTS.commander.sheet.erase("movement")
-	else: PRODUCTS.commander.sheet["movement"] = march.duplicate()
+	for product: String in ["commander","mortar_60","mortar_81","mortar_120"]:
+		if march == null: PRODUCTS[product].sheet.erase("movement")
+		else: PRODUCTS[product].sheet["movement"] = march.duplicate()
 	for id: String in PRODUCTS:
 		var source: String = PRODUCTS[id].get("stats_of","")
 		if source == "": continue
@@ -316,6 +358,8 @@ static func apply_aircraft_settings() -> void:
 	PRODUCTS.chinook.fuel_scale = float(s.air_chinook_fuel)
 	PRODUCTS.apache.fuel_scale = float(s.air_apache_fuel)
 	PRODUCTS.f18.fuel_scale = float(s.air_f18_fuel)
+	PRODUCTS.c130.fuel_scale = float(s.air_c130_fuel)
+	PRODUCTS.c130.capacity = int(s.c130_capacity)
 	PRODUCTS.chinook.capacity = int(s.chinook_capacity)
 	PRODUCTS.apc.capacity = int(s.apc_capacity)
 	var apache: Dictionary = PRODUCTS.apache
@@ -369,6 +413,12 @@ const AIR_SLOT_M := 22.0 # Slot pitch: a parked F/A-18 with room round it.
 static func airfield_rect(at: Vector2) -> Rect2:
 	var size: Vector3 = BUILDINGS.air_factory.size
 	return Rect2(at+Vector2(size.x*0.5,-AIR_SLOT_M-1.0)/_MPU,Vector2(AIR_SLOT_M*2.0+2.0,AIR_SLOT_M*2.0+2.0)/_MPU)
+
+# The C-130 stand on an Airstrip, in metres from its centre (the AS_Parking0 empty of assets/models/buildings/airstrip.glb
+# after the building model's 180-degree turn).
+const AIRSTRIP_STAND_M := Vector2(-16.0,10.0)
+static func airstrip_stand(at: Vector2) -> Vector2:
+	return at+AIRSTRIP_STAND_M/_MPU
 
 static func air_slot(at: Vector2, slot: int) -> Vector2:
 	var size: Vector3 = BUILDINGS.air_factory.size

@@ -108,6 +108,26 @@ func run_side(side: String) -> Dictionary:
 	out["return"] = back.status == "accepted" and roster[chinook].landed and f.on_pad(roster[chinook])
 	out["repaired"] = is_equal_approx(roster[chinook].hp,roster[chinook].max_hp)
 
+	# C-130 paradrop: board while parked, order a drop on a named target, the companies jump under canopy.
+	var hercules: String = spawn.call("c130",open_near(home+Vector2(-30,30)),red)
+	for company: String in [company_a,company_b]:
+		roster[company].position = open_near(roster[hercules].position+Vector2(6,6))
+		f.submit_board(company,hercules)
+	for i in 300: f.step(1.0/30)
+	obs = m.observation(side,null,orders)
+	var plane_view: Dictionary = obs.own.units.filter(func(u): return u.id == hercules)[0]
+	out["observed_paradrop"] = plane_view.paradrop and plane_view.cargo_load == 24
+	var drop_entry: Array = Orders.available(obs).orders.filter(func(o): return o.type == "paradrop")
+	out["catalogue_paradrop"] = not drop_entry.is_empty() and drop_entry[0].units == [hercules] and drop_entry[0].targets.has("home")
+	var drop_target: String = "home"
+	var dropping: Dictionary = orders.execute({"type":"paradrop","units":[hercules],"target":drop_target},obs,f,4.0,side_state)
+	var drop_point: Vector2 = Orders.resolve(drop_target,obs)
+	roster[hercules].position = drop_point-roster[hercules].paradrop_heading*2.0
+	f.step(1.0/30)
+	out["paradrop"] = dropping.status == "accepted" and roster.has(company_a) and roster.has(company_b) and f.descending(roster[company_a]) and f.transport_load(roster[hercules]) == 0
+	out["paradrop_on_radar"] = f._can_see({"id":"radar","kind":"rifle","position":drop_point+Vector2(500,0),"sight":5.0},roster[company_a])
+	out["paradrop_empty_rejected"] = orders.execute({"type":"paradrop","units":[hercules],"target":drop_target},m.observation(side,null,orders),f,5.0,side_state).status == "rejected"
+
 	# Combat: an Apache's Hellfire hits an observed armored enemy, identically for both sides.
 	var apache: String = spawn.call("apache",open_near(home+Vector2(0,100)),red)
 	roster[apache].landed = false
@@ -177,7 +197,7 @@ func _run() -> void:
 	var blue: Dictionary = run_side("blue")
 	for key: String in blue:
 		check(red[key] == blue[key],"Red and blue agree on %s: red %s, blue %s" % [key,red[key],blue.get(key)])
-	for key in ["catalogue_return_to_base","catalogue_land","catalogue_board","catalogue_unload","observed_aircraft","land","land_rejects_infantry","board","unload","unload_empty_rejected","return","repaired","export_offered","export","export_minimum","dozer_work_accepted","cancel_offered","cancel_export","cancel_again_rejected"]:
+	for key in ["catalogue_return_to_base","catalogue_land","catalogue_board","catalogue_unload","observed_aircraft","land","land_rejects_infantry","board","unload","unload_empty_rejected","return","repaired","observed_paradrop","catalogue_paradrop","paradrop","paradrop_on_radar","paradrop_empty_rejected","export_offered","export","export_minimum","dozer_work_accepted","cancel_offered","cancel_export","cancel_again_rejected"]:
 		check(red.get(key,false) == true and blue.get(key,false) == true,"%s works for both sides (%s / %s)" % [key,red.get(key),blue.get(key)])
 	check(red.observed_capacity == 24 and red.observed_load == 24 and red.dozer_role == "builder","Observation shows capacity 24, load 24 and the Bulldozer as a builder")
 	check(red.hellfire_damage > 40.0 and red.hellfire_ammo == 7,"Hellfire did its damage for both sides: %s" % red.hellfire_damage)
@@ -185,5 +205,5 @@ func _run() -> void:
 	check(is_equal_approx(red.dozer_work_cost,snappedf(Production.work_cost("wall"),0.01)),"A commander's wall piece costs what the player pays: %s vs %s" % [red.dozer_work_cost,Production.work_cost("wall")])
 	check(red.battery_needs_round and red.battery_spends_round,"A commander's Anti-Air Battery needs and spends an Advanced Munition: %s" % red.battery_reason)
 	check(red.export_gold == blue.export_gold,"Both sides paid the same export agreement fee: %s" % red.export_gold)
-	if failures == 0: print("PASS: red and blue commanders share order catalogue and rules for aircraft, transports, Bulldozer works and exports")
+	if failures == 0: print("PASS: red and blue commanders share order catalogue and rules for aircraft, transports, C-130 paradrops, Bulldozer works and exports")
 	quit(1 if failures else 0)

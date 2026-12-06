@@ -279,6 +279,15 @@ func terrain_case() -> void:
 	for site: Dictionary in Map.definition().layout.sites:
 		var at := Map.site_anchor(site.id)
 		check(absf(Map.height_at(at*Map.METRES_PER_UNIT)) < 0.5 and Map.terrain_at(at) == "Open","%s's clearing is flat open ground" % site.id)
+	for site: Dictionary in Map.definition().layout.sites:
+		var origin := Map.site_anchor(site.id)
+		var gold: Array = Map.definition().placement.neutral_nodes.filter(func(n): return n.kind == "gold" and not Map.forward_resource(n.id))
+		gold.sort_custom(func(a,b): return origin.distance_to(Map.point(a.position_m)) < origin.distance_to(Map.point(b.position_m)))
+		var target := Map.point(gold[0].position_m)
+		var open := 0
+		for i in 20:
+			if Map.terrain_at(origin.lerp(target,float(i)/20.0)) != "Woods": open += 1
+		check(open >= 18,"Field strip links %s to its nearest neutral site" % site.id)
 	var pad: float = Map.fronts_terrain().capture_pad_height_m
 	for centre: Array in Map.definition().layout.capture_points:
 		check(absf(height(centre[0],centre[1])-pad) < 0.5 and Map.terrain_at(Map.point(centre)) != "Woods","Capture point %s is an open pad at %.0f m" % [centre,pad])
@@ -302,4 +311,74 @@ func terrain_case() -> void:
 	check(front_trees.size() > 2000,"The forward woods have trees (%d)" % front_trees.size())
 	var path: PackedVector2Array = game.forces.field.route(Map.site_anchor("blue_north"),Map.site_anchor("blue_south"),"technical")
 	check(not path.is_empty(),"A Technical can still drive between Blue's two fronts")
+	await _elevation_case()
 	await close_game()
+
+func _elevation_case() -> void:
+	var f: Forces = game.forces
+	f._units.clear()
+	f._enemies.clear()
+	var high := Map.point([700,900])
+	for x in range(450,950,10):
+		var candidate := Map.point([x,900])
+		if Map.height_at(World.to_metres(candidate)) > Map.height_at(World.to_metres(high)): high = candidate
+	var low := Map.point([200,900])
+	var other_side := Map.point([1200,900])
+	var gun: Dictionary = f._units[f.add_product("technical",high)]
+	var enemy: Dictionary = f._enemies[f.add_enemy_product("technical",low)]
+	gun.sight = 1000.0
+	enemy.sight = 1000.0
+	check(f.elevation_fraction(high,low) == 1.0,"Real ridge reaches the 15 m elevation cap")
+	check(is_equal_approx(f.terrain_accuracy(gun,enemy),1.2) and is_equal_approx(f.terrain_accuracy(enemy,gun),0.75),"Both factions receive relative accuracy and multiplicative uphill protection")
+	check(is_equal_approx(f.direct_reach(gun,low),f.direct_reach(gun)*1.15),"Actual downhill weapon range gains 15 percent")
+	check(is_equal_approx(f.direct_reach(gun,high),f.direct_reach(gun)) and f.terrain_accuracy(gun,gun) == 1.0,"Equal elevation has no combat bonus")
+	var missile: Dictionary = f._units[f.add_product("anti_armor",high)]
+	check(f.direct_reach(missile,low) == f.direct_reach(missile) and f.terrain_accuracy(missile,enemy) == 1.0,"Missiles receive no elevation accuracy or range bonus")
+	var tank: Dictionary = f._units[f.add_product("abrams",high)]
+	check(is_equal_approx(float(f.ground_secondary(tank,low).range),float(tank.secondary.range)*1.15),"Secondary vehicle machine guns gain the downhill range bonus")
+	tank["javelin"] = true
+	check(f.ground_secondary(tank,low).range == tank.secondary.range,"Secondary missiles keep their existing range")
+	f._units.erase(tank.id)
+	check(f.field.clear_segment(low,other_side) and not f.field.clear_sight(low,other_side),"A passable ridge blocks sight without becoming a movement obstacle")
+	gun.position = low
+	enemy.position = other_side
+	check(not f._can_see(gun,enemy) and not f._can_see(enemy,gun),"Reverse slopes conceal both factions from ground observers")
+	f._visible[enemy.id] = true
+	check(not f._can_engage(gun,enemy,1000.0) and not f._line_of_fire(low,other_side),"Shared spotting and area fire cannot shoot through a ridge")
+	gun.position = high
+	check(f.field.clear_sight(high,high+Vector2(0,1)),"A short exposed crest sightline remains clear")
+	enemy.position = low
+	enemy.unarmed = true
+	f._units.erase(missile.id)
+	gun.fire_range = high.distance_to(low)/1.1
+	check(f._can_engage(gun,enemy,gun.fire_range),"Downhill ground fire acquires an enemy beyond ordinary range")
+	f._update_observations()
+	game._physics_process(0.05)
+	check(f.rounds.any(func(r): return r.shooter == gun.id),"Normal world combat fires in the extended downhill range")
+	check(not f._can_engage(enemy,gun,gun.fire_range),"The same uphill separation receives no range extension")
+	f.rounds.clear()
+	gun.unarmed = true
+	gun.position = low
+	enemy.position = high
+	enemy.unarmed = false
+	enemy.fire_range = gun.fire_range
+	f._update_observations()
+	game._physics_process(0.05)
+	check(f.rounds.any(func(r): return r.shooter == enemy.id),"Red's normal world combat also fires in extended downhill range")
+	gun.position = high
+	enemy.position = low
+	check(game.hover_text(gun).contains("Elevation:"),"Normal world hover explains elevation")
+	var saved := Save.snapshot(game)
+	check(Save.restore(game,saved) == "" and Save.VERSION >= 115,"Elevation build saves and restores through normal world state")
+	if "render" in OS.get_cmdline_user_args():
+		game.focus = World.to_metres(high)
+		game.altitude = 350.0
+		game._update_camera()
+		game._sync_units(0.0)
+		game.set_fog(false)
+		game.hover_label.text = game.hover_text(gun)
+		game.hover_panel.visible = true
+		game.hover_panel.position = Vector2(20,160)
+		for i in 6: await process_frame
+		await RenderingServer.frame_post_draw
+		check(root.get_texture().get_image().save_png("res://outputs/v2-elevation-20261204/world.png") == OK,"Rendered elevation hover and real ridge")

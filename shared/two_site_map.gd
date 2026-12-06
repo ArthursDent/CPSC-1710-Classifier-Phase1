@@ -183,6 +183,16 @@ static func _prepare_drawn_woods(placement: Dictionary) -> void:
 		var north: Array = centres[faction+"_north"]
 		var south: Array = centres[faction+"_south"]
 		_clear_rects.append(_rect([north[0]-lane,north[1],south[0]+lane,south[1]]))
+	# Narrow open field strips break up the woods between outposts and nearby neutral sites.
+	for site: Dictionary in layout.sites:
+		var origin := site_anchor(site.id)
+		var nearest := {}
+		for node: Dictionary in placement.neutral_nodes:
+			if node.kind != "gold" or (fronts and forward_resource(node.id)): continue
+			var target := point(node.position_m)
+			if nearest.is_empty() or origin.distance_to(target) < origin.distance_to(point(nearest.position_m)): nearest = node
+		if not nearest.is_empty():
+			_clear_lines.append([origin,point(nearest.position_m),20.0/METRES_PER_UNIT])
 	var minerals: Array = placement.neutral_nodes.duplicate()
 	for pair: Array in placement.starting_rare_earth_relocation_option.edge_outcrops_by_site.values(): minerals.append_array(pair)
 	minerals.append_array(hub_edit().resources)

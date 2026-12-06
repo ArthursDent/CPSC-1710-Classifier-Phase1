@@ -3,6 +3,11 @@ extends "res://campaign/forces_core.gd"
 # Forces, part 2: logistics. Rail orders and damage, oil pipes, Cargo Truck freight, trains, and trade through the
 # Export Hub. The units, combat and step loop it builds on are in forces_core.gd.
 
+signal freight_waiting(id: String, message: String)
+
+const SHUTTLE_TIMEOUT := 15.0
+const FREIGHT_RETRY := 1.0
+
 func unit_economy(unit: Dictionary, fallback = null):
 	return site_economies.get(unit.get("home_site_id",""),fallback)
 
@@ -214,6 +219,16 @@ func freight_endpoints(side := "") -> Array[Dictionary]:
 			out.append(t_ep)
 	return out
 
+# The cargo panel also offers producers and consumers; automatic hauling still iterates depots only.
+func cargo_endpoints(side := "") -> Array[Dictionary]:
+	var out := freight_endpoints(side)
+	for bid: String in route_buildings(side):
+		var b: Dictionary = route_buildings(side)[bid]
+		if Hauling.PRODUCERS.has(b.kind) or b.kind in ["embassy","uav_factory"] or not Hauling.materials(b.kind).is_empty():
+			var ep := _building_endpoint(bid,side)
+			if not ep.is_empty(): out.append(ep)
+	return out
+
 func _train_endpoint(train_id: String, side := "") -> Dictionary:
 	var who := controlled_side if side == "" else side
 	var tr: Dictionary = rail.trains.get(train_id,{})
@@ -229,14 +244,14 @@ func _train_endpoint(train_id: String, side := "") -> Dictionary:
 		"rect": Rect2(tr.position - Vector2(6.0, 6.0), Vector2(12.0, 12.0)),
 	}
 
-# "building:<id>" endpoints are the factories and producers hauling trucks visit; they are not listed for players.
+# "building:<id>" endpoints are the factories and producers hauling trucks visit.
 func _building_endpoint(building_id: String, side := "") -> Dictionary:
 	var who := controlled_side if side == "" else side
 	var b: Dictionary = route_buildings(who).get(building_id,{})
 	if b.is_empty() or b.get("side","blue") != who or float(b.get("hp",0.0)) <= 0.0 or float(b.get("build_remaining",0.0)) > 0.000001:
 		return {}
 	return {"id":"building:"+building_id,"kind":"building","site_id":b.get("home_site_id",""),"building_id":building_id,
-		"label":ProductionData.BUILDINGS[b.kind].name,"position":b.position,"rect":_footprint(b)}
+		"label":"%s %s" % [ProductionData.BUILDINGS[b.kind].name,building_id],"position":b.position,"rect":_footprint(b)}
 
 # The producer, Embassy or UAV Factory whose footprint is at `point`, for a hand-ordered pickup; {} for none.
 func pickup_building_at(point: Vector2, side := "") -> Dictionary:
@@ -277,6 +292,8 @@ func endpoint_inventory(endpoint_id: String, side := "") -> Dictionary:
 	var ep := freight_endpoint(endpoint_id, side)
 	if ep.is_empty():
 		return inv
+	if ep.kind == "building":
+		return Hauling.collectable(route_buildings(side).get(ep.building_id,{}))
 	if ep.kind == "station":
 		var st: Dictionary = rail.stations.get(ep.building_id, {})
 		var stored: Dictionary = st.get("inventory", {})
@@ -352,32 +369,44 @@ func _take_from_endpoint(ep: Dictionary, side: String, good: String, amount: int
 		return take_s
 	return 0
 
-func _give_to_endpoint(ep: Dictionary, side: String, good: String, amount: int) -> void:
+func _endpoint_room(ep: Dictionary, side: String, good: String) -> int:
+	if ep.is_empty(): return 0
+	if ep.kind == "building":
+		var b: Dictionary = route_buildings(side).get(ep.building_id,{})
+		if b.get("kind","") == "embassy": return 1000000
+		return maxi(0,Hauling.store_cap()-Hauling.stored(b,good)) if good in Hauling.materials(b.get("kind","")) else 0
+	if ep.kind == "train":
+		return Rail.train_max_addable(rail.trains.get(ep.train_id,{}),good)
+	return 1000000
+
+func _give_to_endpoint(ep: Dictionary, side: String, good: String, amount: int) -> int:
+	amount = mini(amount,_endpoint_room(ep,side,good))
 	if amount <= 0 or ep.is_empty():
-		return
+		return 0
 	if ep.kind == "building": # A factory's own store, or the Embassy's export goods.
 		var b: Dictionary = route_buildings(side).get(ep.building_id,{})
 		if b.get("kind","") == "embassy":
 			Hauling.add_held(b,good,amount)
 		elif not b.is_empty():
 			Hauling.add_store(b,good,amount)
-		return
+		return amount
 	if ep.kind == "station":
 		if not rail.stations.has(ep.building_id):
-			return
+			return 0
 		var st: Dictionary = rail.stations[ep.building_id]
 		if not st.has("inventory"):
 			st["inventory"] = Rail.default_inventory()
 		st.inventory[good] = int(st.inventory.get(good, 0)) + amount
 		rail.revision += 1
-		return
+		return amount
 	var econ = _site_economy_ref(ep.site_id, side)
 	if econ == null:
-		return
+		return 0
 	if good == "gold":
 		econ.gold += float(amount)
 	else:
 		econ.stockpiles[good] = int(econ.stockpiles.get(good, 0)) + amount
+	return amount
 
 func _within_endpoint(unit: Dictionary, ep: Dictionary) -> bool:
 	return _rect_distance(ep.rect, unit.position) <= Rail.CARGO_HANDOFF_MARGIN
@@ -408,6 +437,8 @@ func _send_to_freight_endpoint(unit: Dictionary, ep: Dictionary) -> bool:
 	return _assign_route(unit, ep.position)
 
 func _begin_freight_order(unit: Dictionary, side: String, action: String, source_id: String, dest_id: String, manifest: Array) -> String:
+	var invalid := _freight_manifest_error(manifest)
+	if invalid != "": return invalid
 	if unit.is_empty() or not unit.get("cargo_truck",false):
 		return "Select a Cargo Truck"
 	if not unit.get("cargo",[]).is_empty():
@@ -520,8 +551,8 @@ func _unload_truck_to_endpoint(unit: Dictionary, ep: Dictionary, side: String) -
 	for good: String in Rail.CARGO_GOODS:
 		var qty := int(freight.get(good, 0))
 		if qty > 0:
-			_give_to_endpoint(ep, side, good, qty)
-	unit["freight"] = {}
+			freight[good] = qty-_give_to_endpoint(ep, side, good, qty)
+	unit["freight"] = Rail.clean_freight(freight)
 
 # Export Hubs (playtest item 19). The world supplies each site's trade book so hauling can see its export orders.
 var trade_books := {} # site id (or "") -> Diplomacy
@@ -664,11 +695,14 @@ func _step_freight(delta: float) -> void:
 				continue
 			unit["freight"] = Rail.clean_freight(unit.get("freight", {}))
 			var order: Dictionary = unit.freight_order
+			if float(order.get("route_retry",0.0)) > 0.0:
+				order.route_retry = maxf(0.0,float(order.route_retry)-delta)
+				continue
 			var phase := String(order.get("phase", ""))
 			if phase == "move_load" or phase == "load":
 				var ep := freight_endpoint(String(order.get("source", "")), side)
 				if ep.is_empty():
-					_abort_freight(unit)
+					_freight_route_failed(unit,"Pickup unavailable")
 					continue
 				if phase == "move_load":
 					if _within_endpoint(unit, ep):
@@ -677,16 +711,18 @@ func _step_freight(delta: float) -> void:
 							order.timer = Rail.cargo_handling_seconds()
 					elif unit.destination == null:
 						if not _send_to_freight_endpoint(unit, ep):
-							_abort_freight(unit)
+							_freight_route_failed(unit,"Pickup unreachable")
+						else: order.erase("waiting")
 				else:
 					if unit.destination != null or not _within_endpoint(unit, ep):
 						order.phase = "move_load"
 						order.timer = 0.0
 						if unit.destination == null and not _send_to_freight_endpoint(unit, ep):
-							_abort_freight(unit)
+							_freight_route_failed(unit,"Pickup unreachable")
 						continue
 					var bay_id := String(order.get("source", ""))
 					var bay_scale := minf(1.0, float(_bay_capacity(bay_id,side)) / float(maxi(1, int(_bay_busy_counts.get(bay_id, 1)))))
+					var handling_left := float(order.get("timer",0.0))/bay_scale
 					order.timer = maxf(0.0, float(order.get("timer", 0.0)) - delta * bay_scale)
 					if float(order.timer) <= 0.000001:
 						if order.has("export"):
@@ -695,7 +731,9 @@ func _step_freight(delta: float) -> void:
 								_abort_freight(unit)
 								continue
 							order.manifest = [{"good":order.manifest[0].good,"amount":mini(int(order.manifest[0].amount),room)}]
-						_load_truck_from_endpoint(unit, ep, side, order)
+						if order.get("auto",false):
+							if not _load_shuttle(unit,ep,side,order,maxf(0.0,delta-handling_left)): continue
+						else: _load_truck_from_endpoint(unit, ep, side, order)
 						if order.has("export"):
 							var loaded := int(unit.freight.get(order.manifest[0].good,0))
 							if loaded <= 0:
@@ -706,19 +744,20 @@ func _step_freight(delta: float) -> void:
 						var dest_id := String(order.get("dest", ""))
 						if String(order.get("action", "")) == "trip" and dest_id != "":
 							var dest_ep := freight_endpoint(dest_id, side)
+							order.phase = "move_unload"
+							order.timer = 0.0
+							if order.get("auto",false) and _shuttle_waypoint_pending(unit): continue
 							if dest_ep.is_empty() or not _send_to_freight_endpoint(unit, dest_ep):
-								_abort_freight(unit)
-							else:
-								order.phase = "move_unload"
-								order.timer = 0.0
+								_freight_route_failed(unit,"Destination unreachable")
 						else:
 							unit.erase("freight_order")
 			elif phase == "move_unload" or phase == "unload":
 				var dest_ep := freight_endpoint(String(order.get("dest", "")), side)
 				if dest_ep.is_empty():
-					_abort_freight(unit)
+					_freight_route_failed(unit,"Destination unavailable")
 					continue
 				if phase == "move_unload":
+					if order.get("auto",false) and _shuttle_waypoint_pending(unit): continue
 					if _within_endpoint(unit, dest_ep):
 						if unit.destination == null:
 							if unit.freight.is_empty():
@@ -731,13 +770,14 @@ func _step_freight(delta: float) -> void:
 								order.timer = Rail.cargo_handling_seconds()
 					elif unit.destination == null:
 						if not _send_to_freight_endpoint(unit, dest_ep):
-							_abort_freight(unit)
+							_freight_route_failed(unit,"Destination unreachable")
+						else: order.erase("waiting")
 				else:
 					if unit.destination != null or not _within_endpoint(unit, dest_ep):
 						order.phase = "move_unload"
 						order.timer = 0.0
 						if unit.destination == null and not _send_to_freight_endpoint(unit, dest_ep):
-							_abort_freight(unit)
+							_freight_route_failed(unit,"Destination unreachable")
 						continue
 					if unit.freight.is_empty():
 						if order.get("auto", false):
@@ -758,6 +798,10 @@ func _step_freight(delta: float) -> void:
 							unit["freight"] = {} # Sold.
 						else:
 							_unload_truck_to_endpoint(unit, dest_ep, side)
+						if not unit.freight.is_empty():
+							_freight_wait(unit,"Destination full; cargo retained")
+							order.timer = FREIGHT_RETRY
+							continue
 						if order.get("auto", false):
 							_reverse_shuttle(order)
 						else:
@@ -943,12 +987,48 @@ func order_train_shuttle(train_id: String, source_station_id: String, dest_stati
 		order["return"] = null if inbound == null else Rail.normalize_manifest(inbound)
 	return error
 
-func order_freight_shuttle(id: String, source_id: String, dest_id: String, outbound: Array = [], inbound: Variant = null) -> String:
+static func _freight_manifest_error(manifest: Variant) -> String:
+	if not manifest is Array: return "Cargo list must be an array"
+	var seen := {}
+	for line: Variant in manifest:
+		if not line is Dictionary: return "Invalid cargo line"
+		var good: Variant = line.get("good","")
+		var amount: Variant = line.get("amount",line.get("qty",0))
+		if not good is String or not Rail.CARGO_GOODS.has(good) or seen.has(good): return "Unknown or duplicate cargo"
+		if not (amount is int or amount is float) or not is_finite(float(amount)) or float(amount) != floorf(float(amount)) or float(amount) <= 0.0 or float(amount) > 1000000.0:
+			return "Cargo amounts must be positive whole numbers"
+		seen[good] = true
+	return ""
+
+func order_freight_shuttle(id: String, source_id: String, dest_id: String, outbound: Array = [], inbound: Variant = null, options: Dictionary = {}) -> String:
+	for manifest: Variant in [outbound,inbound]:
+		if manifest != null:
+			var invalid := _freight_manifest_error(manifest)
+			if invalid != "": return invalid
+	var loading: Variant = options.get("loading","available")
+	if loading not in ["available","full","timeout"]: return "Choose Available, Full or Full with timeout"
+	var timeout: Variant = options.get("timeout",SHUTTLE_TIMEOUT)
+	if not (timeout is float or timeout is int) or not is_finite(float(timeout)) or float(timeout) <= 0.0 or float(timeout) > 3600.0:
+		return "Loading timeout must be between 0 and 3600 seconds"
+	var raw_points: Variant = options.get("waypoints",PackedVector2Array())
+	if not (raw_points is Array or raw_points is PackedVector2Array) or raw_points.size() > 128:
+		return "Use at most 128 route waypoints"
+	var waypoints := PackedVector2Array()
+	for point: Variant in raw_points:
+		if not point is Vector2 or not _in_bounds(point): return "Waypoint must be on the map"
+		waypoints.append(point)
 	var error := order_freight_trip(id, source_id, dest_id, outbound)
 	if error == "":
 		var order: Dictionary = _roster_of(id)[id].freight_order
 		order["auto"] = true
 		order["return"] = null if inbound == null else Rail.normalize_manifest(inbound)
+		order["loading"] = loading
+		order["timeout"] = float(timeout)
+		order["waypoints"] = waypoints
+		var returning := waypoints.duplicate()
+		returning.reverse()
+		order["return_waypoints"] = returning
+		order["waypoint_index"] = 0
 	return error
 
 # A shuttle at the end of a leg turns round: the far end becomes the pickup, with the other load.
@@ -961,6 +1041,119 @@ static func _reverse_shuttle(order: Dictionary) -> void:
 	order["return"] = load_list
 	order.phase = "load"
 	order.timer = Rail.cargo_handling_seconds()
+	if order.has("waypoints"):
+		var points: PackedVector2Array = order.waypoints
+		order.waypoints = order.return_waypoints
+		order.return_waypoints = points
+		order.waypoint_index = 0
+	for key: String in ["load_goal","load_wait","waiting","route_retry"]: order.erase(key)
+
+func _freight_wait(unit: Dictionary, message: String, retry := false) -> void:
+	var order: Dictionary = unit.freight_order
+	if String(order.get("waiting","")) != message:
+		order["waiting"] = message
+		if controlled_units().has(unit.id): freight_waiting.emit(unit.id,message)
+	if retry:
+		unit.route = PackedVector2Array()
+		unit.destination = null
+		order["route_retry"] = FREIGHT_RETRY
+
+func _freight_route_failed(unit: Dictionary, message: String) -> void:
+	if unit.freight_order.get("auto",false): _freight_wait(unit,message,true)
+	else: _abort_freight(unit)
+
+func _freight_move_clear(unit: Dictionary) -> bool:
+	if not unit.get("freight_order",{}).get("auto",false) or unit.get("route",[]).is_empty(): return true
+	var order: Dictionary = unit.freight_order
+	var points: PackedVector2Array = order.get("waypoints",PackedVector2Array())
+	var index := int(order.get("waypoint_index",0))
+	if order.get("phase","") == "move_unload" and index < points.size() and _shuttle_point_blocked(points[index]):
+		_freight_wait(unit,"Waypoint %d unreachable" % (index+1),true)
+		return false
+	var next: Vector2 = unit.route[0]
+	if field._travel_clear(unit.position,next,true) and not _building_blocks(unit.position,next): return true
+	_freight_wait(unit,"Planned leg blocked; retrying",true)
+	return false
+
+func _shuttle_point_blocked(target: Vector2) -> bool:
+	if not _passable(target,"technical") or field.wall_at(target) or field._vehicle_obstacle_at(Battlefield.fine_key(target)): return true
+	for building: Dictionary in route_buildings().values():
+		if _footprint(building).grow(BUILDING_STOP).has_point(target): return true
+	return false
+
+# Each explicit point is a separate leg, so ordinary obstacle detours cannot skip a planned point.
+func _shuttle_waypoint_pending(unit: Dictionary) -> bool:
+	var order: Dictionary = unit.freight_order
+	var points: PackedVector2Array = order.get("waypoints",PackedVector2Array())
+	var index := int(order.get("waypoint_index",0))
+	while index < points.size():
+		var target: Vector2 = points[index]
+		if unit.destination == null and unit.position.distance_to(target) <= 0.1:
+			index += 1
+			order["waypoint_index"] = index
+			continue
+		if _shuttle_point_blocked(target):
+			_freight_wait(unit,"Waypoint %d unreachable" % (index+1),true)
+		elif unit.destination == null:
+			if not _assign_route(unit,target): _freight_wait(unit,"Waypoint %d unreachable" % (index+1),true)
+			else: order.erase("waiting")
+		return true
+	return false
+
+# Full means the requested manifest, capped by truck capacity and the room when loading starts.
+func _load_shuttle(unit: Dictionary, ep: Dictionary, side: String, order: Dictionary, delta: float) -> bool:
+	if order.manifest == null: return true
+	var dest := freight_endpoint(String(order.dest),side)
+	if dest.is_empty():
+		_freight_wait(unit,"Destination unavailable",true)
+		return false
+	var manifest: Array = order.manifest
+	if not order.has("load_goal") and not manifest.is_empty():
+		var goal := {}
+		var capacity: Dictionary = unit.freight.duplicate()
+		for line: Dictionary in manifest:
+			var carried := int(capacity.get(line.good,0))
+			var amount := mini(int(line.amount),mini(carried+Rail.max_addable(capacity,line.good),_endpoint_room(dest,side,line.good)))
+			if amount > 0:
+				goal[line.good] = amount
+				capacity[line.good] = maxi(carried,amount)
+		if goal.is_empty():
+			if not unit.freight.is_empty(): return true
+			_freight_wait(unit,"Destination has no cargo room")
+			return false
+		order["load_goal"] = goal
+	var lines := []
+	if manifest.is_empty():
+		for good: String in Rail.CARGO_GOODS:
+			var room := maxi(0,_endpoint_room(dest,side,good)-int(unit.freight.get(good,0)))
+			if room > 0: lines.append({"good":good,"amount":room})
+	else:
+		for good: String in order.load_goal:
+			var want := maxi(0,int(order.load_goal[good])-int(unit.freight.get(good,0)))
+			if want > 0: lines.append({"good":good,"amount":want})
+	if not lines.is_empty(): _load_truck_from_endpoint(unit,ep,side,{"manifest":lines})
+	var ready := true
+	if manifest.is_empty():
+		var source_goods: Array = Rail.CARGO_GOODS
+		if ep.kind == "building":
+			var building: Dictionary = route_buildings(side).get(ep.building_id,{})
+			if Hauling.PRODUCERS.has(building.get("kind","")): source_goods = [Hauling.PRODUCERS[building.kind]]
+			elif building.get("kind","") == "uav_factory": source_goods = Rail.UAV_GOODS
+		for good: String in source_goods:
+			if Rail.max_addable(unit.freight,good) > 0 and _endpoint_room(dest,side,good) > int(unit.freight.get(good,0)): ready = false
+	else:
+		for good: String in order.load_goal:
+			if int(unit.freight.get(good,0)) < int(order.load_goal[good]): ready = false
+	var loading := String(order.get("loading","available"))
+	if ready or loading == "available":
+		order.erase("waiting")
+		return true
+	order["load_wait"] = float(order.get("load_wait",0.0))+delta
+	if loading == "timeout" and float(order.load_wait) >= float(order.get("timeout",SHUTTLE_TIMEOUT)):
+		order.erase("waiting")
+		return true
+	_freight_wait(unit,"Waiting for full load")
+	return false
 
 func stop_train(train_id: String) -> bool:
 	var tr: Dictionary = rail.trains.get(train_id, {})

@@ -61,7 +61,7 @@ func _run() -> void:
 	check(f.submit_call_fire(observer,foot) == "Forward observer cannot see target","Shared contacts do not replace observer sight")
 	f._units[observer].sight = 500.0
 	f._units[gun].position = at+Vector2(40,1)
-	check(f.submit_call_fire(observer,foot).begins_with("No artillery"),"Artillery refuses unsafe friendly blast")
+	check(f.submit_call_fire(observer,foot) == "","Artillery permits danger-close friendly fire")
 	f._units[gun].position = at+Vector2(-40,0)
 	f._units[jet].ammo.bombs = 2
 	f._units[jet].weapon_cd.cannon = 0.0

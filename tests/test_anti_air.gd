@@ -131,6 +131,7 @@ func _run() -> void:
 	game.economy.stockpiles.steel = 10
 	var barracks: String = p.add_building("barracks",Vector2(300,262),true)
 	var factory: String = p.add_building("vehicle_factory",Vector2(340,262),true)
+	p.buildings[factory]["logistics_level"] = 3
 	view.select(barracks)
 	check(view.product_buttons.has("infantry_sa7"),"Normal Barracks exposes SA-7 recruitment")
 	view.product_buttons.infantry_sa7.pressed.emit()

@@ -114,6 +114,11 @@ The shared factual interface is frozen as **v5** in
 `planning/model-interface-audit-20261129.md`. Source hashes identify this baseline;
 later edits require a new comparison version. Collection runners also fingerprint
 the sources. This freezes the interface, not an authorized collection matrix.
+Leaderless `flank` support updates the helper to version 0.2 / prompt v13 and
+aligns the existing `paradrop` game order with the model schema. This interface is
+not covered by the v5 freeze or existing recordings. Assign and freeze a distinct
+collection revision before collecting, and do not pool its rows with older
+interfaces. This implementation made no model calls and collected no data.
 All models receive the same mechanics, state fields, five-decision history and
 1,500-character notes allowance. No tactical examples or automatic order repair
 are added. Default movement offers list eligible unit IDs, not just a count.
@@ -121,7 +126,7 @@ Fronts supplies public outpost ownership and only the observer's capture timer.
 Named waypoints, holds, breaches, public works, production limits, queue remaining
 times, product build times and construction placements survive compaction.
 
-The prompt supports 21 order types, including `breach` and `fire_mission`: ready artillery,
+The prompt supports 24 order types, including `flank`, `paradrop`, `breach` and `fire_mission`: ready artillery,
 named target, `ammo` HE/smoke, and `quantity` of 1-10 salvos per battery. HE accepts
 stale contacts and freezes the original request-time location; `attack_objective`
 retains its observed-target automatic-fire behavior. Smoke can use any listed
@@ -138,3 +143,5 @@ preview and collection-quality pilot before a full paid run.
 
 Measured 2026-11-14: Claude Haiku 5.5 through OpenRouter, about 5 s and $0.001 per
 decision; a 180 s match (36 decisions) cost $0.033.
+
+Vehicle Factory levels add `upgrade_vehicle_factory` in helper 0.3 / prompt v14 (25 order labels). Gameplay only; do not pool this interface with frozen experiments or collect model runs without a separately approved collection revision.

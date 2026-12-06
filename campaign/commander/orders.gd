@@ -17,6 +17,7 @@ extends RefCounted
 # from red's own map edge).
 # aircraft and transports (same for both factions): {"type":"return_to_base"|"land","units":[aircraft ids]}; {"type":"board","units":[infantry ids],
 # "carrier": id} walks companies to an APC (or a landed Chinook) and boards them; {"type":"unload","units":[carrier ids]} drops everyone.
+# {"type":"paradrop","units":[loaded C-130 ids],"target":target name} flies there, drops every company by parachute and flies home.
 # build_structure (red): {"type":"build_structure","units":[one Bulldozer id],"kind":building kind} places and pays for an offered building
 # (observation economy.structures); {"rejoin": building id} sends a Bulldozer back to an unfinished one.
 # trade also offers "negotiate_export" and {"action":"export","supplier":id,"quantity":n,"price":p} (the Embassy export rules).
@@ -42,9 +43,10 @@ const Diplomacy = preload("res://campaign/diplomacy.gd")
 const World = preload("res://shared/world.gd")
 const Breaching = preload("res://campaign/breaching.gd")
 const Production = preload("res://campaign/production.gd")
+const Formations = preload("res://campaign/formations.gd")
 
 const TYPES := ["scout_area","attack_objective","defend_position","withdraw","hold","build_unit","build_work","trade","launch_uav","return_to_base","land","board","unload","build_structure",
-	"subsidize_birthrate","allocate_uav","upgrade_uav_factory","lay_guns","recover_guns","fire_mission","breach","build_pipeline"]
+	"subsidize_birthrate","allocate_uav","upgrade_uav_factory","upgrade_vehicle_factory","lay_guns","recover_guns","fire_mission","breach","build_pipeline","paradrop","flank"]
 const MOVES := ["scout_area","attack_objective","defend_position","withdraw","hold"]
 const UNAVAILABLE := {} # Order types the faction cannot use at all.
 const RED_WORKS := ["wall","bunker","trench"]
@@ -83,15 +85,26 @@ static func available(observation: Dictionary) -> Dictionary:
 	for outpost: Dictionary in observation.get("outposts",[]):
 		if not targets.has(outpost.id): targets.append(outpost.id)
 	var contacts: Array = observation.reports.map(func(r): return "contact:"+r.id)
+	var legal := []
+	var flank_candidates: Array = observation.own.units.filter(func(u): return u.role in ["combat","artillery"] and not u.get("aircraft",false) and u.get("drone_role","") == "")
+	var flank_units: Array = flank_candidates.map(func(u): return u.id)
+	var flank_roles: Array = []
+	for unit: Dictionary in flank_candidates:
+		flank_roles.append(Formations.role_of({"kind":unit.kind,"variant":unit.get("product",""),
+			"has_drone":unit.get("has_drone",false),"drone_role":unit.get("drone_role",""),
+			"artillery":{} if unit.get("role","") == "artillery" else null}))
+	var flank_targets: Array = observation.reports.filter(func(r): return r.id in observation.contacts and r.get("type","") == "unit" and not r.get("aircraft",false) and not r.get("uav",false) and r.get("kind","") not in ["small_drone","medium_drone","large_drone"]).map(func(r): return "contact:"+r.id)
+	if flank_units.size() >= 2 and Formations.flank_halves(flank_roles).count(true) > 0 and not flank_targets.is_empty():
+		legal.append({"type":"flank","units":flank_units,"targets":flank_targets,"sides":["left","right"],"cost":{},
+			"constraints":"Visible ground-unit contact only; select at least two eligible ground combat units. The force automatically splits into pinning and flanking elements."})
 	var sites: Array = observation.own.get("sites",[])
 	var site_targets: Array = sites.map(func(s): return "site:"+s.id)
-	var legal := []
 	var breachers: Array = observation.own.units.filter(func(u): return u.get("product","") == "breacher").map(func(u): return u.id)
 	if not breachers.is_empty() and not observation.get("breaches",[]).is_empty():
 		legal.append({"type":"breach","units":breachers,"targets":observation.breaches.map(func(b): return b.id),"cost":{},"constraints":"One Breaching Vehicle opens a lane through a named trench or minefield"})
 	if not units.is_empty():
 		legal.append({"type":"scout_area","units":units,"targets":targets+contacts,"cost":{},"constraints":"Moves without firing"})
-		legal.append({"type":"attack_objective","units":units,"targets":targets+contacts,"cost":{},"constraints":"Moves and fires at enemies in reach; artillery stops in range, prioritizes a named contact if currently observed and safe, otherwise fires at the nearest eligible enemy"})
+		legal.append({"type":"attack_objective","units":units,"targets":targets+contacts,"cost":{},"constraints":"Moves and fires at enemies in reach; artillery stops in range, prioritizes a named contact if currently observed, otherwise fires at the nearest eligible enemy; HE permits friendly fire"})
 		legal.append({"type":"defend_position","units":units,"targets":targets+contacts+["home"]+site_targets,"cost":{},"constraints":"Moves there firing at enemies in reach, then holds; infantry at a built bunker site occupies it (one company)"})
 		legal.append({"type":"withdraw","units":units,"targets":["home"],"cost":{},"constraints":"Returns home without firing"})
 		legal.append({"type":"hold","units":units,"targets":[],"cost":{},"constraints":"Stops and fires at anything in reach"})
@@ -105,12 +118,11 @@ static func available(observation: Dictionary) -> Dictionary:
 				for target: String in (contacts if ammo == "HE" else contacts+targets+["home"]+site_targets):
 					var point: Variant = resolve(target,observation)
 					if point == null or gun.position.distance_to(point) > float(gun.get("fire_range",0.0)): continue
-					if ammo == "HE" and observation.own.units.any(func(u): return u.get("hp",0.0) > 0.0 and not u.get("aircraft",false) and u.get("drone_role","") == "" and u.position.distance_to(point) <= float(gun.get("blast_radius",0.0))): continue
 					in_range.append(target)
 				if not in_range.is_empty():
 					legal.append({"type":"fire_mission","units":[gun.id],"targets":in_range,
 						"ammunition":[ammo],"salvos_min":1,"salvos_max":10,
-						"constraints":"Use this entry's battery, ammunition and target together. Ready and in range at request time; HE uses known reports and clear friendly blast space. Safety is checked again at each salvo."})
+						"constraints":"Use this entry's battery, ammunition and target together. Ready and in range at request time; HE uses known reports. HE scatters and can hit friendly units; friendly proximity does not block firing. Readiness is checked again at each salvo."})
 		legal.append({"type":"lay_guns","units":guns,"targets":[],"cost":{},"constraints":"Explicitly deploys stopped guns before firing; stopping alone never deploys"})
 		legal.append({"type":"recover_guns","units":guns,"targets":[],"cost":{},"constraints":"Packs artillery for travel; moving also recovers guns before departure"})
 	if not aircraft.is_empty():
@@ -121,10 +133,14 @@ static func available(observation: Dictionary) -> Dictionary:
 	var carriers: Array = observation.own.units.filter(func(u): return int(u.get("capacity",0)) > 0)
 	if not carriers.is_empty():
 		var boardable: Array = carriers.filter(func(u): return not u.get("carrying_goods",false) and float(u.get("cargo_load",0)) < int(u.capacity) and (not u.get("aircraft",false) or u.get("landed",false)))
-		var riders: Array = observation.own.units.filter(func(u): return u.kind == "rifle" and not u.get("has_drone",false)).map(func(u): return u.id)
+		var riders: Array = observation.own.units.filter(func(u): return (u.kind == "rifle" or str(u.get("product","")).begins_with("mortar_")) and not u.get("has_drone",false)).map(func(u): return u.id)
 		if not riders.is_empty() and not boardable.is_empty():
 			legal.append({"type":"board","units":riders,"carriers":boardable.map(func(u): return u.id),"cost":{},"constraints":"Infantry walk to the carrier and board while capacity lasts; a Chinook must be landed; trucks carrying goods cannot board infantry"})
 		legal.append({"type":"unload","units":carriers.filter(func(u): return float(u.get("cargo_load",0)) > 0.0).map(func(u): return u.id),"cost":{},"constraints":"Drops every rider beside the carrier; a Chinook must be landed"})
+	var droppers: Array = observation.own.units.filter(func(u): return u.get("paradrop",false) and float(u.get("cargo_load",0)) > 0.0).map(func(u): return u.id)
+	if not droppers.is_empty():
+		legal.append({"type":"paradrop","units":droppers,"targets":targets+contacts+["home"]+site_targets,"cost":{},
+			"constraints":"A loaded C-130 flies to the target, every company aboard jumps there spread along its track, then it flies home. Paratroopers spend %ds under canopy unable to move or fire, can be hit and are visible to the enemy" % int(Data.SETTINGS.get("paradrop_descent_seconds",15.0))})
 	var unavailable := []
 	for unit: Dictionary in observation.own.units:
 		if unit.get("has_drone",false):
@@ -244,6 +260,12 @@ static func available(observation: Dictionary) -> Dictionary:
 				"constraints":"Level %d -> %d unlocks %s UAVs" % [factory.level,factory.level+1,Data.UAV_SIZES[mini(factory.level,2)]]})
 		else:
 			unavailable.append({"type":"upgrade_uav_factory","reason":factory.upgrade_error})
+	for factory: Dictionary in economy.get("vehicle_factories",[]):
+		if factory.upgrade_error == "":
+			legal.append({"type":"upgrade_vehicle_factory","factory":factory.id,"cost":{"gold":factory.upgrade_cost},"seconds":factory.upgrade_seconds,
+				"materials":factory.materials,"constraints":"Vehicle Factory Level %d -> %d" % [factory.level,factory.level+1]})
+		else:
+			unavailable.append({"type":"upgrade_vehicle_factory","reason":factory.upgrade_error})
 	if economy.has("catalogue") and economy.get("uav_factories",[]).is_empty():
 		unavailable.append({"type":"allocate_uav","reason":"No UAV Factory"})
 	return {"orders":legal,"unavailable":unavailable}
@@ -252,7 +274,7 @@ static func available(observation: Dictionary) -> Dictionary:
 # A choice is one distinct (order type, parameter) pair; which units carry out a move is not counted (that would be
 # combinatorial). Moves: one per target (withdraw and hold one); build_unit/build_structure: one per product/kind;
 # build_work: one per site and work; trade: one per deal; launch_uav: one per role per operator; aircraft/transport: one
-# per unit or carrier; allocate_uav: every other whole-number allocation that fits
+# per unit or carrier; flank: one per visible target/side; allocate_uav: every other whole-number allocation that fits
 # each role pool; upgrade_uav_factory: one. "non_move" leaves out the five movement orders.
 static func option_count(actions: Dictionary) -> Dictionary:
 	var by_type := {}
@@ -261,7 +283,7 @@ static func option_count(actions: Dictionary) -> Dictionary:
 		match entry.type:
 			"scout_area","attack_objective","defend_position":
 				n = entry.targets.size()
-			"withdraw","hold","upgrade_uav_factory","subsidize_birthrate":
+			"withdraw","hold","upgrade_uav_factory","upgrade_vehicle_factory","subsidize_birthrate":
 				n = 1
 			"build_unit":
 				n = entry.products.size()
@@ -280,6 +302,10 @@ static func option_count(actions: Dictionary) -> Dictionary:
 				n = entry.carriers.size()
 			"return_to_base","land","unload","lay_guns","recover_guns":
 				n = entry.units.size()
+			"paradrop":
+				n = entry.units.size()*entry.targets.size()
+			"flank":
+				n = entry.targets.size()*entry.sides.size()
 			"fire_mission":
 				n = entry.units.size()*entry.targets.size()*entry.ammunition.size()
 			"breach":
@@ -385,6 +411,40 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 		var target: String = order.get("target","")
 		if order.ammo == "HE" and not target.begins_with("contact:"): return "HE needs a known contact report"
 		return "" if resolve(target,observation) != null else "Unknown fire mission target"
+	if type == "flank":
+		var given: Variant = order.get("units",[])
+		if not given is Array or given.size() < 2: return "Flank needs at least two ground combat units"
+		var unique := {}
+		for unit_id in given:
+			if not unit_id is String: return "units is a list of unit ids"
+			if unique.has(unit_id): return "Choose each flank unit only once"
+			unique[unit_id] = true
+		if order.get("side","") not in ["left","right"]: return "side is left or right"
+		var target_value: Variant = order.get("target","")
+		if not target_value is String or not target_value.begins_with("contact:") or not observation.contacts.has(target_value.substr(8)):
+			return "Flank needs a currently visible enemy ground-unit contact"
+		var target: String = target_value
+		var report: Dictionary = {}
+		for candidate: Dictionary in observation.reports:
+			if candidate.id == target.substr(8): report = candidate
+		if report.is_empty() or report.get("type","") != "unit" or report.get("aircraft",false) or report.get("uav",false) \
+				or report.get("kind","") in ["small_drone","medium_drone","large_drone"]:
+			return "Flank needs a currently visible enemy ground-unit contact"
+		var known: Dictionary = {}
+		for unit: Dictionary in observation.own.units:
+			known[unit.id] = unit
+		var selected: Array = []
+		for unit_id in given:
+			var unit: Dictionary = known.get(unit_id,{})
+			if unit.is_empty() or unit.get("role","") not in ["combat","artillery"] or unit.get("aircraft",false) or unit.get("drone_role","") != "":
+				return "Select only your ground combat units"
+			selected.append(unit)
+		var roles: Array = selected.map(func(u): return Formations.role_of({"kind":u.kind,"variant":u.get("product",""),
+			"has_drone":u.get("has_drone",false),"drone_role":u.get("drone_role",""),
+			"artillery":{} if u.get("role","") == "artillery" else null}))
+		if Formations.flank_halves(roles).count(true) == 0:
+			return "Flank group has no eligible flankers"
+		return ""
 	if type == "build_unit":
 		for item: Dictionary in observation.own.economy.get("catalogue",[]):
 			if item.product == order.get("product",""):
@@ -419,6 +479,10 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 		if pop.is_empty():
 			return "No population"
 		return pop.get("subsidize_error","")
+	if type == "upgrade_vehicle_factory":
+		var factories: Array = observation.own.economy.get("vehicle_factories",[]).filter(func(f): return f.operational and (not order.has("factory") or order.factory == f.id))
+		if factories.is_empty(): return "No operational Vehicle Factory"
+		return factories[0].upgrade_error
 	if type in ["allocate_uav","upgrade_uav_factory"]:
 		var factories: Array = observation.own.economy.get("uav_factories",[]).filter(func(f): return f.operational)
 		if factories.is_empty():
@@ -453,6 +517,18 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 	var units: Array = order.get("units",[])
 	if units.is_empty():
 		return "No units assigned"
+	if type == "paradrop":
+		if not order.get("target") is String or resolve(order.target,observation) == null:
+			return "Unknown target %s" % order.get("target")
+		for id in units:
+			var carrier: Array = observation.own.units.filter(func(u): return u.id == id)
+			if carrier.is_empty():
+				return "Unit %s is not available" % id
+			if not carrier[0].get("paradrop",false):
+				return "%s cannot drop paratroopers" % id
+			if float(carrier[0].get("cargo_load",0)) <= 0.0:
+				return "%s has no troops aboard" % id
+		return ""
 	if type in ["return_to_base","land","board","unload","lay_guns","recover_guns"]:
 		if type == "lay_guns" and order.has("automatic") and not order.automatic is bool: return "automatic is true or false"
 		var known := {}
@@ -469,7 +545,7 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 				return "%s cannot land in the field" % id
 			if type == "unload" and int(unit.get("capacity",0)) <= 0:
 				return "%s carries nobody" % id
-			if type == "board" and unit.kind != "rifle":
+			if type == "board" and unit.kind != "rifle" and not str(unit.get("product","")).begins_with("mortar_"):
 				return "Only infantry can board"
 		if type == "board":
 			var carrier: Dictionary = known.get(order.get("carrier",""),{})
@@ -540,6 +616,12 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 	next_id += 1
 	if error == "":
 		match order.type:
+			"flank":
+				forces.end_flank(order.units,faction)
+				error = forces.start_ai_flank(order.units,order.target.substr(8),order.side,faction)
+				if error == "":
+					orders[id] = {"id":id,"type":"flank","units":order.units.duplicate(),"target":order.target,
+						"point":resolve(order.target,observation),"side":order.side,"status":"accepted","issued":time,"ended":-1.0,"reason":""}
 			"breach":
 				var unit_id: String = order.units[0]
 				error = Breaching.order(forces,unit_id,resolve(order.target,observation),Vector2i.ZERO,faction)
@@ -567,12 +649,16 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 			"subsidize_birthrate":
 				if side.get("economy") == null or not side.economy.subsidize_birthrate(side.get("production")):
 					error = side.economy.subsidize_error(side.get("production")) if side.get("economy") != null else "No economy"
+			"upgrade_vehicle_factory":
+				var factories: Array = observation.own.economy.get("vehicle_factories",[]).filter(func(f): return f.operational and (not order.has("factory") or order.factory == f.id))
+				var factory_id: String = factories[0].id
+				error = "" if side.production.upgrade_logistics(factory_id,side.economy) else side.production.logistics_upgrade_error(factory_id,side.economy)
 			"allocate_uav", "upgrade_uav_factory":
 				error = _uav_factory(order,observation,side)
 			"build_work":
 				error = _work(id,order,observation,side,forces,time)
-			"return_to_base", "land", "board", "unload", "lay_guns", "recover_guns":
-				error = _air_and_transport(order,forces,time)
+			"return_to_base", "land", "board", "unload", "lay_guns", "recover_guns", "paradrop":
+				error = _air_and_transport(order,forces,time,observation)
 			"launch_uav":
 				error = forces.launch_error(order.units[0],order.role,"small")
 				if error == "":
@@ -588,6 +674,12 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 							drone["target"] = order.target.substr(8)
 	if error != "":
 		return {"order":id,"status":"rejected","reason":error,"time":time}
+	if order.type == "flank":
+		for unit_id: String in order.units:
+			_release(unit_id,time)
+			assigned[unit_id] = id
+		return {"order":id,"status":"accepted","reason":"","time":time}
+	forces.end_flank(order.get("units",[]),faction)
 	if not MOVES.has(order.type):
 		return {"order":id,"status":"accepted","reason":"","time":time}
 	var type: String = order.type
@@ -717,6 +809,13 @@ func track(forces, time: float) -> void:
 		if alive.is_empty():
 			_end(id,"interrupted","units lost",time)
 			continue
+		if order.type == "flank":
+			var opponents: Dictionary = forces._units if faction == "red" else forces._enemies
+			var target_id := String(order.target).substr(8)
+			if not opponents.has(target_id) or float(opponents[target_id].hp) <= 0.0:
+				forces.end_flank(order.units,faction)
+				_end(id,"completed","target destroyed",time)
+			continue
 		if order.type == "breach":
 			if not _roster(forces)[alive[0]].has("breach_task"):
 				var cell := Breaching.Field.fine_key(order.point)
@@ -843,7 +942,7 @@ func _structure(id: String, order: Dictionary, observation: Dictionary, side: Di
 				if reservoir.is_empty() or chosen != "oil:"+reservoir.id or Production.OilNetwork.remaining(reservoir) <= 0.0: return "Needs a discovered nondepleted reservoir"
 				var infrastructure: Array = forces.route_buildings("blue").values()+forces.route_buildings("red").values()+forces._enemies.values().filter(func(u): return u.get("structure",false))
 				if infrastructure.any(func(b): return b.position.distance_to(at) < Production.SPACING): return "Oil site taken"
-		if chosen.begins_with("deposit:") and side.get("mining") != null and side.mining.free_deposit(claimed,at).is_empty():
+		if chosen.begins_with("deposit:") and side.get("mining") != null and side.mining.free_deposit(claimed,at,30.0 if order.kind in ["gold_mine","iron_mine"] else 6.0).is_empty():
 			return "Deposit taken; order it again at the next decision"
 		if order.kind == "antiair_battery" and int(side.economy.stockpiles.get("advanced_munitions",0)) < 1:
 			return "Needs 1 Advanced Munitions"
@@ -858,7 +957,7 @@ func _structure(id: String, order: Dictionary, observation: Dictionary, side: Di
 		building.rally_set = true
 		var mining = side.get("mining")
 		if mining != null and claimed != "":
-			var deposit: Dictionary = mining.free_deposit(claimed,at)
+			var deposit: Dictionary = mining.free_deposit(claimed,at,30.0 if order.kind in ["gold_mine","iron_mine"] else 6.0)
 			if not deposit.is_empty():
 				deposit.owner = faction
 		if faction == "red":
@@ -923,7 +1022,7 @@ func _uav_factory(order: Dictionary, observation: Dictionary, side: Dictionary) 
 	return production.set_uav_allocation(id,order.role,rates)
 
 # Aircraft and transport orders: carried out unit by unit; accepted when at least one unit obeys.
-func _air_and_transport(order: Dictionary, forces, time: float) -> String:
+func _air_and_transport(order: Dictionary, forces, time: float, observation: Dictionary = {}) -> String:
 	var done := 0
 	var last_error := ""
 	for unit_id: String in order.units:
@@ -940,6 +1039,8 @@ func _air_and_transport(order: Dictionary, forces, time: float) -> String:
 				error = forces.submit_board(unit_id,order.carrier)
 			"unload":
 				error = forces.unload(unit_id)
+			"paradrop":
+				error = forces.submit_paradrop(unit_id,resolve(order.target,observation))
 		if error == "":
 			done += 1
 			_release(unit_id,time)

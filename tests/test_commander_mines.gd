@@ -1,9 +1,9 @@
 extends SceneTree
 
 # Commander mines (user, 2026-11-29, option A): a commander may build more than one mine, one per free deposit anywhere
-# on the map, and a Gold Mine placed on a free gold deposit claims it. Acceptance, in a normal Fronts game: Blue is offered
+# on the map, and a Gold Mine placed beside a free gold deposit claims it. Acceptance, in a normal Fronts game: Blue is offered
 # a second Gold Mine with the neutral centre gold deposits as `deposit:` sites; an unknown site or a site on a non-mine
-# is rejected; ordering the centre-north deposit pays, places the mine there and claims the deposit for Blue; once built,
+# is rejected; ordering the centre-north deposit pays, places the mine beside it and claims the deposit for Blue; once built,
 # its included Miner loads at that deposit and delivers gold to Blue's bank. Scripted plans still build one of each kind.
 const Orders = preload("res://campaign/commander/orders.gd")
 const STEP := 0.05
@@ -50,13 +50,13 @@ func _run() -> void:
 	var mines: Array = commander.production.buildings.values().filter(func(b): return b.kind == "gold_mine")
 	check(done.status == "accepted","The centre Gold Mine order is accepted: %s" % [done])
 	check(is_equal_approx(gold0-game.economy.gold,250.0),"It pays 250g: %.1f" % (gold0-game.economy.gold))
-	check(mines.size() == 2 and mines.any(func(b): return b.position.distance_to(deposit.position) < 1.0),"The second Gold Mine stands on the deposit")
-	check(deposit.owner == "blue","Building on it claims the deposit for Blue")
+	check(mines.size() == 2 and mines.any(func(b): return b.position.distance_to(deposit.position) > 6.0 and b.position.distance_to(deposit.position) <= 30.0),"The second Gold Mine leaves the deposit clear")
+	check(deposit.owner == "blue","Building beside it claims the deposit for Blue")
 	var later: Dictionary = commander.blue_observation()
 	var again: Dictionary = later.own.economy.structures.filter(func(s): return s.kind == "gold_mine")[0]
 	check(not again.sites.any(func(s): return s.id == "deposit:"+DEPOSIT),"A claimed deposit is no longer offered")
 	# Skip the drive to the centre: put the Bulldozer at the site, then let the normal world build and mine.
-	var mine: Dictionary = mines.filter(func(b): return b.position.distance_to(deposit.position) < 1.0)[0]
+	var mine: Dictionary = mines.filter(func(b): return b.position.distance_to(deposit.position) > 6.0 and b.position.distance_to(deposit.position) <= 30.0)[0]
 	dozer.position = dozer.destination if dozer.destination != null else mine.position+Vector2(0,10)
 	dozer.destination = null
 	dozer.route = PackedVector2Array()
@@ -81,7 +81,7 @@ func _run() -> void:
 	# The player's placement (shared Production.place) follows the same rule.
 	var south: Dictionary = commander.mining.deposits.filter(func(d): return d.id == "neutral_center_south_gold")[0]
 	game.economy.gold += 250.0
-	var placed: String = commander.production.place("gold_mine",south.position,game.economy,commander.mining,"blue")
-	check(placed != "" and south.owner == "blue","A player Gold Mine on a free gold deposit claims it: %s %s" % [placed,south.owner])
+	var placed: String = commander.production.place("gold_mine",south.position+Vector2(20,0),game.economy,commander.mining,"blue")
+	check(placed != "" and south.owner == "blue","A player Gold Mine beside a free gold deposit claims it: %s %s" % [placed,south.owner])
 	print("PASS test_commander_mines" if failures == 0 else "FAILED test_commander_mines (%d)" % failures)
 	quit(0 if failures == 0 else 1)

@@ -4,6 +4,10 @@ Preserved from the 2026-11-25 handoff. Historical status notes and completed ite
 
 ## Backlog
 
+### Mortars and artillery dispersion (design, 2026-12-06)
+
+- [Agreed mortar roster and shared dispersion rules](mortars-artillery.md): Barracks levels 1-3, drone-equivalent damage and Abrams-relative ranges; two dismounted 120 mm teams in two technicals that stay stationary after deployment. Mortars and artillery use fixed-range 66% inner-square / 34% outer-region impact probability; artillery is tighter with a larger blast. Numerical tuning and remaining production/deployment/ammunition choices are explicitly provisional. No implementation yet.
+
 ### Model economy and combat performance (discussion, 2026-11-29)
 
 - User wants models to build their economy and fight better within existing game rules. Proposed first experiment: one identical shared planning instruction covering investment payoff before the time limit, production use, reinforcement travel/concentration and sustainable defense. Retain a short plan with a reassessment trigger in existing notes; no extra per-tick calls. Keep victory primary; measure economy growth, completed production, arrival at the front and captures as diagnostics, rather than rewarding raw building count or spending. Label this a coached treatment separate from the factual baseline, apply equally to every model, and compare on matched fixtures with fresh memory. An optional later factual dashboard can expose verified income/queue/arrival information without prescribing purchases. Neither proposal is implemented or paid-authorized. Stable public outpost targeting is already fixed; interface v6 records that change.

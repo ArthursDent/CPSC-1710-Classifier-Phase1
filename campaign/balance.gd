@@ -29,7 +29,7 @@ const UNIT_TITLES := {
 	"engineertechnical":"engineer_technical", "engineertechnicalvehicle":"engineer_technical",
 	"antiarmortechnical":"anti_armor", "antiarmortechnicals":"anti_armor",
 	"bmp2":"bmp2", "armoredpersonnelcarrier":"apc", "chinookcargohelicopter":"chinook", "chinook":"chinook",
-	"apacheattackhelicopter":"apache", "apache":"apache", "fa18strikefighter":"f18", "fa18hornet":"f18", "f18":"f18", "apc":"apc", "bradley":"bradley", "bradleyfightingvehicle":"bradley",
+	"c130transportaircraft":"c130", "c130":"c130", "apacheattackhelicopter":"apache", "apache":"apache", "fa18strikefighter":"f18", "fa18hornet":"f18", "f18":"f18", "apc":"apc", "bradley":"bradley", "bradleyfightingvehicle":"bradley",
 	"abrams":"abrams", "abramstank":"abrams",
 	"bulldozer":"bulldozer", "constructionbulldozer":"bulldozer",
 	"miner":"miner", "minervehicle":"miner", "miningunit1":"miner",
@@ -37,6 +37,7 @@ const UNIT_TITLES := {
 	"antiairvehicles300":"s300", "s300":"s300",
 	"cargotruck":"cargo_truck",
 	"105mmartillery":"artillery_105", "155mmartillery":"artillery_155",
+	"60mmmortarteam":"mortar_60", "81mmmortarteam":"mortar_81", "120mmmortarteams":"mortar_120",
 }
 const TEAM_PARTS := {"mediumreconuavteam":["uas_team_medium","recon"], "mediumattackuavteam":["uas_team_medium","attack"],
 	"longrangereconuavteam":["uas_team_large","recon"], "longrangeattackuavteam":["uas_team_large","attack"]}
@@ -44,7 +45,7 @@ const BUILDING_NAMES := {"barracks":"barracks", "vehiclefactory":"vehicle_factor
 	"constructioncenter":"construction_center", "uavfactory":"uav_factory", "embassy":"embassy", "logisticscenter":"logistics_center", "militarytrainingcomplex":"training_complex",
 	"ironmine":"iron_mine", "steelmill":"steel_mill", "rareearthmine":"rare_earth_mine", "chipfactory":"chip_factory",
 	"oilwell":"oil_well", "refinery":"refinery", "oilrefinery":"refinery",
-	"antiairbattery":"antiair_battery", "helofactory":"helo_factory", "airfactory":"air_factory",
+	"antiairbattery":"antiair_battery", "helofactory":"helo_factory", "airfactory":"air_factory", "airstrip":"airstrip",
 	"artilleryfacility":"artillery_factory", "advancedmunitionsfoundry":"munitions_foundry",
 	"railstation":"rail_station", "freightstation":"rail_station"}
 # Setting rows: label in column A, number in column B. Since 2026-11-19 they may sit on any sheet under the line item they
@@ -94,6 +95,9 @@ const SETTING_LABELS := {
 	"groundweaponrangescale":"ground_weapon_range_scale",
 	"groundweapondamagescale":"ground_weapon_damage_scale",
 	"hillaccuracymultiplier":"hill_accuracy", "hillcoverfraction":"hill_cover",
+	"elevationbonusheightm":"elevation_cap_m","elevationaccuracybonus":"elevation_accuracy",
+	"elevationrangebonus":"elevation_range","elevationprotection":"elevation_protection",
+	"trenchclimbtimes":"trench_climb_seconds", "mortarshellspeedms":"mortar_shell_speed", "artilleryshellspeedms":"artillery_shell_speed",
 	"unarmoredvehiclesuppressionweight":"vehicle_suppression_weight", "artilleryratescale":"artillery_rate_scale",
 	"movingtargetaccuracymultiplier":"moving_target_accuracy", "maximumhitchance":"max_hit_chance",
 	"nearmissradiusm":"near_miss_m", "missscatterradiusm":"miss_scatter_m", "suppressionwindows":"suppression_window",
@@ -121,6 +125,8 @@ const SETTING_LABELS := {
 	"f18cannonshotspersecond":"f18_cannon_rate", "f18cannonrangeunits":"f18_cannon_range",
 	"aircraftrepairtimes":"aircraft_repair_seconds", "aircraftrearmtimes":"aircraft_rearm_seconds",
 	"chinookinfantrycapacity":"chinook_capacity", "apcinfantrycapacity":"apc_capacity",
+	"c130fuelmultiplier":"air_c130_fuel", "c130infantrycapacity":"c130_capacity",
+	"paradropdescenttimes":"paradrop_descent_seconds", "paradropcompanyspacingm":"paradrop_spacing_m",
 	"startingpopulation":"population_start", "startingworkingagepopulation":"population_working_start",
 	"populationgrowthpermin":"population_growth", "buildingstaffrequired":"building_staff",
 	"subsidizebirthratecostg":"birthrate_subsidy_cost", "subsidizebirthratedurations":"birthrate_subsidy_seconds",
@@ -508,6 +514,12 @@ static func _apply_unit(tab: String, id: String, headers: Array, values: Diction
 		done[header] = true
 		var value: Variant = null
 		match header:
+			"rangemultiplier", "attackmultiplier", "blastradiusm", "innerdispersionm", "outerdispersionm", "deployseconds", "packseconds":
+				var mortar_fields := {"rangemultiplier":"range_multiplier","attackmultiplier":"attack_multiplier","blastradiusm":"blast_m",
+					"innerdispersionm":"dispersion_inner_m","outerdispersionm":"dispersion_outer_m","deployseconds":"lay_seconds","packseconds":"recover_seconds"}
+				value = number(text)
+				if value == null or float(value) <= 0.0: _warn(tab,column,r,header,text,sheet.get(mortar_fields[header],0.0))
+				else: _assign(sheet,mortar_fields[header],value,label)
 			"healthforentireunit":
 				value = number(text)
 				if value == null: _warn(tab,column,r,header,text,spec.health)

@@ -280,6 +280,86 @@ func _initialize() -> void:
 	_test_pipes_block_and_roads_cross()
 	_test_player_planned_waypoints()
 	_test_building_logistics_upgrade()
+	_test_planned_shuttles()
 	if failures == 0:
 		print("PASS: logistics road/offroad speeds, 5m cell & bay congestion, road routing, pipe blocking, waypoints & upgrades")
 	quit(0 if failures == 0 else 1)
+
+func _test_planned_shuttles() -> void:
+	var f := _new_forces()
+	f.hauling = false
+	var p := Production.new()
+	var at := _find_open_origin()+Vector2(10,10)
+	var source := p.add_building("steel_mill",at,true)
+	var dest := p.add_building("vehicle_factory",at+Vector2(70,0),true)
+	f._world_buildings = p.buildings
+	var sid := "building:"+source
+	var did := "building:"+dest
+	var id := f.add_product("cargo_truck",at)
+	var truck: Dictionary = f._units[id]
+	var manifest := [{"good":"steel","amount":4}]
+	var via := at+Vector2(32,16)
+	check(f.cargo_endpoints().any(func(ep): return ep.id == sid) and f.cargo_endpoints().any(func(ep): return ep.id == did),"Producer and consumer are player-selectable shuttle endpoints")
+	check(f.order_freight_shuttle(id,sid,did,manifest,null,{"loading":"wrong"}) != "" and f.order_freight_shuttle(id,sid,did,[{"good":"bad","amount":1}]) != "","Malformed loading and cargo orders are rejected")
+	p.buildings[source].output = 2
+	check(f.order_freight_shuttle(id,sid,did,manifest,null,{"loading":"full","waypoints":[via]}) == "","A dedicated producer-to-consumer route is accepted")
+	f._step_freight(Forces.Rail.cargo_handling_seconds())
+	check(truck.freight.get("steel",0) == 2 and truck.freight_order.phase == "load" and truck.freight_order.has("waiting"),"Full load waits while retaining partially loaded goods")
+	p.buildings[source].output = 2
+	f._step_freight(0.1)
+	check(truck.freight.steel == 4 and truck.destination == via and not truck.haul,"Full load departs toward its explicit waypoint and leaves automatic hauling")
+	var route_state := truck.duplicate(true)
+	var blocked := Battlefield.fine_key(via)
+	f.field.structures[blocked] = "wall"
+	var before: Vector2 = truck.position
+	f.step(0.1)
+	check(truck.position == before and truck.freight.steel == 4 and truck.freight_order.has("waiting"),"New obstruction stops the cached leg without losing cargo")
+	f.field.structures.erase(blocked)
+	for i in 25: f.step(0.1)
+	check(not truck.freight_order.has("waiting") and truck.position != before,"A cleared route retries the same planned waypoint")
+	var order: Dictionary = route_state.freight_order
+	Forces._reverse_shuttle(order)
+	check(order.waypoints == PackedVector2Array([via]) and order.manifest == null and not order.has("load_wait"),"Return route reverses and clears per-leg loading state")
+	f.cancel_freight(id)
+	truck.position = at
+	truck.freight = {}
+	p.buildings[source].output = 1
+	f.order_freight_shuttle(id,sid,did,manifest,null,{"loading":"timeout","timeout":1.0})
+	f._step_freight(Forces.Rail.cargo_handling_seconds())
+	check(truck.freight_order.phase == "load" and is_zero_approx(float(truck.freight_order.load_wait)),"Timed loading starts its deadline after cargo handling")
+	f._step_freight(1.01)
+	check(truck.freight_order.phase == "move_unload" and truck.freight.steel == 1,"Timed loading departs with available goods at its deadline")
+	f.cancel_freight(id)
+	truck.position = at
+	truck.freight = {}
+	p.buildings[source].output = 1
+	f.order_freight_shuttle(id,sid,did,manifest,null,{"loading":"available"})
+	f._step_freight(Forces.Rail.cargo_handling_seconds())
+	check(truck.freight_order.phase == "move_unload" and truck.freight.steel == 1,"Available loading departs with a partial load")
+	truck.position = p.buildings[dest].position
+	truck.destination = null
+	truck.route = PackedVector2Array()
+	truck.freight_order.phase = "unload"
+	truck.freight_order.timer = 0.0
+	p.buildings[dest].stores = {"steel":10}
+	f._step_freight(0.1)
+	check(truck.freight.steel == 1 and truck.freight_order.phase == "unload","Full consumer retains undelivered cargo on the truck")
+	p.buildings[dest].stores.steel = 0
+	f._step_freight(1.1)
+	check(truck.freight.is_empty() and p.buildings[dest].stores.steel == 1 and truck.freight_order.source == did,"Consumer receives direct delivery and the shuttle repeats")
+	f.cancel_freight(id)
+	truck.position = at
+	p.buildings[source].output = 10
+	p.buildings[dest].stores.steel = 8
+	f.order_freight_shuttle(id,sid,did,manifest,null,{"loading":"full"})
+	f._step_freight(Forces.Rail.cargo_handling_seconds())
+	check(truck.freight.get("steel",0) == 2 and truck.freight_order.phase == "move_unload","Full load caps its goal by destination storage to avoid an impossible wait")
+	f.cancel_freight(id)
+	var chip_source := p.add_building("chip_factory",at+Vector2(0,30),true)
+	var foundry := p.add_building("munitions_foundry",at+Vector2(70,30),true)
+	p.buildings[chip_source].output = 20
+	truck.position = p.buildings[chip_source].position
+	truck.freight = {"steel":9}
+	f.order_freight_shuttle(id,"building:"+chip_source,"building:"+foundry,[{"good":"semiconductor_chips","amount":10}],null,{"loading":"full"})
+	f._step_freight(Forces.Rail.cargo_handling_seconds())
+	check(truck.freight.get("semiconductor_chips",0) == 5 and truck.freight_order.phase == "move_unload","Full loading accounts for other cargo already occupying capacity")

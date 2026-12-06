@@ -48,7 +48,7 @@ func rules(use_workbook := false) -> void:
 			if id == "": continue
 			var unit: Dictionary = (f._enemies if red else f._units)[id]
 			# Explicit product expectations, independent of the movement classification helper.
-			var vehicle := product in ["technical","anti_armor","engineer_technical","cargo_truck","bmp2","apc","bradley","abrams","bulldozer","breacher","miner","ew_vehicle","s300","artillery_105","artillery_155","uas_team_medium","uas_team_large","chinook","apache","f18"]
+			var vehicle := product in ["technical","anti_armor","engineer_technical","cargo_truck","bmp2","apc","bradley","abrams","bulldozer","breacher","miner","ew_vehicle","s300","artillery_105","artillery_155","uas_team_medium","uas_team_large","chinook","apache","f18","mortar_120"] # mortar_120 spawns its carrier pickup.
 			for terrain: String in terrain_points:
 				var old := travel(f,unit,1.0,terrain_points[terrain])
 				var now := travel(f,unit,0.8,terrain_points[terrain])

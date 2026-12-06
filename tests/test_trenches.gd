@@ -103,7 +103,11 @@ func _run() -> void:
 	check(f.field.clear_segment(spot-Vector2(20,0),spot+Vector2(20,0)),"Trench does not block fire or sight")
 	game.select_unit(occupant)
 	mouse(game.screen_position(open_point(spot+Vector2(45,0))),MOUSE_BUTTON_RIGHT)
-	check(f._units[occupant].destination != null and f.cover_of(f._units[occupant]) != "Trench","Normal move order immediately removes trench protection")
+	check(f._units[occupant].destination != null and f.cover_of(f._units[occupant]) == "Trench","A move order retains protection until infantry reach the edge")
+	for i in 30:
+		f.step(0.05)
+		if f._units[occupant].has("trench_climb_remaining"): break
+	check(f._units[occupant].has("trench_climb_remaining") and f.cover_of(f._units[occupant]) == "","Edge climbing removes trench protection")
 	until_idle(f,occupant)
 	check(f.field.structures.get(cell) == "trench","Trench persists after departure")
 	check(f.submit_move(occupant,spot),"Infantry can re-enter trench")

@@ -1,6 +1,6 @@
 # Version 2 technology tree
 
-Agreed design as of 2026-11-29. The current playable game is Test Version 1; this tree is preparation for Version 2. These decisions do not implement research or change the running game. A frozen Test Version 1 build or release snapshot has not been created by this design work.
+Agreed infantry design as of 2026-11-29, with draft vehicle/helicopter/artillery/aircraft additions captured 2026-12-06. The current playable game is Test Version 1; this tree is preparation for Version 2. Draft effects do not implement research or change the running game. A frozen Test Version 1 build or release snapshot has not been created by this design work.
 
 ## Research and equipment rules
 
@@ -50,6 +50,63 @@ Agreed research baseline: one operational research facility produces 1 research 
 | 4 | Expanded Equipment Capacity | 240 | 4 minutes |
 | 4 | Sniper Equipment | 240 | 4 minutes |
 
+## Drone research tree (draft from diagram)
+
+This branch is captured from the user's drone diagram. Wording and mechanics below follow the diagram unless marked as open.
+
+| Technology | Prerequisite / position | Diagram effect |
+| --- | --- | --- |
+| Yo-Yo Ops | Drone branch starting node | Unlocks ISR handover between two drone units, maintaining coverage of the same sector with two drones. |
+| Eyes Everywhere Drone | Yo-Yo Ops | A drone unit can put two ISR drones up at once. |
+| GPS-Hardened Drone | Yo-Yo Ops | Gives a drone a 25% chance to ignore EW jamming. Jamming lasts 5 seconds. |
+| Mobile Ground Control Station | Eyes Everywhere Drone | Drone units can move at 50% of normal speed while operating drones. |
+| Improved Thermals | Eyes Everywhere Drone | Detect infantry in woodland at 50% of the normal maximum range. |
+| Radio Relay ISR Drones | GPS-Hardened Drone | ISR drones can extend the range of FPV drones. |
+| Airborne Jammer | Radio Relay ISR Drones | Medium and large ISR drones can mount and deliver a jammer drone. |
+| Fiber-FPV | Radio Relay ISR Drones | Adds a fiber-optic FPV drone that cannot be jammed and can only be stopped by anti-air fire. |
+| Thermobaric Charges | GPS-Hardened Drone | Replaces the explosive drone with a thermobaric charge that deals 50% increased damage to trenches and bunkers. |
+| Marsupial | Thermobaric Charges | Unloads 2 FPV drones launched off a long-range ISR drone. |
+
+## Vehicle and aircraft updates (draft)
+
+The following nodes remain draft until names, branches, prerequisites, research costs, combat gates and purchase costs are agreed.
+
+### Vehicles
+
+| Technology / equipment | Unlock or effect | Status |
+| --- | --- | --- |
+| Woodland Mobility | Vehicles move twice as fast through trees. Apply the multiplier to existing vehicle woodland movement rather than changing normal vehicle speed or road speed. | Proposed |
+| Bradley/Abrams Scout Drone | Bradley Fighting Vehicles and Abrams Tanks carry or launch an ISR drone that scouts ahead of the vehicle. Aircraft behavior, launch range, endurance and recovery remain open. | Proposed |
+| Active Drone Defense | Vehicles automatically engage small drones. Each attempt occurs every 2 seconds and has a 50% hit chance. Confirm whether tracking, line of sight and ammunition or cooldown consumption are separate. | Proposed |
+| Mobile Radar | Purchasable as a separate vehicle. Reports the origin site of artillery and mortar fire. Also detects aircraft beyond 2x normal sight range. Display, false reports and countermeasures remain open. | Proposed |
+| Vehicle Ammunition Cache | Allows a vehicle to take a reload of ammunition. The user has not supplied the reload quantity, which vehicles are eligible, storage location or resupply time; these remain open. | Proposed, incomplete |
+| Chinook Vehicle Transport | A Chinook can place a vehicle. Define which vehicle classes fit, loading/unloading, transport priority and whether the vehicle is purchased, commanded or rescinded from the Chinook separately. | Proposed |
+
+### Helicopters
+
+| Technology / equipment | Unlock or effect | Status |
+| --- | --- | --- |
+| Little Bird | Unlocks a small, fast Blackhawk helicopter that can carry 6 personnel at a time. Split Infantry or Special Forces must be one of the accepted passenger groups; exact rules for selecting, mixing or switching them remain open. | Proposed |
+| Helicopter EW | Adds electronic-warfare capability to a helicopter. It blocks small drones; radius, vulnerable drone types, effect duration and whether the EW aircraft remains detectable remain open. | Proposed |
+| Nap-of-the-Earth Flight | Helicopters can fly low enough to avoid radar detection at 50% of the normal detection distance. It also needs a normal sight or radar threshold, radar types covered, speed penalty and low-altitude terrain restrictions. | Proposed |
+
+### Artillery
+
+| Technology / equipment | Unlock or effect | Status |
+| --- | --- | --- |
+| GPS-Guided Munition | A guided munition follows a moving unit 50% better. Define the improvement numerically against existing terminal dispersion and the units or ammunition classes eligible. | Proposed |
+| Artillery Range Extension | Extends artillery range by 15%. Calibre-specific range should be multiplied by 1.15 without changing the existing base 105 mm/155 mm relationship. | Proposed |
+
+### Aircraft
+
+| Technology / equipment | Unlock or effect | Status |
+| --- | --- | --- |
+| Airstrip | Engineers and Bulldozers can construct an airstrip. Same width and twice the length of the Military Training Complex; cost 250 Gold, build time 60 seconds, flat ground only. Allows forward landing and refueling. | Proposed |
+| C-130 Transport Aircraft | Unlocks a C-130 in the aircraft branch. Cost 300 Gold, production time 45 seconds, and the same health and speed as the F-18. Unarmed. Carries 4 units or 4 railcars of equipment. | Proposed |
+| Paratroopers | Unlocks airborne infantry drops. Soldiers must drop out of an aircraft and are detectable by radar. Requires the 3-person Infantry unlock, C-130 transport availability and infantry training. | Proposed |
+| Jet Payload | A jet carries 2 more bombs. Confirm whether this is a fixed upgrade or a purchasable munitions choice. | Proposed |
+| Jet Survivability | A jet has a 50% chance to evade or be missed by each surface-to-air shot. Determine whether the roll replaces hit resolution or acts as armor, and whether the probability changes by missile type. | Proposed |
+
 Timing from the start of research, excluding facility construction, equipment delivery, purchase and first-use training:
 
 - Machine gun: 1 minute.
@@ -78,7 +135,31 @@ Proposed gate behavior: a project's tier threshold and prerequisite technologies
 ## Open design decisions
 
 - Remaining combat score counting rules (including infantry-operated drones) and gate timing; research facility construction cost and time, project selection controls, and explicit cancellation rules. Paused projects retain progress.
+- Drone-tree names and tier placement; Yo-Yo coverage handover range and switching behavior.
+- Eyes Everywhere drone capacity, whether both ISR drones share one operator stock and whether simultaneous launch consumes separate drone stores.
+- GPS-Hardened jamming immunity roll: whether 25% is per jamming pulse or independent resistance, and whether 5-second jamming remains on the protected drone.
+- Mobile Ground Control speed percentage, movement restrictions while airborne drones are controlled, and whether the 50% speed applies to the operator or the drone unit.
+- Improved Thermals range, woodland-only detection rules and interaction with infantry concealment.
+- Radio Relay ISR range bonus, relay duration, FPV link limits and whether relay loss ends the FPV mission.
+- Airborne Jammer payload size, medium/large ISR mount cost, jammer radius/duration and whether the jammer is a separate drone.
+- Fiber-FPV cost, range, control link, damage, anti-air hit behavior and whether jamming has no effect.
+- Thermobaric replacement rules, 50% damage multiplier scope, trench/bunker target set and explosive stock cost.
+- Marsupial carrier qualification, long-range ISR relay, two-FPV launch timing and whether the carried FPVs are reusable or consumable.
 - Equipment prices, supply stock, ammunition capacities, grenade radius and replacement costs.
+- Vehicle and helicopter branch placement, node names, prerequisites, research costs and combat gates for the new vehicle, radar, Chinook, Little Bird, EW and nap-of-the-earth proposals.
+- Bradley/Abrams scout-drone launch, control, endurance and recovery; whether it uses the infantry drone multiplier.
+- Mobile radar presentation and rules: originating-site confidence, reporting delay, false reports, EW detection and countermeasures.
+- Vehicle ammunition-cache capacity, eligibility, reload time and whether a reload is carried, purchased or resupplied.
+- Chinook vehicle capacity and the vehicle classes that can be loaded.
+- Little Bird passenger rules for 6 personnel, Split Infantry/Special Forces selection and mixing.
+- Helicopter EW radius, drone types affected, effect duration and radar detectability.
+- Nap-of-the-earth coverage, terrain restrictions and movement penalty at 50% normal radar detection distance.
+- GPS-guided munition eligibility and how 50% improved following is applied to current target dispersion.
+- Jet payload inventory and whether the surface-to-air 50% miss chance applies per shot or per salvo.
+- Airstrip width, length orientation and flat-ground tolerance relative to the current 70 x 60 m Military Training Complex; refueling time and whether landing repairs/reattaches the aircraft.
+- C-130 production building, Steel and Fuel requirements, whether “4 units” means selectable infantry companies, vehicles or either, and whether 4 railcars use a combined or separate payload slot.
+- 3-person Infantry unlock name, contents and Barracks level; paratrooper equipment, drop altitude, landing damage, dispersal and minimum/maximum drop count.
+- Paratroopers remain radar-detectable for the full flight/drop or only during the drop; specify radar origin and reveal time.
 - Machine-gun deployment restrictions, movement reset and training-level mapping; the draft discussion proposed stationary firing but this has not been explicitly settled.
 - Whether equipment training is tracked per soldier or shared by the selectable unit; handling replacements, interruptions and repeat equipping.
 - Equipment switching and storage; whether unequipped items are retained, refunded or discarded.
@@ -95,3 +176,48 @@ Define equipment purchase prices and facility construction cost; settle remainin
 ## Design verification
 
 Checked against the infantry diagram and subsequent chat decisions on 2026-11-29. Open mechanics are listed separately. Documentation only; no gameplay tests run.
+
+## Art assets: C-130, airstrip and paratroopers (2026-12-06)
+
+Built, exported and import-checked, then wired into the game by the paradrop slice below.
+
+- `assets/models/aircraft/c130.glb`: real-size C-130 (29.8 m long, 40.4 m span), grey baked atlas, 2,600 triangles, six meshes, one material. Pivots `HC_Prop1..4` (one looping one-second `Animation`, zero lead-in, all four turn the same way), `HC_Ramp` (rear-ramp hinge, not animated) and empties `HC_JumpDoorL/R`. Source `art_source/aircraft/c130.blend` / `c130_build.py`; bake with `body_mats=[]`, `panel=(1.4, 0.23, None)`, then `export_glb(..., slide_to_zero=True)` (new opt-in flag in `atlas_pipeline.py`). `aircraft_models.gd` needs a `c130` entry and team-marking position.
+- `assets/models/buildings/airstrip.glb`: 70 x 120 m footprint per the proposal above (runway 26 m wide along the long axis, threshold and centreline markings, edge posts, apron with one C-130 stand, control cabin, windsock, fuel bladders, tent). Flat materials, 880 triangles. Empties `AS_ThresholdN/S`, `AS_Parking0`, `AS_TowerTop`. Size and position are constants in `art_source/buildings/airstrip_build.py`, since the open questions above may change them; export with `airstrip_export.py`.
+- `assets/models/infantry/paratrooper_parachute.glb`: round canopy (6.8 m), suspension lines, risers to the rest-pose shoulders, chest reserve and front rucksack, 452 triangles. Attach it as an identity child of the rifleman's root, not a bone socket, so the canopy does not swing with the chest bone.
+- `assets/models/infantry/paratrooper_stick.glb`: drop formation, empties `PT_Slot00..11` for one 12-member rifle squad leaving both jump doors alternately. Slot 00 jumped first (origin, lowest); each later slot is 12 m further along the -Y track and 3 m higher, alternating 9 m left/right. Spacing is game-compressed, and the world can use the first N slots for smaller drops. Source `art_source/infantry/paratrooper_kit.blend` (rifleman kept as fit reference) / `paratrooper_kit_build.py` / `paratrooper_kit_export.py`.
+- Rifleman clips (`art_source/infantry/paratrooper_clips_build.py`, run in `rifleman.blend`, then the normal rifleman export; 55 clips): `para_descent` (2 s loop, hands on the risers, legs together, slow sway) and `para_land` (1.5 s touchdown, crouch, rise ending on `idle_rifle` frame 0). The canopy's reversed underside copy was removed (it z-fought); the kit materials are double-sided in glTF.
+- `paratrooper_stick.glb` is not used by the world: the stick spacing comes from the rules (`paradrop_spacing_m`) and the world's formation offsets.
+
+## C-130 paradrop slice (implemented 2026-12-06, local and uncommitted)
+
+The user chose the full playable feature, with the proposal's numbers and placeholders for every open rule.
+
+- **Catalogue and workbook:** Air Factory makes the C-130 (300 Gold, 45 s, 4 pop, 200 HP, unarmed, 48 members, fuel x10). The Airstrip costs 250 Gold and takes 60 s; it has 800 HP, a 70 x 120 m footprint, and needs flat Open passable ground at its corners and centre. Rows: Vehicle sheet 86-90, Buildings row 80, Global Settings 80-81 (`Paradrop descent time (s)` 15, `Paradrop company spacing (m)` 40).
+- **Rules (`forces_core.gd`):**
+  - Boarding: troops board only while the C-130 is parked.
+  - The paradrop order: the C-130 takes off, flies to the drop point, and every company jumps there. The companies are spread along the track 40 m apart, alternating sides. Then the aircraft returns.
+  - Under canopy (15 s), a company:
+    - cannot move, fire, board or take cover;
+    - can be hit;
+    - is visible to the other side anywhere (radar).
+  - Orders given during the descent wait until it lands.
+  - Landing: jets and the C-130 land on the nearest own operational Airstrip when it is nearer than the home pad. The C-130 parks on the Airstrip's stand.
+  - Both factions use these rules.
+- **Commander:** `paradrop` order type (targets: contacts, sites, home), with `paradrop` and `descending` observation fields.
+- **World:**
+  - The C-130 model.
+  - The Airstrip in the Bulldozer military tab, with an icon and model.
+  - The C-130's transport button reads **Paradrop n/48**; clicking it and then the ground issues the drop.
+  - The route overlay labels the leg PARADROP and draws a dashed return leg to the landing site.
+  - Jumpers fall from the aircraft's height under parachutes, with weapons stowed and the stick opened out. They close up in the last seconds, then play the touchdown clip.
+  - Hover status shows "Under canopy".
+- **Save:** v119, with no migration.
+- **Placeholders and deviations:**
+  - Only Bulldozers build Airstrips, not engineers.
+  - There is no 3-person-infantry prerequisite.
+  - "4 units" is read as 48 members.
+  - No railcar payload.
+  - The scripted AI never orders a paradrop.
+  - Airstrip orientation is fixed (runway north-south).
+  - The aircraft flies at drone height.
+

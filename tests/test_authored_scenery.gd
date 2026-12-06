@@ -52,7 +52,11 @@ func run() -> void:
 		else: continue
 		for surface in mesh.get_surface_count():
 			var material: StandardMaterial3D = mesh.surface_get_material(surface)
-			check(material != null and material.vertex_color_use_as_albedo,"Authored vertex colours enabled")
+			check(material != null,"Scenery material present")
+			if parts[0] in ["Woods","Edge"]:
+				check(material.albedo_texture != null,"Poly Haven tree surface retains albedo texture")
+			else:
+				check(material.vertex_color_use_as_albedo,"Authored vertex colours enabled")
 			check(material.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA,"No alpha-blended scenery")
 	check(trees == game.tree_spots.size(),"All seeded woods trees retained")
 	check(cover == game.cover_count and far_cover == cover,"Ground cover density unchanged across LODs")
@@ -62,8 +66,7 @@ func run() -> void:
 		check(not key.begins_with("river_") and not key.begins_with("bridge_"),"River and bridge stay out of the current map")
 	for v in 8:
 		var pair := Assets.tree(v)
-		var trunk_colours: PackedColorArray = pair.near.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
-		check(Array(trunk_colours).any(func(c: Color): return c.g > c.r*1.4 and c.g > c.b*1.4),"Green canopy tint survives Blender export and runtime mesh normalization")
+		check(pair.near.get_surface_count() >= 1 and pair.far.get_surface_count() >= 1,"Poly Haven tree LODs have surfaces")
 		check(is_equal_approx(pair.near.get_aabb().size.y,1.0),"Both tree LODs use the near height reference")
 		check(pair.near.get_faces().size() > pair.far.get_faces().size(),"Trees have lighter distant geometry")
 	check(World.terrain_at(Vector2(430,448)) == "River" and not World.passable(Vector2(430,448),"technical"),"Existing rivers remain closed to vehicles")

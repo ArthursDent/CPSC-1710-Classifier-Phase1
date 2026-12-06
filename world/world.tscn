@@ -16,4 +16,4 @@ data_directory = "res://world/terrain/data"
 assets = ExtResource("2")
 material = SubResource("Material")
 vertex_spacing = 4.1666665
-free_editor_textures = false
+free_editor_textures = true

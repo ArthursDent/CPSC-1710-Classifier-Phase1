@@ -12,6 +12,7 @@ unit,prefix = {'technical':('Technical','TP'),'anti_armor':('AntiArmorTechnical'
                'engineer_technical':('EngineerTechnical','ET'),
                'uas_team_medium':('MediumUASTeam','MU'),
                'uas_team_large':('LongRangeUASTeam','LU'),
+               'mortar_technical':('MortarTechnical','MT'),
                'delivery_truck':('DeliveryTruck','DT'),'cargo_truck':('CargoTruck','CT')}[variant]
 source = project / ('art_source/vehicles/'+variant+'.blend')
 if Path(bpy.data.filepath) != source:
