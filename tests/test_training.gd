@@ -189,11 +189,24 @@ func vehicle_research() -> void:
 					u.position = points[ground]
 					u.destination = u.position+Vector2(5,0)
 					u.route = PackedVector2Array([u.destination])
-					f._advance(u,0.01)
+					f._advance(u,0.1)
 					distances.append(u.position.distance_to(points[ground]))
 				var boosted: bool = ground == "Woods" and product not in ["infantry","mortar_60","chinook","c130"]
-				check(distances[0] > 0 and is_equal_approx(distances[1],distances[0]*(2 if boosted else 1)),"Woodland Mobility terrain/class rule: "+side+" "+product+" "+ground)
+				check(distances[0] > 0 and absf(distances[1]-distances[0]*(2 if boosted else 1)) < 0.0001,"Woodland Mobility terrain/class rule: "+side+" "+product+" "+ground)
 			f.research[side].completed.erase("woodland_mobility")
+	var truck: Dictionary = f._units[f.add_product("cargo_truck",points.Woods)]
+	f.research.blue.completed.woodland_mobility = true
+	truck["speed_cap"] = 0.1
+	truck.destination = points.Woods+Vector2(5,0)
+	truck.route = PackedVector2Array([truck.destination])
+	f._advance(truck,1)
+	var capped: float = truck.position.distance_to(points.Woods)
+	check(capped > 0 and capped <= 0.1,"Vehicle research respects formation speed cap")
+	truck.position = points.Woods
+	truck.route = PackedVector2Array([truck.destination])
+	f.fuel_empty = true
+	f._advance(truck,1)
+	check(absf(truck.position.distance_to(points.Woods)-capped*f.empty_fuel_speed) < 0.0001,"Vehicle research retains out-of-fuel penalty")
 
 func research_rules() -> void:
 	var Research = preload("res://campaign/research.gd")

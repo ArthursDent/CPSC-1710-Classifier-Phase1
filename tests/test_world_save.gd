@@ -234,6 +234,8 @@ func research_world() -> void:
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("res://outputs/research-facility.png")
 		view.open_research()
+		panel.branches.current_tab = 0
+		panel.refresh()
 		for i in 8: await process_frame
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("res://outputs/infantry-research.png")

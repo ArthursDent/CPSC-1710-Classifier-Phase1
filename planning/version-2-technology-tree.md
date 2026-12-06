@@ -1,6 +1,6 @@
 # Version 2 technology tree
 
-Agreed infantry design as of 2026-11-29, with draft vehicle/helicopter/artillery/aircraft additions captured 2026-12-06. The Research Facility and infantry branch are now integrated locally (implementation notes below). The other branches remain draft. A frozen Test Version 1 build or release snapshot has not been created by this work.
+Agreed infantry design as of 2026-11-29, with draft vehicle/helicopter/artillery/aircraft additions captured 2026-12-06. The Research Facility, infantry branch and first vehicle node (Woodland Mobility) are integrated (implementation notes below). The other nodes remain draft. A frozen Test Version 1 build or release snapshot has not been created by this work.
 
 ## Research and equipment rules
 
@@ -69,13 +69,13 @@ This branch is captured from the user's drone diagram. Wording and mechanics bel
 
 ## Vehicle and aircraft updates (draft)
 
-The following nodes remain draft until names, branches, prerequisites, research costs, combat gates and purchase costs are agreed.
+Except Woodland Mobility (implemented below with a provisional cost), the following nodes remain draft until names, branches, prerequisites, research costs, combat gates and purchase costs are agreed.
 
 ### Vehicles
 
 | Technology / equipment | Unlock or effect | Status |
 | --- | --- | --- |
-| Woodland Mobility | Vehicles move twice as fast through trees. Apply the multiplier to existing vehicle woodland movement rather than changing normal vehicle speed or road speed. | Proposed |
+| Woodland Mobility | Vehicles move twice as fast through trees. Apply the multiplier to existing vehicle woodland movement rather than changing normal vehicle speed or road speed. | Implemented first slice, provisional Tier 1 / 60 RP |
 | Bradley/Abrams Scout Drone | Bradley Fighting Vehicles and Abrams Tanks carry or launch an ISR drone that scouts ahead of the vehicle. Aircraft behavior, launch range, endurance and recovery remain open. | Proposed |
 | Active Drone Defense | Vehicles automatically engage small drones. Each attempt occurs every 2 seconds and has a 50% hit chance. Confirm whether tracking, line of sight and ammunition or cooldown consumption are separate. | Proposed |
 | Mobile Radar | Purchasable as a separate vehicle. Reports the origin site of artillery and mortar fire. Also detects aircraft beyond 2x normal sight range. Display, false reports and countermeasures remain open. | Proposed |
@@ -131,6 +131,13 @@ Each tier also requires a minimum amount of damage dealt to encourage skirmishin
 The attacker determines the multiplier: damage dealt by the player's infantry counts twice; damage dealt by the player's other forces counts once. Proposed remaining counting rules: count actual enemy HP removed after mitigation and cap each hit at remaining HP; exclude friendly damage, overkill and structures. Use a player-wide match total that is not spent when researching. Damage earned before reaching a tier counts toward later gates. Whether infantry-operated drones use the infantry multiplier remains open.
 
 Proposed gate behavior: a project's tier threshold and prerequisite technologies must be satisfied before research starts or resumes. Tier 1 remains available without combat so the initial machine gun can be researched. Research times remain the minimum time investment; combat gates can delay the path.
+
+## Vehicle research first slice (implemented 2026-12-06)
+
+- The Research Facility panel now has Infantry and Vehicles tabs sharing the same one-project allocation. Woodland Mobility starts the vehicle branch: provisional Tier 1, no prerequisite or combat gate, 60 RP (60 seconds at full staffing). Cost lives in Global Settings row 105, with the same built-in fallback.
+- Completion automatically doubles the faction's current woodland movement for technicals, armour, trucks, engineering/mining vehicles, vehicle UAS teams and towed 105/155 mm artillery. Existing and newly produced vehicles use the same rule. Infantry, foot mortar crews, aircraft, drones, trains and neutral trucks receive no bonus. Road/open-ground speeds, formation caps, suppression and fuel penalties retain their existing rules.
+- Switching between infantry and vehicle projects retains progress. Both factions' active project, progress and completion use the existing research save state. Save v126, no migration.
+- All other vehicle proposals remain draft; their prerequisites, costs and open mechanics still need decisions. Scripted commanders do not select research yet.
 
 ## Open design decisions
 

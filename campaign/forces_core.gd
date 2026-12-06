@@ -4038,7 +4038,7 @@ func _advance(unit: Dictionary, delta: float) -> void:
 			else:
 				speed *= factor
 		speed *= vehicle_move_scale(unit)
-		if ground == "Woods" and not unit.get("aircraft",false) and unit.get("drone_role","") == "" and not unit.get("train",false) and movement_kind in ["technical","armored_car","105mm","M777"] and technology(unit,"woodland_mobility"):
+		if ground == "Woods" and not unit.get("aircraft",false) and unit.get("drone_role","") == "" and not unit.get("train",false) and not _neutrals.has(unit.id) and movement_kind in FUEL_KINDS and technology(unit,"woodland_mobility"):
 			speed *= 2.0
 		if ground == "Woods" and unit.get("variant","") == "infantry" and technology(unit,"raider"): speed *= 1.25
 		if unit.has("speed_cap"):
