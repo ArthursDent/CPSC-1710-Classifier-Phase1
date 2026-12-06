@@ -9,6 +9,7 @@ Plus a majority-class baseline, leakage/schema audits, and group-disjoint CV.
 """
 import argparse
 from collections import Counter, defaultdict
+from functools import lru_cache
 import csv
 import json
 import math
@@ -927,6 +928,16 @@ def _aggregate_frame_probs(windows, sample_id_to_prob):
 # End-to-end validation runner across all 4 models + majority baseline
 # ---------------------------------------------------------------------------
 
+class _LazySampleJson:
+    """Read sample JSON when asked; the small cache covers overlapping windows (stride < window)."""
+    def __init__(self, samples_by_id):
+        self.samples_by_id = samples_by_id
+
+    @lru_cache(maxsize=64)
+    def __getitem__(self, sid):
+        return json.loads(self.samples_by_id[sid]["structured_abs"].read_text(encoding="utf-8"))
+
+
 def run_validation(dataset, max_folds=5, cnn_size=64, seed=42, max_audit_images=64):
     """Run leakage audit + group-disjoint CV for all 4 models + majority baseline."""
     audit = audit_dataset(dataset, max_image_checks=max_audit_images)
@@ -966,10 +977,7 @@ def run_validation(dataset, max_folds=5, cnn_size=64, seed=42, max_audit_images=
     )
 
     used_sample_ids = sorted({sid for w in windows for sid in w["sample_ids"]})
-    sample_json_by_id = {
-        sid: json.loads(dataset["samples_by_id"][sid]["structured_abs"].read_text(encoding="utf-8"))
-        for sid in used_sample_ids
-    }
+    sample_json_by_id = _LazySampleJson(dataset["samples_by_id"])  # ~3.8 GB of JSON on Main; parse on demand
     param_cols = dataset["param_columns"]
     param_vec_by_id = {
         sid: np.array([dataset["params_by_sample"][sid][c] for c in param_cols], dtype=np.float64)
@@ -1016,7 +1024,7 @@ def run_validation(dataset, max_folds=5, cnn_size=64, seed=42, max_audit_images=
         # --- Model 2: Structured causal self-attention on samples/*.json ---
         tr_sids = sorted({sid for w in tr_windows for sid in w["sample_ids"]})
         te_sids = sorted({sid for w in te_windows for sid in w["sample_ids"]})
-        enc = StructuredEncoder().fit([sample_json_by_id[sid] for sid in tr_sids])
+        enc = StructuredEncoder().fit(sample_json_by_id[sid] for sid in tr_sids)
         X2_tr_raw, M2_tr = enc.encode_windows(tr_windows, sample_json_by_id)
         X2_te_raw, M2_te = enc.encode_windows(te_windows, sample_json_by_id)
         # Fit scaler strictly on valid training steps

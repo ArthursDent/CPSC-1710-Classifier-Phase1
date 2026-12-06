@@ -185,6 +185,20 @@ class ComparisonTests(unittest.TestCase):
             self.assertEqual(summary["labels"], {"scripted:armor": 1})
             self.assertFalse(summary["training_eligible"])
 
+    def test_scripted_only_export_drops_model_decisions_and_uses_opponent_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scripted = record()
+            scripted["side"], scripted["provider"] = "blue", {}
+            scripted["context"]["side"] = "blue"
+            self.source(root, "f", [record(), scripted])
+            comparison.dump(root / "f/manifest.json", {"condition": "test", "seed": 7, "decision_seconds": 10, "opponent": "turtle",
+                                                       "commander": {"id": "external-commander"}, "blue": {"id": "human"}})
+            summary = comparison.prepare(root, ["f"], root / "out", window=1, scripted_only=True)
+            self.assertEqual(summary["labels"], {"scripted:turtle": 1})
+            self.assertEqual(summary["exclusions"].get("model_decision"), 1)
+            self.assertTrue(summary["scripted_only"])
+
     def source(self, root, name, records):
         folder = root / name
         folder.mkdir()

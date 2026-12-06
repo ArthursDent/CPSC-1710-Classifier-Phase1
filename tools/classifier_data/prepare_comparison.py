@@ -267,7 +267,7 @@ def snapshot(record, home, enemy, path, parameters=False, viewport=None, mirror_
     return {"clipped_position_occurrences": clipped, "unresolved_order_targets": unresolved}
 
 
-def prepare(matches, match_ids, out, window=6, stride=3, review_only=False):
+def prepare(matches, match_ids, out, window=6, stride=3, review_only=False, scripted_only=False):
     if window < 1 or stride < 1:
         raise ValueError("Window and stride must be positive")
     if len(set(match_ids)) != len(match_ids):
@@ -329,7 +329,15 @@ def prepare(matches, match_ids, out, window=6, stride=3, review_only=False):
                     segment, previous = [], None
                     continue
                 current_label = provider.get("model")
-                if not current_label and review_only:
+                if scripted_only:
+                    # Pretraining set: scripted opponents only, labelled by personality; model decisions stay out.
+                    if current_label:
+                        exclusions["model_decision"] += 1
+                        continue
+                    current_label = label_of(record, {"red": manifest.get("commander", {}), "blue": manifest.get("blue", {})}, side)[0]
+                    if not current_label and manifest.get("opponent"):
+                        current_label = "scripted:" + manifest["opponent"]  # Fronts manifests list the scripted side as "human"
+                elif not current_label and review_only:
                     # Scripted stand-ins exercise the pipeline in inspection exports only; never training data.
                     current_label = label_of(record, {"red": manifest.get("commander", {}), "blue": manifest.get("blue", {})}, side)[0]
                 if not current_label:
@@ -418,7 +426,7 @@ def prepare(matches, match_ids, out, window=6, stride=3, review_only=False):
     summary = {"version": VERSION, "models": MODELS,
                "model_inputs": {"1": "baseline.csv", "2": "samples/*.json via windows.jsonl", "3": "samples/*-params.png + params.csv",
                                 "4": "samples/*.png"},
-               "param_columns": [k for k in params[0] if k != "sample_id"], "review_only": review_only, "training_eligible": not review_only,
+               "param_columns": [k for k in params[0] if k != "sample_id"], "review_only": review_only, "training_eligible": not review_only, "scripted_only": scripted_only,
                "window": window, "stride": stride, "samples": len(index), "windows": len(windows),
                "groups": len({r["group"] for r in index}), "runs": len({r["run_id"] for r in index}),
                "labels": dict(Counter(r["label"] for r in index)), "exclusions": dict(exclusions),
@@ -439,9 +447,10 @@ def main():
     parser.add_argument("--window", type=int, default=6)
     parser.add_argument("--stride", type=int, default=3)
     parser.add_argument("--review-only", action="store_true", help="allow pilot inspection exports; mark dataset ineligible for training")
+    parser.add_argument("--scripted-only", action="store_true", help="export only scripted-commander decisions, labelled by personality (pretraining data)")
     args = parser.parse_args()
     try:
-        summary = prepare(args.matches, args.match_id, args.out, args.window, args.stride, args.review_only)
+        summary = prepare(args.matches, args.match_id, args.out, args.window, args.stride, args.review_only, args.scripted_only)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(str(error))
     print(json.dumps(summary, indent=2))
