@@ -114,6 +114,9 @@ for side, s in ((1, "L"), (-1, "R")):
     part(box(f"IN_Sole{s}", (0.108, 0.19, 0.022), (side * 0.1, -0.03, 0.011), "Dark"), f"Foot_{s}")
     part(box(f"IN_SoleToe{s}", (0.102, 0.12, 0.022), (side * 0.1, -0.165, 0.011), "Dark"), f"Toe_{s}")
 
+if globals().get("VARIANT"):
+    exec(open(B + "art_source/infantry/tech_variants_build.py").read())
+
 # Rigid skinning: one vertex group per part, an Armature modifier, parented to the rig (the export joins them).
 for name, bone in PARTS.items():
     o = bpy.data.objects[name]

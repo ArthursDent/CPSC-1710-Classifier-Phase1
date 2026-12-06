@@ -26,6 +26,7 @@ func _run() -> void:
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	game.map_options = {"site":"blue_north","template":"fronts"}
 	root.add_child(game)
+	game.forces.research.blue.completed.specialist = true # This fixture checks depot access after research.
 	current_scene = game
 	game.set_physics_process(false)
 	await process_frame

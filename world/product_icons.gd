@@ -144,6 +144,15 @@ static func _draw(product: String) -> Image:
 		"infantry":
 			for x in [9,20,31]:
 				_soldier(image,x,30,Color("#596748"))
+		"research_facility":
+			_rect(image,Rect2i(5,20,30,14),Color("#597d85"))
+			_rect(image,Rect2i(11,7,2,14),METAL)
+			_circle(image,Vector2(12,9),6,SIGNAL)
+			for x in [10,19,28]: _rect(image,Rect2i(x,24,4,5),METAL)
+		"sniper_team": # A scoped long rifle over one ghillie soldier.
+			_soldier(image,14,33,Color("#5f6b3a"))
+			_rect(image,Rect2i(10,15,28,2),METAL)
+			_rect(image,Rect2i(19,11,9,3),SIGNAL)
 		"javelin_infantry":
 			for x in [9,20,31]:
 				_soldier(image,x,30,Color("#596748"))

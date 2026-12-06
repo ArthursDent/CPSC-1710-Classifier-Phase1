@@ -34,6 +34,8 @@ func _open() -> void:
 
 func _run() -> void:
 	await _open()
+	await research_world()
+	game.forces.research.blue.completed.specialist = true # This fixture exercises already unlocked launcher queues.
 	# Build up a busy mid-game state.
 	var view = game.production_view
 	var barracks_id: String = view.production.add_building("barracks",Vector2(300,333),true)
@@ -166,3 +168,126 @@ func _run() -> void:
 	if failures == 0:
 		print("PASS: world save round-trips units, enemies, neutral trucks, stockpiles, diplomacy, buildings, queues, economy and camera; reload plays on identically; bad saves refused")
 	quit(1 if failures else 0)
+
+func research_world() -> void:
+	var view = game.production_view
+	var f = game.forces
+	var p = view.production
+	game.economy.gold = 10000
+	var spot := Vector2.INF
+	for y in range(280,401,20):
+		for x in range(200,401,20):
+			var at := Vector2(x,y)
+			if p.placement_error("research_facility",at,null,1000) == "":
+				spot = at
+				break
+		if spot.is_finite(): break
+	check(spot.is_finite(),"Research facility has a legal building site")
+	var lab: String = p.place("research_facility",spot,game.economy)
+	check(lab != "" and p.buildings[lab].build_remaining == 60,"Facility uses normal paid construction")
+	p.buildings[lab].build_remaining = 0
+	f.set_world_buildings(p.buildings)
+	view.sync(0)
+	view.select(lab)
+	view.refresh()
+	view.cards.get_node("ResearchTree").pressed.emit()
+	check(view.research_panel.visible and view.research_panel.rows.size() == 11,"Facility opens infantry and vehicle research nodes")
+	var panel = view.research_panel
+	panel.branches.current_tab = 1
+	panel.refresh()
+	check(panel.rows.woodland_mobility.visible and not panel.rows.machine_gun.visible,"Vehicles tab isolates the vehicle branch")
+	panel.rows.woodland_mobility.pressed.emit()
+	game._physics_process(0.5)
+	var vehicle_save: Dictionary = WorldSave.snapshot(game)
+	f.research.blue.progress.clear()
+	f.research.blue.select("")
+	check(WorldSave.restore(game,vehicle_save) == "" and f.research.blue.active == "woodland_mobility" and f.research.blue.progress.woodland_mobility == 0.5,"Vehicle project and fractional progress survive world save/load")
+	view.open_research()
+	panel.branches.current_tab = 0
+	panel.refresh()
+	view.research_panel.rows.machine_gun.pressed.emit()
+	game._physics_process(0.5)
+	check(is_equal_approx(f.research.blue.progress.get("machine_gun",0),0.5),"World tick advances selected research")
+	check(f.research.blue.progress.woodland_mobility == 0.5,"Switching to infantry retains vehicle project progress")
+	panel.branches.current_tab = 1
+	panel.refresh()
+	panel.rows.woodland_mobility.pressed.emit()
+	game._physics_process(0.5)
+	for i in 59: game._physics_process(1.0)
+	panel.refresh()
+	check(f.research.blue.has("woodland_mobility") and not f.research.red.has("woodland_mobility") and panel.rows.woodland_mobility.disabled,"Vehicle research completes for its faction through world controls")
+	var complete_save: Dictionary = WorldSave.snapshot(game)
+	f.research.blue.completed.erase("woodland_mobility")
+	check(WorldSave.restore(game,complete_save) == "" and f.research.blue.has("woodland_mobility"),"Completed vehicle research survives world save/load")
+	var saved: Dictionary = WorldSave.snapshot(game)
+	var bad := saved.duplicate(true)
+	bad.research.blue.progress.machine_gun = -1
+	check(WorldSave.restore(game,bad) == "Invalid research progress" and f.research.blue.progress.machine_gun == 0.5,"Malformed research save rejected before mutation")
+	view.research_panel.hide()
+	if "render" in OS.get_cmdline_user_args():
+		game.focus = preload("res://shared/world.gd").to_metres(spot)
+		game.altitude = 220
+		game._update_camera()
+		game.set_fog(false)
+		view.select(lab)
+		for i in 8: await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/research-facility.png")
+		view.open_research()
+		for i in 8: await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/infantry-research.png")
+		panel.branches.current_tab = 1
+		panel.refresh()
+		for i in 8: await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/vehicle-research/research-tree.png")
+		panel.branches.current_tab = 0
+		view.research_panel.hide()
+	var barracks: String = view.production.add_building("barracks",spot+Vector2(25,0),true)
+	f.set_world_buildings(view.production.buildings)
+	var rifle: String = f.add_product("infantry",spot+Vector2(25,5))
+	f.research.blue.completed.machine_gun = true
+	f.research.blue.select("")
+	game.select_unit(rifle)
+	view.open_research(rifle)
+	view.research_panel.actions.machine_gun.pressed.emit()
+	check(f._units[rifle].equipment_order.item == "machine_gun","Equipment panel purchases a squad machine gun")
+	f.research.blue.completed.sniper = true
+	var sniper_host: String = f.add_product("infantry",spot+Vector2(22,8))
+	var sniper_team: String = f.add_product("sniper_team",spot+Vector2(22,10))
+	check(f.attach_sniper(sniper_team,sniper_host) == "","Three-person Sniper Team attaches in the world")
+	f.research.blue.combat_score = 500
+	f.research.blue.active = "raider"
+	f.research.blue.progress.raider = 0.5
+	var equipped_save: Dictionary = WorldSave.snapshot(game)
+	f._units[rifle].erase("equipment_order")
+	f.research.blue.select("")
+	f.research.blue.progress.clear()
+	check(WorldSave.restore(game,equipped_save) == "" and f._units[rifle].equipment_order.remaining == 30,"Pending equipment training survives world save/load")
+	check(f.research.blue.active == "raider" and is_equal_approx(f.research.blue.progress.raider,0.5),"World save restores active project and fractional progress")
+	check(not view.research_panel.visible,"Loading closes stale research controls")
+	check(f._units[sniper_team].sniper_host == sniper_host and f._units[sniper_host].sniper_team == sniper_team and f._units[sniper_team].members == 3,"Save/load preserves both sides of the Sniper Team attachment")
+	if "render" in OS.get_cmdline_user_args():
+		view.open_research(rifle)
+		for i in 8: await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/infantry-equipment.png")
+		view.research_panel.hide()
+		game.select_unit(sniper_team)
+		game.focus = preload("res://shared/world.gd").to_metres(f._units[sniper_team].position)
+		game.altitude = 90
+		game._update_camera()
+		game._sync_units(0.0)
+		for i in 8: await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/sniper-team.png")
+	view.research_panel.hide()
+	f._units.erase(rifle)
+	f._units.erase(sniper_host)
+	f._units.erase(sniper_team)
+	view.production.buildings.erase(barracks)
+	view.production.buildings.erase(lab)
+	f.research.blue.import_state({"active":"","progress":{},"completed":{},"combat_score":0.0})
+	f.set_world_buildings(view.production.buildings)
+	view.reset()

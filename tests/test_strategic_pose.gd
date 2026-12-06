@@ -118,7 +118,7 @@ func run() -> void:
 	truck.position += Vector2(5,0)
 	game._sync_units(0.0)
 	check(not game.unit_nodes.has(victim),"Destroyed hidden formation is removed")
-	check(not game.unit_nodes[infantry].get("sa7",false),"Hidden equipment model is deferred")
+	check(rifle.role == "","Hidden equipment model is deferred")
 	check(not game.enemy_nodes[enemy].group.visible,"Unobserved enemy remains hidden")
 	await snap("hidden")
 	# A real wheel event crosses the detail cutoff. Check before any physics tick.
@@ -128,7 +128,7 @@ func run() -> void:
 	check(game.altitude < game.MODEL_CUTOFF,"Normal wheel zoom crosses detail cutoff")
 	for id: String in [infantry,technical,tank]: contact(id)
 	if drone != "": contact(drone)
-	check(game.unit_nodes[infantry].get("sa7",false) and game.unit_nodes[infantry].trench.visible,"Equipment and dug-in presentation catch up before showing")
+	check(rifle.role == "sa7" and game.unit_nodes[infantry].trench.visible,"Equipment and dug-in presentation catch up before showing")
 	check(game.unit_nodes[infantry].suppression.visible,"Suppression indicator catches up")
 	check(rifle.last_shot_count == 7 and rifle.fire_remaining == 0.0,"Hidden rifle volleys do not replay on zoom-back")
 	check(technical_visual.last_shot_count == 7 and not technical_visual.muzzle.visible and technical_visual.fire_remaining == 0.0,"Hidden technical volleys do not replay")
@@ -152,7 +152,7 @@ func run() -> void:
 	game._update_camera()
 	contact(infantry)
 	contact(tank)
-	check(game.unit_nodes[infantry].get("sa7",false),"Loaded hidden equipment is ready on first close frame")
+	check(game.unit_nodes[infantry].members[0].get_child(0).role == "sa7","Loaded hidden equipment is ready on first close frame")
 	game.free()
 	current_scene = null
 	await process_frame

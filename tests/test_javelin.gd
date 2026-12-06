@@ -17,6 +17,7 @@ func _initialize() -> void:
 func _world() -> void:
 	var game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(game)
+	game.forces.research.blue.completed.specialist = true # Launcher UI fixture starts after research.
 	current_scene = game
 	game.set_physics_process(false)
 	await process_frame

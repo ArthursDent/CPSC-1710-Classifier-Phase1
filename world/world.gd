@@ -349,6 +349,7 @@ func _ready() -> void:
 	_build_geography()
 	_build_hud()
 	production_view.world = self
+	production_view.production.research = forces.research[player_side()]
 	add_child(production_view)
 	if map_site_id == "" and get_tree().get_script() == null:
 		production_view.production.oil.reseed(randi())
@@ -1569,6 +1570,10 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 	# Symbols and formation origins remain live at every zoom. Detailed meshes,
 	# terrain draping and manual animation only update while models can be seen.
 	var at := World.to_metres(unit.position)
+	if unit.get("helicopter",false):
+		for passenger: Dictionary in unit.get("cargo",[]):
+			if unit.get("landed",false): _hover_cargo.erase(passenger.id)
+			else: _hover_cargo[passenger.id] = unit.id
 	var flying: bool = unit.kind == "large_drone" and not unit.get("landed",false)
 	var deck: Variant = null if flying else production_view.deck_height(at)
 	var base: float = height_at(at) if deck == null else float(deck)
@@ -1580,6 +1585,8 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		view.mortar.rotation.y = atan2(direction.x,direction.y)
 	if altitude >= MODEL_CUTOFF or (delta > 0.0 and _off_screen(group_to)):
 		view["detail_dirty"] = true # Resumes (and re-poses every member) when the unit is next on screen.
+		_hover_cargo.erase(unit.id) # A fast-rope nobody saw is not replayed later.
+		if view.has("rope"): view.rope.time += maxf(delta,0.0)
 		return
 	var resuming: bool = view.get("detail_dirty",false)
 	view["detail_dirty"] = false
@@ -1594,6 +1601,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 	elif float(view.get("landing",0.0)) > 0.0:
 		view.landing = float(view.landing)-maxf(delta,0.0)
 	var para: bool = under_canopy or float(view.get("landing",0.0)) > 0.0
+	var rope: Dictionary = _rope_step(view,unit,delta)
 	var bunker: Variant = production_view.bunker_of(unit)
 	var slots: Array = production_view.trench_slots.get(unit.id,[])
 	var inside: bool = bunker != null or not slots.is_empty()
@@ -1604,20 +1612,15 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		view.erase("pose_at")
 		view.erase("far_signature")
 	# Far view: a rifle company whose visible state is unchanged needs no pose work at all.
-	if unit.kind == "rifle" and altitude >= FAR_ALTITUDE and not resuming and delta > 0.0 and not para:
+	if unit.kind == "rifle" and altitude >= FAR_ALTITUDE and not resuming and delta > 0.0 and not para and rope.is_empty():
 		var signature := [unit.position,unit.get("watch_direction",Vector2.LEFT),alive_members(unit),unit.get("volleys",0),unit.get("dug_in",false),
-			floori(float(unit.get("suppression",0.0))/4.0),unit.destination != null,unit.get("aim"),unit.reload > 0.000001,unit.get("sa7",false),unit.get("javelin",false)]
+			floori(float(unit.get("suppression",0.0))/4.0),unit.destination != null,unit.get("aim"),unit.reload > 0.000001,unit.get("sa7",false),unit.get("javelin",false),unit.get("equipment",[]).duplicate(),unit.get("grenades_ammo",0)]
 		if view.get("far_signature") == signature:
 			return
 		view["far_signature"] = signature
 	else:
 		view.erase("far_signature") # Anything else (close view, resume, explicit sync) takes the full path.
-	var wanted_launcher := "sa7" if unit.get("sa7",false) else ("javelin" if unit.get("javelin",false) else "")
-	if wanted_launcher != "" and not view.get(wanted_launcher,false) and not view.members.is_empty():
-		var specialist = view.members[0].get_child(0)
-		if specialist is RifleVisual:
-			specialist.set_launcher(wanted_launcher)
-		view[wanted_launcher] = true
+	if unit.kind == "rifle": _dress(view,unit)
 	if view.has("trench"):
 		view.trench.visible = unit.get("dug_in",false) and not inside
 	var facing: Vector2 = unit.get("watch_direction",Vector2.LEFT)
@@ -1637,7 +1640,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 	# only the animation is stepped. This skips ~12 terrain lookups and transform writes per company per tick.
 	var far: bool = unit.kind == "rifle" and not inside and altitude >= FAR_ALTITUDE and view.members.size() > FAR_MEMBERS
 	var stride := maxi(1,view.members.size()/FAR_MEMBERS)
-	var settled: bool = unit.kind == "rifle" and not resuming and not para and view.get("pose_at") == at and view.get("pose_yaw") == yaw and view.get("pose_alive") == alive and view.get("pose_far") == far
+	var settled: bool = unit.kind == "rifle" and not resuming and not para and rope.is_empty() and view.get("pose_at") == at and view.get("pose_yaw") == yaw and view.get("pose_alive") == alive and view.get("pose_far") == far
 	if unit.kind == "rifle":
 		view["pose_at"] = at
 		view["pose_yaw"] = yaw
@@ -1692,7 +1695,11 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		if resuming: _resume_member(visual,at+offset,volleys,aim)
 		if visual is RifleVisual:
 			visual.set_canopy(under_canopy)
-			visual.update_motion(moving,member.visible,0 if unit.kind == "mortar" else volleys,delta)
+			var walking := moving
+			if not rope.is_empty(): walking = _rope_member(member,visual,rope,i,group_to,yaw) or moving
+			visual.set_prone(visual.role in PRONE_ROLES and not walking and not inside and not para and rope.is_empty(),
+				maxf(1.0,3.0-float(unit.get("training",0.0))*10.0))
+			visual.update_motion(walking,member.visible,0 if unit.kind == "mortar" else volleys,delta)
 		elif visual is TechnicalVisual and visual.player != null:
 			visual.update_motion(at+offset,member.visible,volleys,aim,delta)
 		elif visual is VehicleVisual:
@@ -1713,6 +1720,90 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		if marker.visible:
 			var next_text := "▼ SUPPRESSED %d%%" % maxi(1,roundi(meter/5.0)*5)
 			if marker.text != next_text: marker.text = next_text
+
+# Infantry equipment, shown on particular soldiers. Rules treat each item as squad-wide.
+const PRONE_ROLES := ["machine_gun","sniper","spotter","guard"]
+const ROPE_STAGGER := 0.35 # Seconds between soldiers leaving the helicopter.
+const ROPE_SLIDE := 2.0
+const ROPE_WALK := 2.0 # From the foot of the rope to the formation slot.
+var _hover_cargo := {} # passenger id -> hovering helicopter id, so an unload can be shown as a fast-rope.
+
+func _dress(view: Dictionary, unit: Dictionary) -> void:
+	var items: Array = unit.get("equipment",[])
+	var gear: Array = [unit.get("javelin",false),unit.get("sa7",false),unit.has("stinger_ammo"),items.duplicate()]
+	var grenades := int(unit.get("grenades_ammo",0))
+	if grenades < int(view.get("grenades",0)):
+		for i in range(view.members.size()-1,-1,-1):
+			var thrower: Node = view.members[i].get_child(0)
+			if view.members[i].visible and thrower is RifleVisual and thrower.role == "":
+				thrower.throw_grenade()
+				break
+	view["grenades"] = grenades
+	if view.get("gear") == gear: return
+	view["gear"] = gear
+	var roles := {}
+	var launchers: Array[String] = []
+	if gear[1]: launchers.append("stinger" if gear[2] else "sa7")
+	if gear[0]: launchers.append("javelin")
+	if launchers.size() > 0: roles[0] = launchers[0]
+	if launchers.size() > 1: roles[5] = launchers[1]
+	if "machine_gun" in items: roles[1] = "machine_gun"
+	if unit.get("variant","") == "sniper_team": # A squad with a team attached also lists "sniper"; only the team dresses.
+		for k in RifleVisual.SNIPER_TEAM.size(): roles[k] = RifleVisual.SNIPER_TEAM[k]
+	for i in view.members.size():
+		var figure: Node = view.members[i].get_child(0)
+		if figure is RifleVisual: figure.set_gear(roles.get(i,""),"body_armour" in items,"grenades" in items)
+
+# {"time","carrier"} while a squad is coming down a hovering helicopter's ropes, else empty.
+func _rope_step(view: Dictionary, unit: Dictionary, delta: float) -> Dictionary:
+	if _hover_cargo.has(unit.id):
+		view["rope"] = {"time":0.0,"carrier":_hover_cargo[unit.id]}
+		_hover_cargo.erase(unit.id)
+	if not view.has("rope"): return {}
+	var rope: Dictionary = view.rope
+	rope.time += maxf(delta,0.0)
+	var carrier: Dictionary = unit_nodes.get(rope.carrier,enemy_nodes.get(rope.carrier,{}))
+	var airframe: Node3D = null if carrier.is_empty() or carrier.members.is_empty() else carrier.members[0].find_child("Airframe",true,false)
+	var line: Node3D = null if airframe == null else airframe.get_node_or_null("FastRope")
+	var sliding: bool = rope.time < ROPE_SLIDE+ROPE_STAGGER*view.members.size()
+	if airframe != null and sliding and line == null:
+		line = load("res://assets/models/infantry/fast_rope.glb").instantiate()
+		line.name = "FastRope"
+		airframe.add_child(line)
+	if line != null:
+		var ends: Array = []
+		for mesh: Node3D in line.find_children("FR_Rope*","MeshInstance3D",true,false):
+			var top := mesh.global_position
+			var drop := top.y-height_at(Vector2(top.x,top.z))
+			mesh.scale.y = drop/mesh.get_parent_node_3d().global_basis.get_scale().y
+			ends.append(top)
+		rope["ends"] = ends
+		if not sliding: line.queue_free()
+	if rope.time >= ROPE_SLIDE+ROPE_WALK+ROPE_STAGGER*view.members.size() or not rope.has("ends"):
+		view.erase("rope")
+		view.erase("pose_at") # Everyone back to their slots.
+		for member: Node3D in view.members:
+			var figure: Node = member.get_child(0)
+			if figure is RifleVisual: figure.set_roping(false)
+		return {}
+	return rope
+
+# Moves one soldier from its formation slot onto the rope or the walk from it. True while walking.
+func _rope_member(member: Node3D, visual: Node3D, rope: Dictionary, index: int, origin: Vector3, yaw: float) -> bool:
+	var time: float = rope.time-ROPE_STAGGER*index
+	var slot := member.position
+	var top: Vector3 = rope.ends[index%rope.ends.size()]
+	var behind := Vector3(0,0,0.28*UNIT_VISUAL_SCALE*INFANTRY_SCALE).rotated(Vector3.UP,yaw) # rope_slide grips 0.28 m ahead.
+	var foot := Vector3(top.x,height_at(Vector2(top.x,top.z)),top.z)+behind-origin
+	visual.set_roping(time >= 0.0 and time < ROPE_SLIDE)
+	if time < 0.0:
+		member.visible = false # Still aboard.
+	elif time < ROPE_SLIDE:
+		member.position = Vector3(foot.x,lerpf(top.y-origin.y-3.0,foot.y,time/ROPE_SLIDE),foot.z)
+	elif time < ROPE_SLIDE+ROPE_WALK:
+		member.position = foot.lerp(slot,(time-ROPE_SLIDE)/ROPE_WALK)
+		return true
+	return false
 
 # Resume from current state, without replaying hidden volleys or accumulating
 # a single huge wheel movement. Cosmetic animation phase is paused while hidden.
@@ -2248,6 +2339,7 @@ func _settle_site(delta: float) -> void:
 # before production steps: a loaded game then matches one that kept running.
 func _apply_player_limits() -> void:
 	var production: ProductionView.Production = production_view.production
+	production.research = forces.research[player_side()]
 	var site := forces.home_site_id
 	production.commander_check = Callable() if spectator_mode else func(): return forces.commander_in_service(site)
 	production.homed_aircraft = forces.homed_aircraft
@@ -2517,6 +2609,7 @@ func load_game(path := WorldSave.PATH) -> bool:
 
 # Rebuild every unit view from the restored simulation state.
 func refresh_after_load() -> void:
+	production_view.production.research = forces.research[player_side()]
 	projectiles.reset()
 	rail_view.reset()
 	_rebuild_geography()

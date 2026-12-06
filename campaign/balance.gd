@@ -24,6 +24,7 @@ const PATH := "res://balance/RTS Buildout.xlsx"
 
 # Block titles and row names, normalised by key(), mapped to game ids.
 const UNIT_TITLES := {
+	"sniperteam":"sniper_team",
 	"infantry":"infantry", "commander":"commander", "droneinfantry":"drone_infantry", "engineerinfantry":"engineer",
 	"technical":"technical", "technicalvehicle":"technical", "unarmoredtechnical":"technical",
 	"engineertechnical":"engineer_technical", "engineertechnicalvehicle":"engineer_technical",
@@ -42,6 +43,7 @@ const UNIT_TITLES := {
 const TEAM_PARTS := {"mediumreconuavteam":["uas_team_medium","recon"], "mediumattackuavteam":["uas_team_medium","attack"],
 	"longrangereconuavteam":["uas_team_large","recon"], "longrangeattackuavteam":["uas_team_large","attack"]}
 const BUILDING_NAMES := {"barracks":"barracks", "vehiclefactory":"vehicle_factory", "goldmine":"gold_mine",
+	"researchfacility":"research_facility",
 	"constructioncenter":"construction_center", "uavfactory":"uav_factory", "embassy":"embassy", "logisticscenter":"logistics_center", "militarytrainingcomplex":"training_complex",
 	"ironmine":"iron_mine", "steelmill":"steel_mill", "rareearthmine":"rare_earth_mine", "chipfactory":"chip_factory",
 	"oilwell":"oil_well", "refinery":"refinery", "oilrefinery":"refinery",
@@ -54,6 +56,15 @@ const BUILDING_NAMES := {"barracks":"barracks", "vehiclefactory":"vehicle_factor
 const SETTING_TABS := ["gameplaceholders","globalsettings"]
 static var setting_rows := {} # setting id -> "Tab!A<row>" where the last load read it
 const SETTING_LABELS := {
+	"woodlandmobilityresearchrp":"research_woodland_mobility_cost",
+	"sniperteamcostg":"equipment_sniper_cost",
+	"researchoutputrps":"research_output",
+	"machinegunresearchrp":"research_machine_gun_cost","shocktroopresearchrp":"research_shock_cost","raiderresearchrp":"research_raider_cost",
+	"grenaderesearchrp":"research_grenades_cost","specialistresearchrp":"research_specialist_cost","cqbresearchrp":"research_cqb_cost",
+	"fastroperesearchrp":"research_fast_rope_cost","airbornedroneresearchrp":"research_airborne_drones_cost","equipmentcapacityresearchrp":"research_capacity_cost","sniperresearchrp":"research_sniper_cost",
+	"researchtier1combatscore":"research_tier_1_score","researchtier2combatscore":"research_tier_2_score","researchtier3combatscore":"research_tier_3_score","researchtier4combatscore":"research_tier_4_score",
+	"machinegunequipmentcostg":"equipment_machine_gun_cost","bodyarmourequipmentcostg":"equipment_body_armour_cost","grenadecostgpersoldier":"equipment_grenades_cost",
+	"javelinequipmentcostg":"equipment_javelin_cost","stingerequipmentcostg":"equipment_stinger_cost","sniperequipmentcostg":"equipment_sniper_cost",
 	"militarytrainingcomplexupgradecostg":"complex_upgrade_cost", "militarytrainingcomplexupgradetimes":"complex_upgrade_seconds",
 	"laygunsseconds":"artillery_lay_seconds", "recovergunsseconds":"artillery_recover_seconds",
 	"uavsmallcapacitypermin":"uav_small_per_min", "uavmediumcapacitypermin":"uav_medium_per_min",

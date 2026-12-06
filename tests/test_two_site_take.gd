@@ -34,6 +34,7 @@ func open_fronts() -> void:
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	game.map_options = {"site":"blue_north","template":"fronts"}
 	root.add_child(game)
+	for faction: String in ["blue","red"]: game.forces.research[faction].completed.specialist = true # Service checks use unlocked launchers.
 	current_scene = game
 	game.set_physics_process(false)
 	game.set_process(false)

@@ -5,8 +5,9 @@ extends Node3D
 # frame, not per vertex: row = frame, three texels per bone. It is baked from the GLB clips on first use.
 const FPS := 24.0
 const STRIDE := 20 # floats per instance: transform 12, colour 4 (team tint), custom 4 (texture row)
-const CLIPS := ["idle_rifle","run_rifle","fire_rifle","idle_heavy","run_heavy","fire_heavy","idle","run","para_descent","para_land"]
-const LOOPS := ["idle_rifle","run_rifle","idle_heavy","run_heavy","idle","run","para_descent"]
+const CLIPS := ["idle_rifle","run_rifle","fire_rifle","idle_heavy","run_heavy","fire_heavy","idle","run","para_descent","para_land",
+	"throw_rifle","prone_deploy","prone_aim","prone_fire","prone_up","rope_slide"]
+const LOOPS := ["idle_rifle","run_rifle","idle_heavy","run_heavy","idle","run","para_descent","prone_aim","rope_slide"]
 const DIR := "res://assets/models/infantry/"
 const SOCKETS := ["Socket_Hand_R","Socket_Back"]
 
@@ -63,7 +64,7 @@ static func bake(host: Node) -> void:
 	material.shader = preload("res://world/infantry_crowd.gdshader")
 	material.set_shader_parameter("poses",poses)
 
-# loadout: [figure, hand item, back item] as GLB names; "" for an empty slot.
+# loadout: [figure, hand item, back item] as GLB names; "" for an empty slot, "|folded" for a weapon with its bipod up.
 static func mesh_for(loadout: Array, host: Node) -> ArrayMesh:
 	if meshes.has(loadout): return meshes[loadout]
 	var out := {"vertex":PackedVector3Array(),"normal":PackedVector3Array(),"uv":PackedVector2Array(),"paint":PackedFloat32Array(),"index":PackedInt32Array()}
@@ -77,10 +78,12 @@ static func mesh_for(loadout: Array, host: Node) -> ArrayMesh:
 	figure.free()
 	for i in SOCKETS.size():
 		if loadout[i+1] == "": continue
-		var item: Node3D = load(DIR+loadout[i+1]+".glb").instantiate()
+		var item: Node3D = load(DIR+loadout[i+1].trim_suffix("|folded")+".glb").instantiate()
 		host.add_child(item)
 		for part: MeshInstance3D in item.find_children("*","MeshInstance3D",true,false):
 			var local: Transform3D = item.global_transform.affine_inverse()*part.global_transform
+			if loadout[i+1].ends_with("|folded") and str(part.name).ends_with("_bipod"):
+				local.basis = Basis(Vector3.BACK,PI*0.5)*local.basis # Legs swing forward about the hinge.
 			_append(out,part,sockets[SOCKETS[i]][1]*local,sockets[SOCKETS[i]][0],null,xf)
 		host.remove_child(item)
 		item.free()

@@ -40,7 +40,7 @@ func _rules() -> void:
 	for product in units:
 		var spec: Dictionary = Data.PRODUCTS[product]
 		check(spec.cost == units[product][0] and spec.seconds == units[product][1] and spec.members == units[product][2] and spec.health == units[product][3],"%s matches the design sheet" % product)
-	check(Data.BUILDINGS.barracks.products == ["infantry","engineer","drone_infantry","mortar_60","mortar_81","mortar_120","commander"] and Data.BUILDINGS.vehicle_factory.products == ["technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams","ew_vehicle","breacher","s300"] and Data.BUILDINGS.artillery_factory.products == ["artillery_105","artillery_155"],"Each building lists its sheet products")
+	check(Data.BUILDINGS.barracks.products == ["infantry","engineer","drone_infantry","mortar_60","mortar_81","mortar_120","commander","sniper_team"] and Data.BUILDINGS.vehicle_factory.products == ["technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams","ew_vehicle","breacher","s300"] and Data.BUILDINGS.artillery_factory.products == ["artillery_105","artillery_155"],"Each building lists its sheet products")
 	check(not Data.BUILDINGS.has("mining_facility") and Data.BUILDINGS.gold_mine.inputs == ["Gold"] and Data.BUILDINGS.gold_mine.products == ["miner"] and Data.PRODUCTS.miner.building == "gold_mine" and Data.PRODUCTS.miner.cost == 100.0 and Data.PRODUCTS.miner.health == 300.0 and Data.PRODUCTS.bulldozer.cost == 150.0 and Data.PRODUCTS.bulldozer.health == 500.0 and Data.PRODUCTS.bulldozer.requires.is_empty(),"Bulldozer and Miner Vehicle match the sheet")
 	# Placement rules.
 	var economy := Economy.new()
@@ -183,6 +183,7 @@ func look_at_outpost(altitude: float) -> void:
 func _world() -> void:
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(game)
+	game.forces.research.blue.completed.specialist = true # Production/rearm fixture starts after its research unlock.
 	current_scene = game
 	game.set_physics_process(false)
 	await process_frame
@@ -376,7 +377,7 @@ func _world() -> void:
 	game._refresh()
 	view.refresh()
 	var buttons: Dictionary = view.product_buttons
-	check(buttons.keys() == ["infantry","engineer","drone_infantry","mortar_60","mortar_81","mortar_120","commander","infantry_javelin","infantry_sa7","infantry_jammer"],"Bar lists Barracks products and the three exclusive equipment options")
+	check(buttons.keys() == ["infantry","engineer","drone_infantry","mortar_60","mortar_81","mortar_120","commander","sniper_team","infantry_javelin","infantry_sa7","infantry_jammer"],"Bar lists Barracks products, Sniper Team and the three kit options")
 	check(buttons.infantry.text == "Infantry\n50g · 20s" and buttons.engineer.text == "Engineer Infantry\n50g · 20s","Cards show costs and times: %s" % buttons.infantry.text.replace("\n"," / "))
 	check(buttons.infantry_javelin.text == "Infantry + Javelin\n100g · 50s","Basic training includes the Javelin's additional 50g and 30s")
 	check(buttons.mortar_81.disabled and buttons.mortar_81.text.contains("Needs Barracks Level 2"),"81 mm mortar is locked at Barracks level one: %s" % buttons.mortar_81.text)

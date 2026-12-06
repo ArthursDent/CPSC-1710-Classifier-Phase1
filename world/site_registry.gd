@@ -47,6 +47,7 @@ func attach(forces) -> void:
 	for id: String in records:
 		records[id].diplomacy.team = team
 		var production = records[id].production
+		production.research = forces.research[production.side]
 		production.neighbours = records.keys().filter(func(other): return other != id).map(func(other): return records[other].production)
 		forces.site_economies[id] = records[id].economy
 		forces.site_fuel[id] = {"seconds":0.0,"empty":false}
@@ -64,6 +65,7 @@ func activate(game, id: String) -> void:
 	active = id
 	game.economy = record.economy
 	game.production_view.production = record.production
+	record.production.research = game.forces.research[record.diplomacy.side]
 	game.diplomacy = record.diplomacy
 	game.fuel = record.fuel
 	game.forces.home_site_id = id

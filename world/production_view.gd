@@ -24,12 +24,12 @@ const Rail = preload("res://campaign/rail.gd")
 const CELL_METRES := Field.CELL_SIZE*World.METRES_PER_UNIT # One engineer work fills one field cell.
 # Bulldozer build menu tabs (user, 2026-11-18): pick a category, then its buildings.
 const BUILD_CATEGORIES := {
-	"military":["barracks","vehicle_factory","helo_factory","air_factory","airstrip","artillery_factory","uav_factory","training_complex","construction_center"],
+	"military":["research_facility","barracks","vehicle_factory","helo_factory","air_factory","airstrip","artillery_factory","uav_factory","training_complex","construction_center"],
 	"economy":["gold_mine","iron_mine","steel_mill","rare_earth_mine","chip_factory","oil_well","refinery","munitions_foundry","logistics_center","embassy","road","pipeline","rail_station","rail_track"],
 	"defense":["antiair_battery","wall","trench","bunker","minefield"],
 }
 const CATEGORY_NAMES := {"military":"Military","economy":"Economy","defense":"Defense"}
-const BUILD_ORDER := ["barracks","vehicle_factory","helo_factory","air_factory","airstrip","antiair_battery","artillery_factory","uav_factory","training_complex","gold_mine","iron_mine","steel_mill","rare_earth_mine","chip_factory","oil_well","refinery","munitions_foundry","logistics_center","embassy","construction_center","rail_station"]
+const BUILD_ORDER := ["research_facility","barracks","vehicle_factory","helo_factory","air_factory","airstrip","antiair_battery","artillery_factory","uav_factory","training_complex","gold_mine","iron_mine","steel_mill","rare_earth_mine","chip_factory","oil_well","refinery","munitions_foundry","logistics_center","embassy","construction_center","rail_station"]
 const SELECT := Color("#f2d16b")
 const SLOT := Vector2(40,34) # One queue slot.
 const INFO_WIDTH := 150.0
@@ -132,6 +132,14 @@ var train_dest_id := ""
 var train_controls := {}
 var train_return: Variant = null
 var _shape := ""
+var research_panel = null
+
+func open_research(unit_id := "") -> void:
+	if research_panel == null:
+		research_panel = preload("res://world/research_view.gd").new()
+		research_panel.world = world
+		world.hud.add_child(research_panel)
+	research_panel.open(unit_id)
 const BAY_GAP := Production.BAY_GAP_M # Metres between a building front and its production bay.
 const RALLY_COLOR := Color("#f2d16b")
 
@@ -401,6 +409,7 @@ func _ghost_material(color: Color) -> StandardMaterial3D:
 
 # Drop every building view and selection (before a loaded game replaces the buildings).
 func reset() -> void:
+	if research_panel != null: research_panel.hide()
 	for id: String in nodes:
 		var view: Dictionary = nodes[id]
 		view.root.queue_free()
@@ -998,6 +1007,10 @@ func _update_aircraft(lead: Dictionary) -> void:
 
 func _update_orders() -> void:
 	var lead := _lead()
+	if drone_buttons.has("sniper_attachment"):
+		var attached: bool = lead.has("sniper_host")
+		drone_buttons.sniper_attachment.text = "Detach from\n"+String(lead.sniper_host) if attached else "Attach to nearest\nInfantry (within 12)"
+		drone_buttons.sniper_attachment.tooltip_text = "Consumes one squad equipment slot. The three-person team follows and fires independently. Ordering the team to move detaches it."
 	var name: String = Data.PRODUCTS.get(lead.get("variant",""),{}).get("name",lead.get("kind","").replace("_"," "))
 	if lead.get("sa7",false):
 		name += " + SA-7"
@@ -2691,6 +2704,23 @@ func _rebuild_bar() -> void:
 			_compact_cards("DroneGrid",4)
 		"orders":
 			_order_cards()
+			if _lead().get("variant","") == "sniper_team":
+				var attachment := _card("SniperAttachment","infantry",func():
+					var team := _lead()
+					var error: String = world.forces.detach_sniper(team.id) if team.has("sniper_host") else world.forces.attach_nearest_sniper_squad(team.id)
+					world.notify(error if error != "" else "Sniper attachment updated")
+					refresh())
+				drone_buttons["sniper_attachment"] = attachment
+			if _lead().get("helicopter",false):
+				for role: String in ["isr","fpv"]:
+					var drone := _card("Airborne_"+role,"drone_infantry",func():
+						var id: String = world.forces.launch_carried_drone(world.selected_id,role)
+						if id != "": world.select_unit(id)
+						else: world.notify("Needs Airborne Drone Operations, a Drone Infantry passenger and a hovering helicopter"))
+					drone.text = "Airborne\nLaunch "+role.to_upper()
+			if _lead().get("variant","") == "infantry":
+				var equipment := _card("InfantryEquipment","infantry",func(): open_research(world.selected_id))
+				equipment.text = "Infantry\nEquipment / Research"
 		"group": # A mixed formation still lays its guns and flies its drones (user, 2026-11-26).
 			_order_cards()
 			if _group().any(_is_squad):
@@ -2713,6 +2743,10 @@ func _rebuild_bar() -> void:
 				var cancel := _card("CancelSite",production.buildings[selected].kind,cancel_site)
 				cancel.text = "Cancel site\nrefund %dg" % Data.BUILDINGS[production.buildings[selected].kind].cost
 				drone_buttons["cancel_site"] = cancel
+				return
+			if production.buildings[selected].kind == "research_facility":
+				var research := _card("ResearchTree","research_facility",open_research)
+				research.text = "Open\nResearch Tree"
 				return
 			if production.buildings[selected].kind == "rail_station":
 				drone_buttons["buy_train"] = _card("BuyTrain","train",buy_train_at_station)
@@ -4546,6 +4580,9 @@ func _update_building() -> void:
 	if building.kind == "antiair_battery":
 		detail.text = "HP %d/%d · %s\nRange %d · %ds reload" % [building.hp,building.max_hp,staff,Data.PRODUCTS.s300.sheet.range,1.0/float(Data.PRODUCTS.s300.sheet.shots_per_second)]
 		detail.tooltip_text += "\nEngages all UAV sizes, largest first."
+	elif building.kind == "research_facility":
+		var research = world.forces.research[world.player_side()]
+		detail.text += "\nCombat score %d\n%s" % [floori(research.combat_score),"Idle: open the tree to choose research" if research.active == "" else "%s: %d / %d RP" % [research.NODES[research.active].name,floori(research.progress.get(research.active,0.0)),ceili(research.cost(research.active))]]
 	elif building.kind == "rail_station":
 		var st: Dictionary = world.forces.rail.stations.get(selected,{})
 		var inv: Dictionary = st.get("inventory",{})

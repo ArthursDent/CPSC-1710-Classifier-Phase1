@@ -2,7 +2,7 @@ extends RefCounted
 
 # Render-only building imports. Production still owns footprint,
 # selection, construction progress, health and queues.
-const KINDS := ["barracks","vehicle_factory","helo_factory","air_factory","antiair_battery","artillery_factory","uav_factory","training_complex","gold_mine","iron_mine","rare_earth_mine","steel_mill","chip_factory","oil_well","refinery","munitions_foundry","embassy","construction_center","rail_station","airstrip"]
+const KINDS := ["research_facility","barracks","vehicle_factory","helo_factory","air_factory","antiair_battery","artillery_factory","uav_factory","training_complex","gold_mine","iron_mine","rare_earth_mine","steel_mill","chip_factory","oil_well","refinery","munitions_foundry","embassy","construction_center","rail_station","airstrip"]
 static var scenes := {}
 static var foundation_paint: StandardMaterial3D
 
@@ -19,6 +19,9 @@ static func create(parent: Node3D, footprint: Vector3, ground_offset: float, kin
 	var shell: Node3D = scenes[kind].instantiate()
 	shell.name = "BuildingShell"
 	root.add_child(shell)
+	if kind == "research_facility":
+		for player: AnimationPlayer in shell.find_children("*","AnimationPlayer",true,false):
+			if player.has_animation("Animation"): player.play("Animation")
 	# Authored in metres about the ground origin; preserve roof equipment and aprons outside the footprint.
 	# Rail Station keeps 0 rotation so its X -10..24, Z -32..32 yard aligns with its track centreline along local Z.
 	shell.rotation.y = 0.0 if kind == "rail_station" else PI # Blender +Y front becomes the production bay's +Z.

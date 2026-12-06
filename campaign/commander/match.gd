@@ -185,6 +185,9 @@ func _init(config: Dictionary) -> void:
 		blue_diplomacy = game.diplomacy
 	else:
 		forces = Forces.new()
+	if human_mode:
+		production.research = forces.research[forces.controlled_side]
+		red_production.research = forces.research.red
 	forces.theatre = true
 	forces.set_drone_economy(blue_economy)
 	forces.combat_rng.seed = match_seed

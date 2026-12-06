@@ -28,6 +28,7 @@ func make(site: String, product: String, at: Vector2) -> Dictionary:
 var rearm := {}
 
 func barracks_checks(faction: String, S: Dictionary, N: Dictionary, squad: Dictionary, barracks: Dictionary) -> void:
+	game.forces.research[faction].completed.specialist = true # Physical-service fixture, after research.
 	var south: String = faction+"_south"
 	var barracks_id: String = barracks.id
 	game.select_unit(squad.id)

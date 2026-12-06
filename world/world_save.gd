@@ -8,13 +8,14 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 123 # Vehicle Factory levels; 122 HE shells in flight; 121 81/120 mm mortars; 120 leaderless commander flank scripts; 119 added C-130 paradrops/Airstrips, 118 added 60 mm mortar crews. No migration.
+const VERSION := 126 # Vehicle woodland research; no migration.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces
 	var economy = game.economy
 	return {
 		"version": VERSION,
+		"research":{"blue":forces.research.blue.export_state(),"red":forces.research.red.export_state()},
 		"scenario":game.scenario_state(),
 		"sites":game.registry.export_state(forces.site_fuel) if "registry" in game and game.registry != null else {},
 		"capture_points":game.capture_points.export_state() if "capture_points" in game and game.capture_points != null else [],
@@ -63,6 +64,11 @@ static func restore(game, data: Variant) -> String:
 		return "Not a world save"
 	if data.get("version",-1) != VERSION:
 		return "Save version %s is not supported" % data.get("version","?")
+	if not data.get("research") is Dictionary or not data.research.has_all(["blue","red"]):
+		return "Save is missing faction research"
+	for faction: String in ["blue","red"]:
+		var research_error: String = preload("res://campaign/research.gd").state_error(data.research[faction])
+		if research_error != "": return research_error
 	var scenario_error: String = game.scenario_error(data.get("scenario"))
 	if scenario_error != "": return scenario_error
 	for key: String in ["units","enemies","neutrals","remembered","structures","structure_positions","wall_axes","piece_poses","shell_effects","rounds","combat_clock","combat_rng","work_sites","road_cells","bridge_cells","rail","hostile_buildings","next_number","economy","production","diplomacy","mining","fuel","camera","player_kills","capture_points"]:
@@ -89,6 +95,8 @@ static func restore(game, data: Variant) -> String:
 			else:
 				game.commander = controller.new({"scenario":"economy","world":game,"provider":initial_provider,"record":false})
 	var forces = game.forces
+	forces.research.blue.import_state(data.research.blue)
+	forces.research.red.import_state(data.research.red)
 	forces._units = data.units.duplicate(true)
 	forces._enemies = data.enemies.duplicate(true)
 	forces._neutrals = data.neutrals.duplicate(true)

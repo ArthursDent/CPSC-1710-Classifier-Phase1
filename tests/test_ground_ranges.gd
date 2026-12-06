@@ -10,7 +10,7 @@ const Match = preload("res://campaign/commander/match.gd")
 const Scripted = preload("res://campaign/commander/scripted_commander.gd")
 const Diplomacy = preload("res://campaign/diplomacy.gd")
 const Orders = preload("res://campaign/commander/orders.gd")
-const AFFECTED := ["infantry","engineer","technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams"]
+const AFFECTED := ["infantry","sniper_team","engineer","technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams"]
 const AT := Vector2(350,60)
 var failures := 0
 var game

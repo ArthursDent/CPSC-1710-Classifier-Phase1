@@ -41,7 +41,7 @@ func _run() -> void:
 		var shell: Node3D = model.get_node("BuildingShell")
 		var expected_yaw := 0.0 if kind == "rail_station" else PI
 		check(shell.scale == Vector3.ONE and is_equal_approx(absf(shell.rotation.y),expected_yaw),"Metre scale and production-facing import for "+kind)
-		check(shell.find_children("*","MeshInstance3D",true,false).size() == 1,"Single atlas mesh for "+kind)
+		check(shell.find_children("*","MeshInstance3D",true,false).size() == (2 if kind == "research_facility" else 1),"Expected mesh count (research dish moves separately) for "+kind)
 	var complex_id: String = ids.training_complex
 	view.select(complex_id)
 	view.refresh()

@@ -235,6 +235,10 @@ func _real_workbook() -> void:
 	check(Balance.load_workbook(),"Real workbook loads: %s" % [Balance.warnings])
 	check_combat_settings(Data.SETTINGS,"Real workbook")
 	check_strategy_balance("Real workbook")
+	for id: String in ["research_output","research_machine_gun_cost","research_shock_cost","research_raider_cost","research_grenades_cost","research_specialist_cost","research_cqb_cost","research_fast_rope_cost","research_airborne_drones_cost","research_capacity_cost","research_sniper_cost","research_tier_1_score","research_tier_2_score","research_tier_3_score","research_tier_4_score","equipment_machine_gun_cost","equipment_body_armour_cost","equipment_grenades_cost","equipment_javelin_cost","equipment_stinger_cost","equipment_sniper_cost"]:
+		check(Balance.setting_rows.has(id),"Real workbook contains research setting "+id)
+	check(Balance.setting_rows.has("research_woodland_mobility_cost") and Data.SETTINGS.research_woodland_mobility_cost == 60,"Vehicle research workbook cost loads")
+	check(Data.BUILDINGS.research_facility.cost == 250 and Data.BUILDINGS.research_facility.seconds == 60,"Research Facility workbook row loads")
 	for id: String in COMBAT_KEYS:
 		check(Balance.setting_rows.has(id),"Real workbook contains numeric combat setting %s" % id)
 	check(Data.BUILDINGS.embassy.cost == 250.0 and Data.BUILDINGS.embassy.seconds == 30.0 and Data.BUILDINGS.embassy.health == 600.0,

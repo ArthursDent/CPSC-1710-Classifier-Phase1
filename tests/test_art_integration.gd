@@ -140,6 +140,60 @@ func _run() -> void:
 	var foe_jav_vis = game.enemy_nodes[foe_jav_id].members[0].get_child(0)
 	check(foe_eng_vis.loadout()[2] == "engineer_pack","Hostile engineer gets role pack")
 	check(foe_jav_vis.loadout()[1] == "javelin_launcher","Hostile Javelin squad gets launcher")
+	# Tech-tree equipment: figures, weapons, prone, grenade throw and fast-rope.
+	var kit_id: String = f.add_product("infantry",Vector2(300,244))
+	var kit: Dictionary = f._units[kit_id]
+	kit["equipment"] = ["machine_gun","body_armour","grenades","sniper"]
+	kit["grenades_ammo"] = 12
+	var team_id: String = f.add_product("sniper_team",Vector2(292,244))
+	game._sync_units(0.0)
+	var team: Array = game.unit_nodes[team_id].members.map(func(m): return m.get_child(0))
+	var squad: Array = game.unit_nodes[kit_id].members.map(func(m): return m.get_child(0))
+	check(squad[0].loadout() == ["rifleman_armour","rifle","grenade_pouches"],"Armoured riflemen carry grenade pouches")
+	check(squad[1].loadout()[1] == "machine_gun" and squad[1].motion == "prone_deploy","Stationary gunner deploys prone, bipod down")
+	check(team.size() == 3 and team.all(func(v): return v.loadout()[0] == "ghillie_sniper") and team[0].loadout()[1] == "sniper_rifle" and team[1].loadout()[1] == "spotting_scope","Sniper Team is three ghillie soldiers")
+	check(squad[2].loadout()[0] == "rifleman_armour","A host squad listing the sniper keeps its own uniforms")
+	for figure in squad: figure.update_motion(false,true,0,3.5)
+	check(squad[1].motion == "prone_aim","Deploy ends in the prone aim")
+	squad[1].update_motion(false,true,1,0.016)
+	check(squad[1].motion == "prone_fire","Prone gunner fires lying down")
+	kit.grenades_ammo = 11
+	game._sync_units(0.1)
+	check(squad.any(func(v): return v.motion == "throw_rifle"),"A spent grenade plays one throw")
+	crowd._process(0.0)
+	check(crowd.batches.has(squad[1].loadout()),"Crowd builds the machine-gun loadout")
+	var folded: ArrayMesh = crowd.mesh_for(["rifleman","machine_gun|folded",""],crowd)
+	check(folded.get_aabb() != crowd.mesh_for(["rifleman","machine_gun",""],crowd).get_aabb(),"Carried gun folds its bipod")
+	kit.destination = kit.position+Vector2(20,0)
+	game._sync_units(0.1)
+	check(squad[1].motion == "prone_up" and squad[1].loadout()[1] == "machine_gun|folded","Moving off gets the gunner up")
+	kit.destination = null
+	kit.equipment = []
+	game._sync_units(0.1)
+	check(squad[1].loadout() == ["rifleman","rifle",""],"Removed equipment leaves a plain rifleman")
+	var heli_id: String = f.add_product("chinook",Vector2(300,232))
+	var heli: Dictionary = f._units[heli_id]
+	heli["landed"] = false
+	var rider_id: String = f.add_product("infantry",Vector2(300,232))
+	var rider: Dictionary = f._units[rider_id]
+	f._units.erase(rider_id)
+	heli["cargo"] = [rider]
+	game._sync_units(0.0)
+	heli.cargo = []
+	rider.position = Vector2(309,232)
+	f._units[rider_id] = rider
+	game._sync_units(0.0)
+	game._sync_units(1.0)
+	var first_man: Node3D = game.unit_nodes[rider_id].members[0]
+	check(first_man.get_child(0).motion == "rope_slide" and first_man.position.y > 5.0,"Hover unload slides soldiers down the rope")
+	check(game.unit_nodes[heli_id].members[0].find_child("FastRope",true,false) != null,"Helicopter drops its ropes")
+	await capture("fast-rope",Vector2(302,232),110.0)
+	for i in 120: game._sync_units(0.1)
+	check(not game.unit_nodes[rider_id].has("rope") and first_man.get_child(0).motion == "idle_rifle" and first_man.position.y < 5.0,"Squad reforms on the ground")
+	await process_frame
+	check(game.unit_nodes[heli_id].members[0].find_child("FastRope",true,false) == null,"Ropes go when the last soldier is down")
+	for id: String in [kit_id,team_id,heli_id,rider_id]: f._units.erase(id)
+	game._sync_units(0.0)
 	# Defensive works (Package 6): non-duplicating wall posts & perimeter minefield markers + enemy fog hiding.
 	var work_view = game.production_view
 	var wall_base := Field.fine_key(f._units[eng_id].position+Vector2(30,0))

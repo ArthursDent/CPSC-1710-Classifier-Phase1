@@ -159,7 +159,249 @@ func world() -> void:
 	current_scene = null
 	await process_frame
 func run() -> void:
+	research_rules()
+	research_effects()
+	vehicle_research()
 	rules()
 	await world()
 	if failures == 0: print("PASS: training rules, queue profiles, field retraining, world controls and save")
 	quit(0 if failures == 0 else 1)
+
+func vehicle_research() -> void:
+	var f := Forces.new()
+	f.theatre = true
+	var points := {}
+	for y in range(180,401,5):
+		for x in range(200,751,5):
+			var at := Vector2(x,y)
+			var ground: String = f._terrain(at)
+			if ground in ["Woods","Open","Road"] and not points.has(ground): points[ground] = at
+	check(points.size() == 3,"Vehicle research fixture has woodland, road and open ground")
+	if points.size() != 3: return
+	for product: String in ["technical","bmp2","bradley","abrams","cargo_truck","bulldozer","miner","artillery_105","artillery_155","infantry","mortar_60","chinook","c130"]:
+		for side: String in ["blue","red"]:
+			var id: String = f.add_product(product,points.Woods) if side == "blue" else f.add_enemy_product(product,points.Woods)
+			var u: Dictionary = f._units[id] if side == "blue" else f._enemies[id]
+			for ground: String in points:
+				var distances := []
+				for unlocked: bool in [false,true]:
+					f.research[side].completed.woodland_mobility = unlocked
+					u.position = points[ground]
+					u.destination = u.position+Vector2(5,0)
+					u.route = PackedVector2Array([u.destination])
+					f._advance(u,0.01)
+					distances.append(u.position.distance_to(points[ground]))
+				var boosted: bool = ground == "Woods" and product not in ["infantry","mortar_60","chinook","c130"]
+				check(distances[0] > 0 and is_equal_approx(distances[1],distances[0]*(2 if boosted else 1)),"Woodland Mobility terrain/class rule: "+side+" "+product+" "+ground)
+			f.research[side].completed.erase("woodland_mobility")
+
+func research_rules() -> void:
+	var Research = preload("res://campaign/research.gd")
+	var r = Research.new()
+	check(r.select("shock").begins_with("Needs Machine"),"Research prerequisite enforced")
+	check(r.select("machine_gun") == "","Starting research has no combat gate")
+	r.step(20,1)
+	r.select("")
+	r.step(50,1)
+	check(r.progress.machine_gun == 20,"Paused research keeps progress and banks no output")
+	r.select("machine_gun")
+	r.step(40,1)
+	check(r.has("machine_gun") and r.active == "","Project completes at its point cost")
+	check(r.select("shock").contains("500 combat"),"Tier two combat gate")
+	r.combat_score = 500
+	r.select("shock")
+	r.step(15,1)
+	r.select("raider")
+	r.step(10,1)
+	r.select("shock")
+	check(r.progress.shock == 15 and r.progress.raider == 10,"Branch switching retains both projects")
+	var restored = Research.new()
+	restored.import_state(r.export_state())
+	check(restored.active == "shock" and restored.progress == r.progress and restored.combat_score == 500,"Research state round trips")
+	r.combat_score = 3000
+	r.completed.specialist = true
+	check(r.select("capacity") == "","Capacity needs Specialist Weapons, not its tier-three siblings")
+	r.completed.airborne_drones = true
+	check(r.select("sniper") == "","Sniper needs Airborne Drone Operations, not Fast-Rope")
+	var f := Forces.new()
+	f.theatre = true
+	var p := Production.new()
+	var e := Economy.new()
+	e.gold = 5000
+	f.drone_economy = e
+	var barracks := p.add_building("barracks",Vector2(300,300),true)
+	var lab := p.add_building("research_facility",Vector2(320,300),true)
+	f.set_world_buildings(p.buildings)
+	check(p.requirement_error("research_facility") == "One Research Facility per faction","Only one research facility")
+	var rifle := f.add_product("infantry",Vector2(300,310))
+	var enemy := f.add_enemy_product("infantry",Vector2(700,310))
+	check(f.select_research("blue","machine_gun") == "","Operational lab starts research")
+	f.step(20)
+	p.buildings[lab].workers = 0
+	f.step(10)
+	check(is_equal_approx(f.research.blue.progress.machine_gun,20),"Unstaffed lab pauses research")
+	p.buildings[lab].workers = 20
+	f.step(40)
+	check(f.research.blue.has("machine_gun") and not f.research.red.has("machine_gun"),"One RP per simulation second, faction isolated")
+	var before: float = e.gold
+	check(f.purchase_equipment(rifle,"machine_gun") == "" and e.gold == before-50,"One machine gun purchased per squad, not per soldier")
+	f._step_infantry_equipment(29.9)
+	check(not f._units[rifle].get("equipment",[]).has("machine_gun"),"First equipment training takes 30 seconds")
+	f._step_infantry_equipment(0.1)
+	check("machine_gun" in f.equipment_items(f._units[rifle]),"Trained equipment fitted")
+	f._step_infantry_equipment(3)
+	check(is_equal_approx(f.infantry_damage_multiplier(f._units[rifle],f._enemies[enemy]),1.5),"Deployed machine gun adds 50% personnel damage")
+	f.research.blue.completed.shock = true
+	check(f.equipment_error(rifle,"body_armour") == "All equipment slots occupied","Armour shares squad equipment slot")
+	f.research.blue.completed.capacity = true
+	check(f.purchase_equipment(rifle,"body_armour") == "","Capacity permits second distinct item")
+	f._step_infantry_equipment(30)
+	check(f.equipment_items(f._units[rifle]).size() == 2,"Two squad items equipped")
+	check(is_equal_approx(f.infantry_damage_multiplier(f._enemies[enemy],f._units[rifle]),0.9),"Body armour reduces incoming infantry fire")
+	f.credit_research_damage(f._enemies[enemy],99999,rifle)
+	check(f.research.blue.combat_score == float(f._enemies[enemy].hp)*2,"Infantry score caps at remaining enemy HP and doubles")
+	var score: float = f.research.blue.combat_score
+	f.credit_research_damage(f._units[rifle],100,rifle)
+	f.credit_research_damage(p.buildings[lab],100,enemy)
+	check(f.research.blue.combat_score == score and f.research.red.combat_score == 0,"Friendly damage and structures give no score")
+	f.remove_equipment(rifle,"machine_gun")
+	f.remove_equipment(rifle,"body_armour")
+	f.research.blue.completed.grenades = true
+	before = e.gold
+	check(f.purchase_equipment(rifle,"grenades") == "" and e.gold == before-3*Forces.Combat.alive_members(f._units[rifle]),"Grenades bought per living soldier")
+	f._step_infantry_equipment(30)
+	check(f._units[rifle].grenades_ammo == Forces.Combat.alive_members(f._units[rifle]),"One grenade per soldier")
+	p.research = f.research.blue
+	check(p.queue_error(barracks,"sniper_team",e.gold) == "Research Sniper Equipment","Standalone Sniper Team recruitment is research gated")
+	f.research.blue.completed.sniper = true
+	check(p.queue(barracks,"sniper_team",e),"Unlocked Barracks recruits a standalone Sniper Team")
+	var recruits: Array = p.step(30,null,e)
+	check(recruits.size() == 1 and recruits[0].product == "sniper_team","Sniper Team finishes its 30-second recruitment queue")
+	var red_p := Production.new()
+	red_p.side = "red"
+	red_p.id_prefix = "RED_"
+	red_p.add_building("research_facility",Vector2(740,310),true)
+	red_p.add_building("barracks",Vector2(750,310),true)
+	for building: Dictionary in red_p.buildings.values(): f.add_enemy_structure(building)
+	check(f.select_research("red","machine_gun") == "","Opposing faction can select research at its own facility")
+	f.step(60)
+	check(f.research.red.has("machine_gun"),"Enemy structures advance the opposing faction's research")
+	f.controlled_side = "red"
+	f.red_drone_economy = Economy.new()
+	f.red_drone_economy.gold = 500
+	check(f.purchase_equipment(enemy,"machine_gun") == "","Red infantry buys its own squad equipment")
+	f._step_infantry_equipment(30)
+	check("machine_gun" in f.equipment_items(f._enemies[enemy]),"Both factions complete equipment training")
+
+func research_effects() -> void:
+	var f := Forces.new()
+	f.theatre = true
+	var p := Production.new()
+	p.add_building("barracks",Vector2(300,300),true)
+	f.set_world_buildings(p.buildings)
+	var e := Economy.new()
+	e.gold = 5000
+	e.stockpiles["advanced_munitions"] = 5
+	e.stockpiles["uas_small_isr"] = 5
+	f.drone_economy = e
+	var id := f.add_product("infantry",Vector2(300,310))
+	var foe := f.add_enemy_product("infantry",Vector2(305,310))
+	var u: Dictionary = f._units[id]
+	var target: Dictionary = f._enemies[foe]
+	f.research.blue.completed.cqb = true
+	check(is_equal_approx(f.infantry_damage_multiplier(u,target),1.25),"CQB applies inside quarter range")
+	target.position = Vector2(700,310)
+	check(f.infantry_damage_multiplier(u,target) == 1.0,"CQB leaves distant fire alone")
+	f.research.blue.completed.sniper = true
+	var reach: float = f.direct_reach(u)
+	var workers: float = e.working_age
+	check(f.purchase_equipment(id,"sniper") == "" and e.working_age == workers-3,"Sniper team recruitment takes three personnel")
+	f._step_infantry_equipment(30)
+	var sniper_id: String = u.get("sniper_team","")
+	check(sniper_id != "" and f._units.has(sniper_id),"Recruitment creates a separately selectable attached Sniper Team")
+	var sniper: Dictionary = f._units[sniper_id]
+	check(sniper.members == 3 and sniper.max_hp == 75,"Sniper Team has three members and its own health")
+	check(f.direct_reach(sniper) == reach*2 and f.direct_reach(u) == reach and f.sniper_detection(sniper) == 0.25,"Only the Sniper Team gains doubled range and concealment")
+	sniper.destination = sniper.position+Vector2(10,0)
+	check(f.sniper_detection(sniper) == 0.5,"Moving Sniper Team halves detection distance")
+	sniper.destination = null
+	sniper.sniper_fired = 0
+	f.combat_clock = 4.99
+	check(f.sniper_detection(sniper) == 1.0,"Firing reveals Sniper Team for five seconds")
+	f.combat_clock = 5
+	check(f.sniper_detection(sniper) == 0.25,"Sniper camouflage returns after five seconds")
+	u.destination = u.position+Vector2(30,0)
+	u.position += Vector2(15,0)
+	f._step_sniper_teams()
+	check(sniper.destination != null,"Attached team follows a moving infantry squad")
+	u.destination = null
+	u.position -= Vector2(15,0)
+	f.remove_equipment(id,"sniper")
+	check(f._units.has(sniper_id) and not sniper.has("sniper_host") and "sniper" not in f.equipment_items(u),"Detaching preserves the team and frees the squad slot")
+	check(f.attach_sniper(sniper_id,id) == "","An existing team reattaches without another purchase")
+	f.submit_move(sniper_id,sniper.position+Vector2(5,0))
+	check(not sniper.has("sniper_host") and not u.has("sniper_team"),"Independent Sniper Team move order detaches it")
+	f.research.blue.completed.specialist = true
+	check(f.purchase_equipment(id,"javelin") == "","Specialist unlocks Javelin")
+	f._step_infantry_equipment(30)
+	check(u.javelin and u.javelin_ammo == 1,"One Javelin launcher and round per squad")
+	u.javelin_ammo = 0
+	check(f.ground_secondary(u,target.position).is_empty(),"Empty Javelin cannot fire")
+	check(f.resupply_equipment(id) == "" and u.javelin_ammo == 1 and e.stockpiles.advanced_munitions == 4,"Depot resupply consumes munitions")
+	f.remove_equipment(id,"javelin")
+	f.research.blue.completed.grenades = true
+	f.purchase_equipment(id,"grenades")
+	f._step_infantry_equipment(30)
+	target.position = u.position+Vector2(1,0)
+	u.hp = 10000 # This blast also hits nearby friendly infantry.
+	u.max_hp = 10000
+	var hp: float = target.hp
+	var ammo: int = u.grenades_ammo
+	f._fire(u,target,"blue",0,reach)
+	check(target.hp == hp-50 and u.grenades_ammo == ammo-1,"Grenade removes 50 HP inside five metres and consumes a grenade")
+	f._enemies.clear()
+	var helo := f.add_product("chinook",Vector2(400,300))
+	var drone_squad := f.add_product("drone_infantry",Vector2(400,300))
+	var carrier: Dictionary = f._units[helo]
+	carrier.landed = true
+	f._board(drone_squad,helo)
+	carrier.landed = false
+	check(f.launch_carried_drone(helo,"isr") == "","Airborne drone operations requires research")
+	f.research.blue.completed.airborne_drones = true
+	var drone := f.launch_carried_drone(helo,"isr")
+	check(drone != "" and not f.drone_operator(drone_squad,f._units).is_empty(),"Hovering carrier launches passenger ISR after research")
+	if drone != "":
+		f._step_drones(0.1)
+		check(f._units.has(drone),"Carried operator keeps drone airborne")
+		f.recall_drone(drone)
+		f._step_drones(0.1)
+		check(not f._units.has(drone) and carrier.cargo[0].drones.is_empty(),"Passenger recovers drone at carrier")
+	f.research.blue.completed.raider = true
+	check(f.unload(helo) == "","Raider helicopter assault unloads from hover on open ground")
+	var woods := Vector2.INF
+	for y in range(180,401,10):
+		for x in range(350,751,10):
+			var at := Vector2(x,y)
+			if f._terrain(at) == "Woods":
+				woods = at
+				break
+		if woods.is_finite(): break
+	check(woods.is_finite(),"Woodland test point exists")
+	carrier.landed = true
+	f._board(drone_squad,helo)
+	carrier.landed = false
+	carrier.position = woods
+	check(f.unload(helo) != "","Raider alone cannot fast-rope into woodland")
+	f.research.blue.completed.fast_rope = true
+	check(f.unload(helo) == "","Fast-Rope permits woodland hovering insertion")
+	u.position = woods
+	u.destination = woods+Vector2(5,0)
+	u.route = PackedVector2Array([u.destination])
+	f.research.blue.completed.erase("raider")
+	f._advance(u,0.01)
+	var normal: float = u.position.distance_to(woods)
+	u.position = woods
+	u.route = PackedVector2Array([u.destination])
+	f.research.blue.completed.raider = true
+	f._advance(u,0.01)
+	check(is_equal_approx(u.position.distance_to(woods),normal*1.25),"Raider increases woodland infantry movement by 25 percent")

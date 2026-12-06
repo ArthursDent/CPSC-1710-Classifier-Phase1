@@ -11,7 +11,7 @@ static func sheet(unit: Dictionary) -> Dictionary:
 # Manned aircraft (planning/air-units.md): the S300 and Anti-Air Battery engage every aircraft, the SA-7 helicopters only.
 static func can_hit(shooter: Dictionary, target: Dictionary) -> bool:
 	if target.get("aircraft",false):
-		return not shooter.get("sa7",false) or target.get("variant","") in ["chinook","apache"]
+		return not shooter.get("sa7",false) or shooter.has("stinger_ammo") or target.get("variant","") in ["chinook","apache"]
 	return target.get("drone_role","") != ""
 
 static func sight(unit: Dictionary) -> float:
@@ -29,6 +29,7 @@ static func step(delta: float, forces) -> void:
 		for shooter: Dictionary in shooters:
 			var spec := sheet(shooter)
 			if spec.is_empty() or shooter.hp <= 0.0 or float(shooter.get("build_remaining",0.0)) > 0.0: continue
+			if shooter.has("stinger_ammo") and int(shooter.stinger_ammo) <= 0: continue
 			shooter["aa_cooldown"] = maxf(0.0,float(shooter.get("aa_cooldown",0.0))-delta)
 			if shooter.aa_cooldown > 0.0 or shooter.get("disengage",false): continue
 			var best: Dictionary = {}
@@ -53,7 +54,10 @@ static func step(delta: float, forces) -> void:
 			shooter["aa_cooldown"] = 1.0/maxf(0.001,float(spec.shots_per_second))
 			var launchers := 1 if shooter.get("sa7",false) else 4
 			var strength := clampf(float(shooter.hp)/maxf(0.001,float(shooter.max_hp)),0.0,1.0)
-			best.hp -= float(spec.attack)*launchers*strength*training
+			var amount := float(spec.attack)*launchers*strength*training
+			forces.credit_research_damage(best,amount,shooter.id)
+			best.hp -= amount
+			if shooter.has("stinger_ammo"): shooter.stinger_ammo = maxi(0,int(shooter.stinger_ammo)-1)
 			forces.shots.append({"id":shooter.id,"from":shooter.position,"to":best.position,"side":side,"remaining":0.35,
 				"anti_air":true,"observed":side == "blue" or forces._visible.has(shooter.id)})
 			if best.hp <= 0.0:

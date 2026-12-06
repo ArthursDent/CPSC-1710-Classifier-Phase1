@@ -27,6 +27,7 @@ var _next_number := 1
 var id_prefix := "" # "R" for the enemy commander's base, so its ids never clash with the player's.
 var home_site_id := ""
 var side := "blue"
+var research = null # Shared by every site of this faction; linked by the world.
 var oil := OilNetwork.new()
 # True for the player's sites (planning/logistics-center.md): factories use only their own stores and producers hold
 # their output for Cargo Trucks. False (the enemy commander, spectator games, rule tests) keeps instant site stock.
@@ -510,6 +511,10 @@ func missing_requirements(kind: String) -> Array[String]:
 func requirement_error(kind: String) -> String:
 	if not Data.BUILDINGS.has(kind):
 		return "Unknown building"
+	if kind == "research_facility":
+		for site in [self]+neighbours:
+			if site.side == side and site.buildings.values().any(func(b): return b.kind == kind):
+				return "One Research Facility per faction"
 	var missing := missing_requirements(kind)
 	if not missing.is_empty():
 		return "Needs %s" % ", ".join(missing)
@@ -529,6 +534,7 @@ func queue_error(id: String, product: String, gold: float, stockpiles: Dictionar
 		return "Unknown"
 	var building: Dictionary = buildings[id]
 	var spec: Dictionary = Data.PRODUCTS[product]
+	if spec.has("research") and research != null and not research.has(spec.research): return "Research Sniper Equipment"
 	if building.build_remaining > EPSILON:
 		return "Under construction"
 	if building.kind not in spec.get("buildings",[spec.building]):
@@ -626,6 +632,7 @@ static func kit_munitions(kit: String) -> int:
 	return 1 if kit == "sa7" else 0
 
 func kit_queue_error(kit: String, id: String, gold: float, stockpiles: Dictionary = {}, population: float = INF) -> String:
+	if research != null and kit in ["javelin","sa7"] and not research.has("specialist"): return "Research Specialist Weapons"
 	var building: Dictionary = buildings.get(id,{})
 	if building.is_empty() or building.kind != "barracks":
 		return "Wrong building"
@@ -857,8 +864,10 @@ func _foundry_ready(building: Dictionary, recipe: Dictionary, economy) -> bool:
 		return int(Hauling.stored(building,good) if hauled and good != "fuel" else economy.stockpiles.get(good,0)) >= int(recipe[good]))
 
 func kit_training_error(kit: String, unit_id: String, forces, gold: float, stockpiles: Dictionary = {}) -> String:
+	if research != null and kit in ["javelin","sa7"] and not research.has("specialist"): return "Research Specialist Weapons"
 	var unit: Dictionary = forces.controlled_units().get(unit_id,{})
 	var label: String = forces.KITS[kit]
+	if unit.has("equipment_order"): return "Equipment training in progress"
 	if float(unit.get("training_remaining",0.0)) > EPSILON:
 		return "Squad training in progress"
 	if unit.is_empty() or unit.get("variant","") != "infantry":

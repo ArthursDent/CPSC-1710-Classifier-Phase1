@@ -9,13 +9,15 @@ extends RefCounted
 # "sheet" keeps the unmodelled columns (range/observation/armor are in the sheet's
 # units, ~4 per map unit) so later rebalancing starts from the source numbers.
 const DEFAULT_BUILDINGS := {
+	"research_facility": {"name":"Research Facility", "cost":250.0, "seconds":60.0, "health":600.0, "size":Vector3(26,9,20),
+		"color":Color("#597d85"), "inputs":["Gold","Personnel"], "products":[], "placeholder":true},
 	"artillery_factory": {"name":"Artillery Facility", "cost":500.0, "seconds":60.0, "health":1000.0, "size":Vector3(32,10,20),
 		"color":Color("#8a7d5f"), "inputs":["Gold","Personnel","Steel"], "products":["artillery_105","artillery_155"]},
 	"munitions_foundry": {"name":"Advanced Munitions Foundry", "cost":400.0, "seconds":60.0, "health":800.0, "size":Vector3(26,12,20),
 		"color":Color("#786750"), "inputs":["Gold"], "products":[], "requires":["steel_mill","chip_factory","refinery"]},
 	"barracks": {"name":"Barracks", "cost":100.0, "seconds":30.0, "health":600.0, "size":Vector3(26,9,16),
 		"color":Color("#7b8a63"), "inputs":["Gold","Personnel"],
-		"products":["infantry","engineer","drone_infantry","mortar_60","mortar_81","mortar_120","commander"]},
+		"products":["infantry","engineer","drone_infantry","mortar_60","mortar_81","mortar_120","commander","sniper_team"]},
 	"vehicle_factory": {"name":"Vehicle Factory", "cost":400.0, "seconds":60.0, "health":1000.0, "size":Vector3(32,10,20),
 		"color":Color("#8a7d5f"), "inputs":["Gold","Personnel","Steel"],
 		"products":["technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams","ew_vehicle","breacher","s300"]},
@@ -184,6 +186,9 @@ const DEFAULT_PRODUCTS := {
 	"infantry": {"name":"Infantry", "cost":50.0, "seconds":20.0, "building":"barracks", "requires":[],
 		"sim":{"kind":"rifle"}, "members":12, "health":300.0, "personnel":12,
 		"sheet":{"weapon":"Rifle","damage":"Non-armor-piercing","attack":4,"rate":"1.25 per second","shots_per_second":1.25,"armor":"unarmored","range":400,"observation":600,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50,"suppression":1}},
+	"sniper_team": {"name":"Sniper Team", "cost":100.0, "seconds":30.0, "building":"barracks", "requires":[], "research":"sniper", "placeholder":true,
+		"sim":{"kind":"rifle"}, "members":3, "health":75.0, "personnel":3,
+		"sheet":{"weapon":"Sniper rifle","damage":"Non-armor-piercing","attack":4,"shots_per_second":1.25,"armor":"unarmored","range":400,"observation":600,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50,"suppression":1}},
 	"drone_infantry": {"name":"Drone Infantry", "cost":75.0, "seconds":40.0, "building":"barracks", "requires":["uav_factory"],
 		"sim":{"kind":"rifle","drone":true}, "members":4, "health":160.0, "personnel":8,
 		"sheet":{"weapon":"FPV drone","damage":"Armor-piercing","attack":125,"rate":"1 in air at a time","shots_per_second":1.0,"armor":"unarmored","range":1200,"observation":1500,"targets":"All types","armor_pen":50}},
@@ -260,6 +265,14 @@ static var WORKS: Dictionary = DEFAULT_WORKS.duplicate(true)
 
 # Placeholder game settings, from the workbook's "Game Placeholders" tab when it has them.
 const DEFAULT_SETTINGS := {
+	"research_output":1.0,
+	"research_woodland_mobility_cost":60.0,
+	"research_machine_gun_cost":60.0,"research_shock_cost":90.0,"research_raider_cost":90.0,
+	"research_grenades_cost":120.0,"research_specialist_cost":180.0,"research_cqb_cost":120.0,
+	"research_fast_rope_cost":120.0,"research_airborne_drones_cost":180.0,"research_capacity_cost":240.0,"research_sniper_cost":240.0,
+	"research_tier_1_score":0.0,"research_tier_2_score":500.0,"research_tier_3_score":1500.0,"research_tier_4_score":3000.0,
+	"equipment_machine_gun_cost":50.0,"equipment_body_armour_cost":50.0,"equipment_grenades_cost":3.0,
+	"equipment_javelin_cost":50.0,"equipment_stinger_cost":50.0,"equipment_sniper_cost":100.0,
 	"complex_upgrade_cost":350.0, "complex_upgrade_seconds":30.0,
 	"uav_small_per_min":10.0, "uav_medium_per_min":3.0, "uav_large_per_min":1.0,
 	# Aircraft and transports (planning/air-units.md; applied by apply_aircraft_settings()).
@@ -338,9 +351,10 @@ static var SETTINGS: Dictionary = DEFAULT_SETTINGS.duplicate()
 # product data. Called after the workbook overlay; built-in defaults give the same numbers.
 # Products that share another's stats follow it, including workbook edits.
 static func apply_shared_stats() -> void:
+	PRODUCTS.sniper_team.cost = float(SETTINGS.equipment_sniper_cost)
 	# The Commander marches at infantry pace (user, 2026-11-26).
 	var march: Variant = PRODUCTS.infantry.sheet.get("movement")
-	for product: String in ["commander","mortar_60","mortar_81","mortar_120"]:
+	for product: String in ["commander","sniper_team","mortar_60","mortar_81","mortar_120"]:
 		if march == null: PRODUCTS[product].sheet.erase("movement")
 		else: PRODUCTS[product].sheet["movement"] = march.duplicate()
 	for id: String in PRODUCTS:

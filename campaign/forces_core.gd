@@ -16,6 +16,224 @@ const Combat = preload("res://campaign/combat.gd")
 const ElectronicWarfare = preload("res://campaign/electronic_warfare.gd")
 const AntiAir = preload("res://campaign/anti_air.gd")
 const Hauling = preload("res://campaign/hauling.gd")
+const Research = preload("res://campaign/research.gd")
+var research := {"blue":Research.new(),"red":Research.new()}
+
+func technology(unit: Dictionary, id: String) -> bool:
+	return research["red" if _enemies.has(unit.get("id","")) else "blue"].has(id)
+
+func research_buildings(side: String) -> Array:
+	return _world_buildings.values() if side == "blue" else _enemies.values().filter(func(u): return u.get("structure",false))
+
+func select_research(side: String, id: String) -> String:
+	if side not in research: return "Unknown faction"
+	if id != "" and not research_buildings(side).any(func(b): return b.kind == "research_facility" and b.hp > 0.0 and float(b.build_remaining) <= 0.0):
+		return "Needs an operational Research Facility"
+	return research[side].select(id)
+
+# Apply each hit separately, so mixed attackers and overkill keep their true provenance.
+func credit_research_damage(target: Dictionary, amount: float, source: String, source_side := "", infantry := false) -> void:
+	if target.get("structure",false) or target.get("kind","") in ["rail_track","building"] or _world_buildings.has(target.get("id","")): return
+	var attacker := _combatant(source)
+	if source_side == "":
+		if attacker.is_empty(): return
+		source_side = "red" if _enemies.has(source) else "blue"
+		infantry = attacker.get("kind","") == "rifle" and attacker.get("drone_role","") == ""
+	var target_side := "red" if _enemies.has(target.get("id","")) else "blue"
+	if source_side == target_side or _neutrals.has(target.get("id","")): return
+	research[source_side].combat_score += minf(maxf(0.0,amount),maxf(0.0,float(target.hp)))*(2.0 if infantry else 1.0)
+
+func equipment_items(unit: Dictionary) -> Array:
+	var items: Array = unit.get("equipment",[]).duplicate()
+	var sniper: String = unit.get("sniper_team","")
+	if sniper != "" and not _combatant(sniper).is_empty() and "sniper" not in items: items.append("sniper")
+	for pair: Array in [["javelin","javelin"],["sa7","stinger"],["ew","jammer"]]:
+		if unit.get(pair[0],false) and pair[1] not in items: items.append(pair[1])
+	return items
+
+func equipment_price(unit: Dictionary, item: String) -> float:
+	return Research.item_price(item)*(Combat.alive_members(unit) if item == "grenades" else 1)
+
+func equipment_error(id: String, item: String) -> String:
+	var unit: Dictionary = controlled_units().get(id,{})
+	if unit.get("variant","") != "infantry" or descending(unit): return "Select landed standard Infantry"
+	if item not in Research.ITEMS: return "Unknown equipment"
+	if not technology(unit,Research.ITEMS[item].node): return "Research "+Research.NODES[Research.ITEMS[item].node].name
+	if unit.has("equipment_order"): return "Equipment training in progress"
+	if float(unit.get("training_remaining",0.0)) > 0.0 or KITS.keys().any(func(k): return float(unit.get(k+"_training_remaining",0.0)) > 0.0): return "Squad training in progress"
+	var items := equipment_items(unit)
+	if item in items: return "Already equipped"
+	if items.size() >= (2 if technology(unit,"capacity") else 1): return "All equipment slots occupied"
+	if unit.destination != null: return "Stop the squad to equip"
+	if not _equipment_depot(unit): return "Needs a staffed Barracks or Logistics Center within 100"
+	var bank = _bank(unit,_enemies.has(id))
+	if bank == null or bank.gold < equipment_price(unit,item): return "Not enough Gold"
+	if item == "sniper" and bank.working_age_count() < 3: return "Needs 3 working-age personnel"
+	return ""
+
+func _equipment_depot(unit: Dictionary) -> bool:
+	var side := "red" if _enemies.has(unit.id) else "blue"
+	return research_buildings(side).any(func(b): return b.kind in ["barracks","logistics_center"] and b.hp > 0.0 and float(b.build_remaining) <= 0.0 and int(b.get("workers",20)) > 0 and unit.position.distance_to(b.position) <= 100.0)
+
+func drone_operator(id: String, roster: Dictionary) -> Dictionary:
+	if roster.has(id): return roster[id]
+	for carrier: Dictionary in roster.values():
+		for passenger: Dictionary in carrier.get("cargo",[]):
+			if passenger.id == id:
+				passenger.position = carrier.position
+				return passenger
+	return {}
+
+func launch_carried_drone(carrier_id: String, role: String) -> String:
+	var roster := _roster_of(carrier_id)
+	var carrier: Dictionary = roster.get(carrier_id,{})
+	var faction := "red" if is_same(roster,_enemies) else "blue"
+	if not carrier.get("helicopter",false) or carrier.get("landed",false) or carrier.destination != null or not research[faction].has("airborne_drones"): return ""
+	for passenger: Dictionary in carrier.get("cargo",[]):
+		if not passenger.get("has_drone",false) or passenger.get("drone_size","small") != "small": continue
+		passenger.position = carrier.position
+		roster[passenger.id] = passenger
+		var id := launch_drone(passenger.id,role)
+		roster.erase(passenger.id)
+		return id
+	return ""
+
+func purchase_equipment(id: String, item: String) -> String:
+	var error := equipment_error(id,item)
+	if error != "": return error
+	var unit: Dictionary = controlled_units()[id]
+	_bank(unit,_enemies.has(id)).spend(equipment_price(unit,item))
+	if item == "sniper": _bank(unit,_enemies.has(id)).working_age -= 3.0
+	unit["equipment_order"] = {"item":item,"remaining":0.0 if item != "sniper" and unit.get("equipment_trained",{}).has(item) else 30.0}
+	return ""
+
+func remove_equipment(id: String, item: String) -> String:
+	var unit: Dictionary = controlled_units().get(id,{})
+	if item == "sniper" and unit.get("sniper_team","") != "": return detach_sniper(unit.sniper_team)
+	if unit.is_empty() or unit.destination != null or not _equipment_depot(unit): return "Stop near a Barracks or Logistics Center"
+	if unit.has("equipment_order"): return "Finish equipment training first"
+	if item == "sniper" and unit.get("sniper_team","") != "": return detach_sniper(unit.sniper_team)
+	var items := equipment_items(unit)
+	items.erase(item)
+	unit["equipment"] = items
+	unit.erase(item+"_ammo")
+	if item == "javelin":
+		unit.erase("javelin")
+		unit.erase("secondary")
+	if item == "stinger": unit.erase("sa7")
+	if item == "jammer":
+		unit.erase("ew")
+		unit.erase("jamming")
+	return "" # Provisional: discarded items have no refund; first-use training is retained.
+
+func resupply_equipment(id: String) -> String:
+	var unit: Dictionary = controlled_units().get(id,{})
+	if unit.is_empty() or unit.destination != null or not _equipment_depot(unit): return "Stop near a Barracks or Logistics Center"
+	var consumables := equipment_items(unit).filter(func(item): return item in ["grenades","javelin","stinger"])
+	if consumables.is_empty(): return "No consumable equipment"
+	if consumables.all(func(item): return int(unit.get(item+"_ammo",0)) >= (Combat.alive_members(unit) if item == "grenades" else 1)): return "Equipment already supplied"
+	var bank = _bank(unit,_enemies.has(id))
+	if bank == null or not bank.spend_stockpile({"advanced_munitions":1}): return "Needs 1 Advanced Munitions"
+	for item: String in ["grenades","javelin","stinger"]:
+		if item in equipment_items(unit): unit[item+"_ammo"] = Combat.alive_members(unit) if item == "grenades" else 1
+	return ""
+
+func attach_sniper(team_id: String, squad_id: String) -> String:
+	var roster := _roster_of(team_id)
+	var team: Dictionary = roster.get(team_id,{})
+	var squad: Dictionary = roster.get(squad_id,{})
+	if team.get("variant","") != "sniper_team" or squad.get("variant","") != "infantry": return "Select a Sniper Team and friendly Infantry"
+	if team.position.distance_to(squad.position) > BOARD_REACH or descending(team) or descending(squad): return "Move within 12 of the infantry squad"
+	if squad.has("equipment_order"): return "Squad equipment training in progress"
+	if squad.get("sniper_team","") == team_id: return "Already attached"
+	if equipment_items(squad).size() >= (2 if technology(squad,"capacity") else 1): return "All squad equipment slots occupied"
+	detach_sniper(team_id)
+	team["sniper_host"] = squad_id
+	squad["sniper_team"] = team_id
+	team.destination = null
+	team.route = PackedVector2Array()
+	return ""
+
+func detach_sniper(team_id: String) -> String:
+	var team := _combatant(team_id)
+	if team.get("variant","") != "sniper_team": return "No Sniper Team"
+	var host := _combatant(team.get("sniper_host",""))
+	if host.get("sniper_team","") == team_id: host.erase("sniper_team")
+	team.erase("sniper_host")
+	team.destination = null
+	team.route = PackedVector2Array()
+	return ""
+
+func attach_nearest_sniper_squad(team_id: String) -> String:
+	var roster := _roster_of(team_id)
+	var team: Dictionary = roster.get(team_id,{})
+	if team.is_empty(): return "No Sniper Team"
+	var squads: Array = roster.values().filter(func(u): return u.get("variant","") == "infantry" and u.position.distance_to(team.position) <= BOARD_REACH)
+	squads.sort_custom(func(a,b): return a.position.distance_squared_to(team.position) < b.position.distance_squared_to(team.position))
+	if squads.is_empty(): return "Move within 12 of friendly Infantry"
+	return attach_sniper(team_id,squads[0].id)
+
+func _step_sniper_teams() -> void:
+	for roster: Dictionary in [_units,_enemies]:
+		for team: Dictionary in roster.values():
+			if team.get("variant","") != "sniper_team" or not team.has("sniper_host"): continue
+			var host: Dictionary = roster.get(team.sniper_host,{})
+			if host.is_empty():
+				detach_sniper(team.id)
+				continue
+			if host.destination != null or team.position.distance_to(host.position) > 8.0:
+				_assign_route(team,host.position+Vector2(-3,3))
+			elif team.destination != null:
+				team.destination = null
+				team.route = PackedVector2Array()
+			if host.has("focus"): team["focus"] = host.focus
+
+func _step_infantry_equipment(delta: float) -> void:
+	for roster: Dictionary in [_units,_enemies]:
+		for unit: Dictionary in roster.values():
+			if unit.get("variant","") != "infantry": continue
+			var faction := "red" if is_same(roster,_enemies) else "blue"
+			if research[faction].completed.is_empty() and not unit.has("equipment_order"): continue
+			if unit.has("sniper_team") and not roster.has(unit.sniper_team): unit.erase("sniper_team")
+			unit["equipment_slots"] = 2 if technology(unit,"capacity") else 1
+			unit["mg_deployed"] = 0.0 if unit.destination != null else float(unit.get("mg_deployed",0.0))+delta
+			if not unit.has("equipment_order") or unit.destination != null or not _equipment_depot(unit): continue
+			unit.equipment_order.remaining -= delta
+			if unit.equipment_order.remaining > 0.000001: continue
+			var item: String = unit.equipment_order.item
+			var sniper_id := ""
+			if item == "sniper":
+				for offset: Vector2 in [Vector2(-3,3),Vector2(3,3),Vector2(-3,-3),Vector2(3,-3)]:
+					sniper_id = add_enemy_product("sniper_team",unit.position+offset) if is_same(roster,_enemies) else add_product("sniper_team",unit.position+offset)
+					if sniper_id != "": break
+				if sniper_id == "": continue # Wait for a passable deployment point.
+				if unit.has("home_site_id"): roster[sniper_id]["home_site_id"] = unit.home_site_id
+			unit.erase("equipment_order")
+			if item == "sniper":
+				attach_sniper(sniper_id,unit.id)
+				continue
+			unit["equipment_trained"] = unit.get("equipment_trained",{})
+			unit.equipment_trained[item] = true
+			if item == "machine_gun": unit["mg_deployed"] = 0.0
+			if item == "javelin":
+				equip_javelin(unit.id)
+			elif item == "stinger": equip_sa7(unit.id)
+			unit["equipment"] = equipment_items(unit)
+			if item not in unit.equipment: unit.equipment.append(item)
+			if item in ["grenades","javelin","stinger"]: unit[item+"_ammo"] = Combat.alive_members(unit) if item == "grenades" else 1
+
+func infantry_damage_multiplier(shooter: Dictionary, target: Dictionary) -> float:
+	var scale := 1.0
+	if shooter.get("variant","") == "infantry":
+		if technology(shooter,"cqb") and shooter.position.distance_to(target.position) <= direct_reach(shooter)*0.25: scale *= 1.25
+		var deploy := maxf(1.0,3.0-float(shooter.get("training",0.0))*10.0)
+		if "machine_gun" in shooter.get("equipment",[]) and float(shooter.get("mg_deployed",0.0)) >= deploy and target.get("kind","") == "rifle": scale *= 1.5
+	if "body_armour" in target.get("equipment",[]) and shooter.get("kind","") == "rifle" and shooter.get("drone_role","") == "": scale *= 0.9
+	return scale
+
+func sniper_detection(unit: Dictionary) -> float:
+	if unit.get("variant","") != "sniper_team" or combat_clock-float(unit.get("sniper_fired",-INF)) < 5.0: return 1.0
+	return 0.5 if unit.get("destination") != null else 0.25
 var hauling := true # Cargo Trucks of the controlled side haul on their own; spectator games turn it off.
 var haul_blocked := {} # building id -> seconds before a truck tries it again.
 var _haul_wait := 0.0
@@ -101,9 +319,16 @@ static func has_kit(unit: Dictionary, kit: String) -> bool:
 
 # The name of a different kit the squad carries or is training for, or "".
 static func other_kit(unit: Dictionary, kit: String) -> String:
+	var used := 0
+	if unit.get("sniper_team","") != "": used += 1
+	var label := "other equipment"
+	for item: String in unit.get("equipment",[]):
+		if item not in ["javelin","stinger","jammer"]: used += 1
 	for other: String in KITS:
 		if other != kit and (has_kit(unit,other) or float(unit.get(other+"_training_remaining",0.0)) > 0.0):
-			return KITS[other]
+			used += 1
+			label = KITS[other]
+	if used >= int(unit.get("equipment_slots",1)): return label
 	return ""
 
 func jam_radius() -> float:
@@ -113,7 +338,7 @@ const ATTACHED_SIGHT := 180.0
 const BUILDING_SIGHT := 200.0
 const FIRE_RANGE := {"rifle": 100.0, "technical": 125.0, "armored_car": 136.0}
 # Only these products take the ground range/damage cuts; UAV control and EW/AA do not.
-const GROUND_WEAPON_PRODUCTS := ["infantry","engineer","technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams"]
+const GROUND_WEAPON_PRODUCTS := ["infantry","sniper_team","engineer","technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams"]
 const FIRE_DAMAGE := {"rifle": 12.0, "technical": 19.0, "armored_car": 24.0}
 const SQUAD_HP := 200.0
 const DIG_SECONDS := 4.0
@@ -388,6 +613,7 @@ func add_product(product: String, at: Vector2, crew_only := false) -> String:
 	unit.hp = spec.health
 	unit.max_hp = spec.health
 	unit["variant"] = product
+	if product == "sniper_team": unit["equipment"] = ["sniper"]
 	unit["members"] = spec.members
 	unit["fuel_scale"] = float(spec.get("fuel_scale",1.0))
 	var weapon_range_scale := ground_weapon_range_scale() if GROUND_WEAPON_PRODUCTS.has(product) else 1.0
@@ -496,13 +722,14 @@ func add_product(product: String, at: Vector2, crew_only := false) -> String:
 	return id
 
 func equip_javelin(id: String) -> bool:
-	if not controlled_units().has(id):
+	if not _units.has(id) and not _enemies.has(id):
 		return false
-	var unit: Dictionary = controlled_units()[id]
+	var unit: Dictionary = _units.get(id,_enemies.get(id,{}))
 	if unit.get("variant","") != "infantry" or other_kit(unit,"javelin") != "":
 		return false
 	var upgrade: Dictionary = ProductionData.JAVELIN_UPGRADE
 	unit["javelin"] = true
+	if technology(unit,"specialist"): unit["javelin_ammo"] = 1
 	unit["secondary"] = {
 		"dps":float(upgrade.attack)*float(upgrade.shots_per_second)*ground_weapon_damage_scale(),
 		"range":float(upgrade.range)/ProductionData.SHEET_UNITS_PER_MAP_UNIT*range_scale()*ground_weapon_range_scale()*(1.0+float(unit.get("training",0.0))),
@@ -629,7 +856,12 @@ func unload(apc_id: String, passenger_id := "") -> String:
 	if apc.is_empty() or apc.get("cargo",[]).is_empty():
 		return "Nothing to unload"
 	if apc.get("aircraft",false) and not apc.get("landed",false):
-		return "Order a paradrop, or land first" if ProductionData.PRODUCTS.get(apc.get("variant",""),{}).get("paradrop",false) else "Land the Chinook before unloading"
+		var faction := "red" if is_same(roster,_enemies) else "blue"
+		if not research[faction].has("raider"):
+			return "Order a paradrop, or land first" if ProductionData.PRODUCTS.get(apc.get("variant",""),{}).get("paradrop",false) else "Land the Chinook before unloading"
+		var rope: bool = apc.get("helicopter",false) and apc.destination == null and research[faction].has("raider") and (_terrain(apc.position) != "Woods" or research[faction].has("fast_rope"))
+		if not rope: return "Order a paradrop, or land first" if ProductionData.PRODUCTS.get(apc.get("variant",""),{}).get("paradrop",false) else "Hover with Raider Training (Fast-Rope required in woodland), or land"
+	if apc.get("cargo",[]).any(func(p): return not p.get("drones",{}).is_empty()): return "Recover passenger UAVs before unloading"
 	var cargo: Array = apc.cargo
 	if passenger_id != "":
 		var picked := cargo.filter(func(p): return p.id == passenger_id)
@@ -735,6 +967,7 @@ func _aircraft_damage(target: Dictionary, amount: float, shooter: Dictionary) ->
 	if amount <= 0.0:
 		return
 	if is_air(target):
+		credit_research_damage(target,amount,shooter.id)
 		target.hp -= amount
 		if target.hp <= 0.0:
 			_award_kill_xp(target,shooter.id,_units.has(shooter.id))
@@ -1055,10 +1288,11 @@ func _step_descent(delta: float) -> void:
 					unit.erase("descent_remaining")
 
 func equip_sa7(id: String) -> bool:
-	var unit: Dictionary = controlled_units().get(id,{})
+	var unit: Dictionary = _units.get(id,_enemies.get(id,{}))
 	if unit.get("variant","") != "infantry" or other_kit(unit,"sa7") != "":
 		return false
 	unit["sa7"] = true
+	if technology(unit,"specialist"): unit["stinger_ammo"] = 1
 	unit["sight"] = maxf(float(unit.get("sight",0.0)),AntiAir.sight(unit))
 	_update_observations()
 	return true
@@ -1353,7 +1587,7 @@ func _land(drone: Dictionary, returned := false) -> void:
 	var red := _enemies.has(drone.id)
 	var roster: Dictionary = _enemies if red else _units
 	var bank = _bank(drone,red)
-	var squad: Dictionary = roster.get(drone.get("operator",""),{})
+	var squad: Dictionary = drone_operator(drone.get("operator",""),roster)
 	if not squad.is_empty():
 		squad.drones.erase(drone.drone_role)
 		if returned and bank != null:
@@ -1373,7 +1607,7 @@ func _step_drones(delta: float) -> void:
 		if drone.drone_role == "":
 			continue
 		var red := _enemies.has(drone.id)
-		var squad: Dictionary = (_enemies if red else _units).get(drone.operator,{})
+		var squad: Dictionary = drone_operator(drone.operator,_enemies if red else _units)
 		if squad.is_empty():
 			_land(drone)
 			continue
@@ -1446,6 +1680,7 @@ func _strike_damage(target: Dictionary, amount: float, source := "") -> void:
 		return
 	if target.hp <= 0.0:
 		return
+	credit_research_damage(target,amount,source)
 	target.hp = maxf(0.0,target.hp-amount)
 	if target.hp <= 0.0:
 		_award_kill_xp(target,source)
@@ -1466,7 +1701,7 @@ func _shoot_down_drone(drone: Dictionary, roster: Dictionary, operators: Diction
 		drone.cargo = []
 		roster.erase(drone.id)
 		_place_cargo(spilled,drone.position,0.5,roster) # A shot-down transport drops its riders wounded.
-	var operator: Dictionary = operators.get(drone.get("operator",""),{})
+	var operator: Dictionary = drone_operator(drone.get("operator",""),operators)
 	if not operator.is_empty():
 		operator.get("drones",{}).erase(drone.drone_role)
 	roster.erase(drone.id)
@@ -1612,6 +1847,7 @@ func _can_see(observer: Dictionary, subject: Dictionary, personal := false) -> b
 	var airborne: bool = observer.kind == "large_drone" or observer.get("aircraft",false)
 	# Dictionary.get evaluates its fallback eagerly; produced units already carry sight.
 	var radius: float = observer.sight if observer.has("sight") else base_sight(observer.kind)
+	radius *= sniper_detection(subject)
 	if observer.get("kind","") == "antiair_battery" and float(observer.get("build_remaining",0.0)) <= 0.0:
 		radius = maxf(radius,AntiAir.sight(observer))
 	# Reject only beyond every possible sensor range before terrain/smoke work.
@@ -1650,7 +1886,7 @@ func _attached_sees(observer: Dictionary, subject: Dictionary, distance: float, 
 	for jammer: Dictionary in opposing.values():
 		if jammer.get("jamming",false) and point.distance_to(jammer.position) <= jam:
 			return false
-	var sensor_range := radius if airborne else attached_sight()
+	var sensor_range := radius if airborne else attached_sight()*sniper_detection(subject)
 	return distance <= sensor_range * sensor_range and (
 		subject.kind != "rifle" or _terrain(point) != "Woods" or _woods_fire_revealed(subject))
 
@@ -1684,6 +1920,7 @@ func _observed_by(subject: Dictionary, observers: Array, building_sensors: Varia
 		else:
 			var radius := maxf(building_sight(),AntiAir.sight(building)) if float(building.get("build_remaining",0.0)) <= 0.0 else building_sight()
 			radius_squared = radius*radius
+		radius_squared *= pow(sniper_detection(subject),2.0)
 		if distance > radius_squared:
 			continue
 		if _screened(building.position,subject.position):
@@ -2649,6 +2886,10 @@ func submit_move(id: String, target: Vector2) -> bool:
 		return false # A squad with drones up holds its position until they land.
 	if not _assign_route(unit, target):
 		return false
+	if unit.has("sniper_host"):
+		var host := _combatant(unit.sniper_host)
+		if host.get("sniper_team","") == id: host.erase("sniper_team")
+		unit.erase("sniper_host")
 	if unit.drone_role != "":
 		unit.mode = "out" # A move order takes over a returning drone.
 		unit.erase("target")
@@ -3571,6 +3812,16 @@ static func _route_length(unit: Dictionary) -> float:
 	return total
 
 func _step_once(delta: float) -> void:
+	_step_infantry_equipment(delta)
+	_step_sniper_teams()
+	for faction: String in research:
+		if research[faction].active == "": continue
+		var output := 0.0
+		for building: Dictionary in research_buildings(faction):
+			if building.kind == "research_facility" and building.hp > 0.0 and float(building.build_remaining) <= 0.0:
+				output = clampf(float(building.get("workers",20))/20.0,0.0,1.0)*float(ProductionData.SETTINGS.get("research_output",1.0))
+				break
+		research[faction].step(delta,output)
 	for i in range(shell_effects.size()-1,-1,-1):
 		shell_effects[i].remaining -= delta
 		if shell_effects[i].remaining <= 0:
@@ -3753,6 +4004,7 @@ func _logistics_move_scale(unit: Dictionary, ground: String, point: Vector2) -> 
 
 func _advance(unit: Dictionary, delta: float) -> void:
 	if descending(unit): return # Under canopy: a move order waits for the landing.
+	if unit.get("cargo",[]).any(func(p): return not p.get("drones",{}).is_empty()): return # Airborne operators need the helicopter to hover.
 	if float(unit.get("trench_climb_remaining",0.0)) > 0.0:
 		unit.trench_climb_remaining = maxf(0.0,float(unit.trench_climb_remaining)-delta)
 		if unit.trench_climb_remaining <= 0.0:
@@ -3786,6 +4038,9 @@ func _advance(unit: Dictionary, delta: float) -> void:
 			else:
 				speed *= factor
 		speed *= vehicle_move_scale(unit)
+		if ground == "Woods" and not unit.get("aircraft",false) and unit.get("drone_role","") == "" and not unit.get("train",false) and movement_kind in ["technical","armored_car","105mm","M777"] and technology(unit,"woodland_mobility"):
+			speed *= 2.0
+		if ground == "Woods" and unit.get("variant","") == "infantry" and technology(unit,"raider"): speed *= 1.25
 		if unit.has("speed_cap"):
 			speed = minf(speed,float(unit.speed_cap)) # Formation speed: no faster than the slowest in the group.
 		speed *= 1.0-Combat.penalty(unit) # Suppression slows a formation (up to 50%).
@@ -4120,10 +4375,12 @@ func elevation_fraction(high: Vector2, low: Vector2) -> float:
 
 func direct_reach(unit: Dictionary, point: Variant = null) -> float:
 	var base: float = unit.get("fire_range",FIRE_RANGE.get(unit.kind,0.0)*range_scale()*ground_weapon_range_scale())+bunker_range_bonus(unit)
+	if unit.get("variant","") == "sniper_team": base *= 2.0
 	return base*(1.0+Combat.ELEVATION_RANGE*elevation_fraction(unit.position,point)) if point != null and elevation_weapon(unit) else base
 
 func ground_secondary(unit: Dictionary, point: Vector2) -> Dictionary:
 	var second: Dictionary = unit.get("secondary",{})
+	if unit.has("javelin_ammo") and int(unit.javelin_ammo) <= 0: return {}
 	if second.is_empty() or not elevation_weapon(unit) or unit.get("javelin",false): return second
 	second = second.duplicate()
 	second.range *= 1.0+Combat.ELEVATION_RANGE*elevation_fraction(unit.position,point)
@@ -4187,6 +4444,7 @@ func _trench_transition(from: Vector2, to: Vector2) -> Dictionary:
 	return {}
 
 func _mark_woods_fire(shooter: Dictionary) -> void:
+	if "sniper" in shooter.get("equipment",[]): shooter["sniper_fired"] = combat_clock
 	shooter["active_fire_until"] = combat_clock+Combat.ACTIVE_SHOOTER_SECONDS
 	if shooter.get("kind","") == "rifle" and _terrain(shooter.position) == "Woods":
 		shooter["woods_reveal_until"] = combat_clock + Combat.WOODS_FIRE_REVEAL_SECONDS
@@ -4218,7 +4476,8 @@ func _fire_area(shooter: Dictionary, point: Vector2) -> void:
 			hit = combat_rng.randf() < Combat.hit_chance(shooter,target.get("destination") != null,covered,terrain_accuracy(shooter,target)*ranged)*AREA_HIT_SHARE
 			var multiplier: float = armor_factor(armor_of(target),shooter.get("armor_pen",0.0))*type_factor(shooter.get("targets",[]),target) \
 				*flank_multiplier(shooter.position,target)
-			rounds.append({"shooter":shooter.id,"source_position":shooter.position,"blue_credit":true,"target":target.id,"remaining":flight,"per_hit":per_hit*multiplier,
+			multiplier *= infantry_damage_multiplier(shooter,target)
+			rounds.append({"shooter":shooter.id,"source_position":shooter.position,"blue_credit":true,"research_infantry":shooter.kind == "rifle","target":target.id,"remaining":flight,"per_hit":per_hit*multiplier,
 				"damage":per_hit*multiplier if hit else 0.0,"suppress":weight*suppress_rate,"suppress_rate":suppress_rate})
 			if hit:
 				land = target.position
@@ -4356,6 +4615,7 @@ func _land_shell(shell: Dictionary, damage: Dictionary, credit: Dictionary = {},
 				continue
 			var falloff := 1.0 - (1.0-float(shell.edge)) * distance / blast
 			var amount: float = shell.salvo * falloff * armor_factor(armor_of(victim),shell.armor_pen) * type_factor(shell.targets,victim)
+			credit_research_damage(victim,minf(amount,maxf(0.0,float(victim.hp)-float(damage.get(victim.id,0.0)))),shell.shooter,"blue" if shell.blue_credit else "red",false)
 			_hit(damage, victim.id, amount)
 			if amount > 0.0:
 				credit[victim.id] = shell.shooter
@@ -4647,6 +4907,17 @@ static func _volley_reach(primary: float, second: Dictionary, primary_rate: floa
 func _fire(shooter: Dictionary, target: Dictionary, side: String, per_hit: float, reach := 0.0, elevation_share := 1.0) -> void:
 	if float(shooter.get("trench_climb_remaining",0.0)) > 0.0 or descending(shooter) or _trench_blocks(shooter,target): return
 	_mark_woods_fire(shooter)
+	if int(shooter.get("grenades_ammo",0)) > 0 and shooter.position.distance_to(target.position)*World.METRES_PER_UNIT <= 25.0 and float(shooter.get("grenade_ready",0.0)) <= combat_clock:
+		shooter.grenades_ammo -= 1
+		shooter["grenade_ready"] = combat_clock+2.0
+		var aim: Vector2 = target.position
+		for victim: Dictionary in _units.values()+_enemies.values():
+			if victim.get("aircraft",false) or victim.get("drone_role","") != "" or victim.position.distance_to(aim)*World.METRES_PER_UNIT > 5.0: continue
+			_strike_damage(victim,50.0*armor_factor(armor_of(victim),0.0),shooter.id)
+		shots.append({"id":shooter.id,"from":shooter.position,"to":aim,"side":side,"remaining":0.35,"impact":"drone","visual_radius":5.0})
+		if shooter.hp <= 0.0 or target.hp <= 0.0: return
+	per_hit *= infantry_damage_multiplier(shooter,target)
+	if shooter.has("javelin_ammo") and elevation_share < 1.0: shooter.javelin_ammo = maxi(0,int(shooter.javelin_ammo)-1)
 	var building := _world_buildings.has(target.id)
 	if building:
 		per_hit *= Combat.accuracy(shooter) # Every round hits, so the volley stays the sheet's damage.
@@ -4671,7 +4942,7 @@ func _fire(shooter: Dictionary, target: Dictionary, side: String, per_hit: float
 		var spread_m := combat_rng.randf_range(0.0,Combat.HIT_SPREAD_M) if hit else miss_m
 		var near := not hit and miss_m <= Combat.NEAR_MISS_M
 		var land: Vector2 = target.position+Vector2.from_angle(combat_rng.randf()*TAU)*spread_m/World.METRES_PER_UNIT
-		rounds.append({"shooter":shooter.id,"source_position":shooter.position,"blue_credit":side == "blue","target":target.id,"remaining":flight,"per_hit":per_hit,
+		rounds.append({"shooter":shooter.id,"source_position":shooter.position,"blue_credit":side == "blue","research_infantry":shooter.kind == "rifle","target":target.id,"remaining":flight,"per_hit":per_hit,
 			"damage":per_hit if hit else 0.0,"suppress":weight*suppress_rate if hit or near else 0.0,"suppress_rate":suppress_rate})
 		landed.append({"to":land,"hit":hit})
 	_volley(shooter,target,side,landed,flight)
@@ -4874,6 +5145,7 @@ func _theatre_combat(delta: float) -> void:
 		if victim.is_empty():
 			continue
 		if flying.damage > 0.0:
+			credit_research_damage(victim,minf(float(flying.damage),maxf(0.0,float(victim.hp)-float(damage.get(flying.target,0.0)))),flying.shooter,"blue" if flying.get("blue_credit",false) else "red",flying.get("research_infantry",false))
 			_hit(damage,flying.target,flying.damage)
 			credit[flying.target] = flying.shooter
 			blue_credit[flying.target] = flying.get("blue_credit",_units.has(flying.shooter))
@@ -4925,7 +5197,7 @@ func _theatre_combat(delta: float) -> void:
 		var holds_fire: bool = enemy.get("disengage",false) or enemy.get("unarmed",false)
 		var reach: float = ENEMY_REACH*range_scale()*ground_weapon_range_scale()
 		if enemy.has("dps"):
-			reach = maxf(enemy.fire_range+bunker_range_bonus(enemy),enemy.get("secondary",{}).get("range",0.0))
+			reach = maxf(direct_reach(enemy),enemy.get("secondary",{}).get("range",0.0))
 		var skip_target: bool = holds_fire or (enemy.reload > 0.000001 and _moves_before_combat(enemy) and not enemy.get("pursues_reports",false))
 		var target := {} if skip_target else _nearest(enemy, red_targets, reach)
 		if target.is_empty():

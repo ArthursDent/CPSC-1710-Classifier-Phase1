@@ -1,6 +1,6 @@
 # Rebuild and export both infantry figures and their rifles, headless (does not touch an open Blender session):
 #   "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" --background --python art_source/infantry/rifleman_setup.py
-# Writes assets/models/infantry/{rifleman,rifle,sf_operator,sf_carbine}.glb and saves rifleman.blend (regular, unjoined).
+# Writes assets/models/infantry/{rifleman,rifle,sf_operator,sf_carbine,rifleman_armour,ghillie_sniper}.glb and saves rifleman.blend (regular, unjoined).
 import bpy
 from pathlib import Path
 B = Path(__file__).resolve().parents[2].as_posix() + "/"
@@ -19,7 +19,8 @@ def export(root_name, prefix, joined, out, animations):
                               export_animation_mode='ACTIONS', export_merge_animation='ACTION')
 
 
-for sf, figure, rifle in ((False, "rifleman.glb", "rifle.glb"), (True, "sf_operator.glb", "sf_carbine.glb")):
+for sf, variant, figure, rifle in ((False, "", "rifleman.glb", "rifle.glb"), (True, "", "sf_operator.glb", "sf_carbine.glb"),
+                                   (False, "armour", "rifleman_armour.glb", None), (False, "ghillie", "ghillie_sniper.glb", None)):
     bpy.ops.wm.read_homefile(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=B + "assets/third_party/toolbench_squad/figure.glb")
     for n in ("Figure", "Icosphere"):          # keep only the CC0 rig, its sockets and its actions
@@ -30,7 +31,7 @@ for sf, figure, rifle in ((False, "rifleman.glb", "rifle.glb"), (True, "sf_opera
         for item in list(data):
             if item.users == 0:
                 data.remove(item)
-    g = {"bpy": bpy, "SF": sf}
+    g = {"bpy": bpy, "SF": sf, "VARIANT": variant, "B": B}
     exec(open(B + "art_source/pipeline/model_kit.py").read(), g)
     root = g["kit_begin"]("Rifleman", "IN")
     rig = bpy.data.objects["Rig"]
@@ -44,11 +45,13 @@ for sf, figure, rifle in ((False, "rifleman.glb", "rifle.glb"), (True, "sf_opera
             bpy.data.collections.remove(c)
     exec(open(B + "art_source/infantry/rifleman_build.py").read(), g)
     rig.animation_data.action = bpy.data.actions["idle_rifle"]
-    if not sf:
+    if not sf and not variant:
         bpy.ops.wm.save_as_mainfile(filepath=B + "art_source/infantry/rifleman.blend")
     else:
-        bpy.ops.wm.save_as_mainfile(filepath=bpy.app.tempdir + "sf.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=bpy.app.tempdir + "variant.blend")
     exec(open(B + "art_source/infantry/paratrooper_clips_build.py").read(), g)   # adds para_*, saves
+    exec(open(B + "art_source/infantry/tech_clips_build.py").read(), g)         # adds prone_*, rope_slide, saves
     export("Rifleman_Root", "IN_", "IN_Soldier", figure, True)
-    export("Rifle_Root", "RF_", "RF_Rifle", rifle, False)
+    if rifle:
+        export("Rifle_Root", "RF_", "RF_Rifle", rifle, False)
     print("BUILT", figure, len(bpy.data.actions), "clips")

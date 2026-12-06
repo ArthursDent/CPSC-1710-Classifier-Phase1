@@ -1,6 +1,6 @@
 # Version 2 technology tree
 
-Agreed infantry design as of 2026-11-29, with draft vehicle/helicopter/artillery/aircraft additions captured 2026-12-06. The current playable game is Test Version 1; this tree is preparation for Version 2. Draft effects do not implement research or change the running game. A frozen Test Version 1 build or release snapshot has not been created by this design work.
+Agreed infantry design as of 2026-11-29, with draft vehicle/helicopter/artillery/aircraft additions captured 2026-12-06. The Research Facility and infantry branch are now integrated locally (implementation notes below). The other branches remain draft. A frozen Test Version 1 build or release snapshot has not been created by this work.
 
 ## Research and equipment rules
 
@@ -9,11 +9,11 @@ Agreed infantry design as of 2026-11-29, with draft vehicle/helicopter/artillery
 - The facility applies its research output directly to the selected project. Unused output does not accumulate in a stored research balance.
 - Redirecting research pauses the previous project without losing its accumulated progress. Allocating research to it again resumes progress.
 - Research unlocks equipment for purchase; it does not automatically equip troops.
-- Equipment is purchased per soldier. Soldiers must reach a Barracks or supply center to receive equipment.
-- The first time a unit equips a new item, training takes 30 seconds. The exact relationship between unit training and individual soldiers remains to be specified.
+- **User correction, 2026-12-06:** equipment adds one item per squad, except grenades (one per living soldier). Prices and slots apply to the squad. Infantry must reach a Barracks or supply center to receive equipment.
+- The first time a squad equips a new item, training takes 30 seconds. Training is tracked on the selectable squad.
 - Normal infantry can receive improvements from both the Shock Troop and Raider branches; these are not separate unit types.
-- Each soldier initially has one equipment slot. Body armour occupies the same slot as weapon attachments, so soldiers must choose their item.
-- Expanded Equipment Capacity increases capacity to two slots. Any two different items may be combined.
+- Each squad initially has one equipment slot. Body armour occupies the same slot as weapon attachments.
+- Expanded Equipment Capacity increases squad capacity to two slots. Any two different items may be combined.
 - Grenades, Javelins and Stingers require resupply.
 
 ## Infantry research tree
@@ -22,7 +22,7 @@ Prerequisites follow the user's diagram and subsequent decisions. Node names are
 
 | Tier | Technology | Prerequisite | Effect |
 | --- | --- | --- | --- |
-| 1 | Machine-Gun Attachment | Starting infantry | Unlocks purchase of a machine-gun attachment per soldier. Adds 50% damage against enemy personnel alongside existing weapons. Deployment takes 3, 2 or 1 seconds according to training level. |
+| 1 | Machine-Gun Attachment | Starting infantry | Unlocks purchase of one machine-gun attachment per squad. Adds 50% damage against enemy personnel alongside existing weapons. Deployment takes 3, 2 or 1 seconds according to training level. |
 | 2 | Shock Troop Equipment | Machine-Gun Attachment | Unlocks body armour for purchase: 10% less incoming infantry damage; occupies an equipment slot. |
 | 2 | Raider Training | Machine-Gun Attachment | Woodland movement and helicopter assault capability; exact movement benefit remains open. |
 | 3 | Grenade Training | Shock Troop Equipment | Unlocks grenades. Initial diagram: one grenade per soldier, 50 damage in a small radius; exact radius remains open. Requires resupply. |
@@ -30,12 +30,12 @@ Prerequisites follow the user's diagram and subsequent decisions. Node names are
 | 3 | Close-Quarters Battle | Shock Troop Equipment | Adds 25% damage within 25% of the weapon's maximum range. |
 | 3 | Fast-Rope Insertion | Raider Training | Infantry can fast-rope into woodland without the helicopter landing. |
 | 3 | Airborne Drone Operations | Raider Training | Enables drone operations from helicopters; launch, control and recovery details remain open. |
-| 4 | Expanded Equipment Capacity | Specialist Weapons only | Two equipment slots per soldier, allowing any two different items. Grenade Training and Close-Quarters Battle are not prerequisites. |
-| 4 | Sniper Equipment | Airborne Drone Operations | Purchasable equipment for normal infantry, occupying a slot. Twice normal infantry weapon range. Detection distance is 50% of normal while moving and 25% while stationary. Firing reveals the soldier. Camouflage returns after 5 seconds without firing, provided no enemy is close enough to detect the soldier under the applicable movement rule. |
+| 4 | Expanded Equipment Capacity | Specialist Weapons only | Two equipment slots per squad, allowing any two different items. Grenade Training and Close-Quarters Battle are not prerequisites. |
+| 4 | Sniper Teams | Airborne Drone Operations | User update 2026-12-06: recruit a separate three-person team, attachable to an infantry squad using one squad equipment slot. The team has twice normal infantry weapon range. Detection distance is 50% of normal while moving and 25% while stationary. Firing reveals the team. Camouflage returns after 5 seconds without firing, provided no enemy is close enough to detect the team under the applicable movement rule. |
 
 ## Infantry research costs and times
 
-Agreed research baseline: one operational research facility produces 1 research point per simulation second. Each project completes when its point cost is met; there is no additional completion timer. Times below assume uninterrupted research and satisfied combat gates. Facility construction time and cost are separate and remain open.
+Agreed research baseline: one operational research facility produces 1 research point per simulation second. Each project completes when its point cost is met; there is no additional completion timer. Times below assume uninterrupted research and satisfied combat gates. Facility construction is separate (provisional 250 Gold / 60 seconds in the local implementation).
 
 | Tier | Technology | Research points | Research time |
 | --- | --- | --- | --- |
@@ -48,7 +48,7 @@ Agreed research baseline: one operational research facility produces 1 research 
 | 3 | Fast-Rope Insertion | 120 | 2 minutes |
 | 3 | Airborne Drone Operations | 180 | 3 minutes |
 | 4 | Expanded Equipment Capacity | 240 | 4 minutes |
-| 4 | Sniper Equipment | 240 | 4 minutes |
+| 4 | Sniper Teams | 240 | 4 minutes |
 
 ## Drone research tree (draft from diagram)
 
@@ -112,7 +112,7 @@ Timing from the start of research, excluding facility construction, equipment de
 - Machine gun: 1 minute.
 - Body armour or Raider Training: 2 minutes 30 seconds along its direct path.
 - Two equipment slots: 9 minutes 30 seconds via Machine-Gun Attachment, Shock Troop Equipment and Specialist Weapons.
-- Sniper Equipment: 9 minutes 30 seconds via Machine-Gun Attachment, Raider Training and Airborne Drone Operations. Fast-Rope Insertion is a sibling technology, not a prerequisite.
+- Sniper Teams: 9 minutes 30 seconds via Machine-Gun Attachment, Raider Training and Airborne Drone Operations. Fast-Rope Insertion is a sibling technology, not a prerequisite.
 - All infantry research: 1,440 points, or 24 minutes with no idle time.
 
 The equal Tier 4 path costs allow an early choice between equipment combinations and sniper capability. Researching side branches delays those unlocks. Equipment purchase prices remain separate from research point costs.
@@ -134,7 +134,7 @@ Proposed gate behavior: a project's tier threshold and prerequisite technologies
 
 ## Open design decisions
 
-- Remaining combat score counting rules (including infantry-operated drones) and gate timing; research facility construction cost and time, project selection controls, and explicit cancellation rules. Paused projects retain progress.
+- Confirm the provisional combat counting, construction costs and equipment rules in the implementation notes below after playtesting. Paused projects retain progress.
 - Drone-tree names and tier placement; Yo-Yo coverage handover range and switching behavior.
 - Eyes Everywhere drone capacity, whether both ISR drones share one operator stock and whether simultaneous launch consumes separate drone stores.
 - GPS-Hardened jamming immunity roll: whether 25% is per jamming pulse or independent resistance, and whether 5-second jamming remains on the protected drone.
@@ -171,9 +171,27 @@ Proposed gate behavior: a project's tier threshold and prerequisite technologies
 
 ## Next design action
 
-Define equipment purchase prices and facility construction cost; settle remaining combat score counting rules and gate timing before implementation. Keep Version 2 implementation separate from Test Version 1 balancing and testing.
+Playtest the local Research Facility and infantry branch before tuning provisional equipment costs and effects. Drone, vehicle and aircraft research integration remains a later slice. Keep Version 2 implementation separate from frozen classifier collections.
 
-## Design verification
+## Research Facility and infantry branch (2026-12-06, local)
+
+The user selected this branch first and clarified that equipment is **one item per squad, except grenades**. They then approved **separate attachable three-person Sniper Teams**, using provisional attachment rules. The ten infantry nodes, prerequisites, research costs and tier combat gates above are implemented. Construction, research selection, equipment actions and save/load are integrated into the merged world. Save **v125**, no migration.
+
+- Build **Research Facility** from the Bulldozer's Military tab. Provisional 250 Gold, 60 s, 600 HP, 26 x 20 m, with ordinary staffing and construction rules. One per faction across its sites. Full staffing produces 1 RP/s; partial staffing scales output. Destruction or no staffing pauses output. Progress, completed research and combat score survive rebuilding.
+- Select the facility and **Open Infantry Research Tree**. Tier columns show prerequisites, RP progress, completed nodes and combat-score requirements. Select another project to pause the old one, or use Pause. Excess output is discarded and completed projects do not automatically select a successor.
+- Combat gates are checked when starting/resuming. Score is cumulative actual enemy unit HP removed, capped before overkill, doubled for infantry attackers. Friendly fire and structures are excluded. Direct-fire projectiles retain faction/infantry provenance after the shooter dies. Provisional: infantry-operated drone strikes use their infantry operator's multiplier; artillery uses 1x. Both factions have separate research state.
+- Select standard Infantry, then **Infantry Equipment / Research**. Equipment is purchased and trained while stopped within 100 map units of a staffed operational Barracks or Logistics Center. The squad's home economy pays. Movement or losing depot access pauses training. First-use training is 30 s; removing an item discards it without refund but retains training. Capacity is one squad slot, then two distinct items after Expanded Equipment Capacity. Existing Jammer equipment also occupies a slot and retains its existing availability.
+- Provisional equipment prices: Machine gun 50g, body armour 50g, Javelin 50g and Stinger 50g **per squad**; grenades 3g **per living soldier**. A Sniper Team costs 100g and three working-age personnel. Javelin/Stinger carry one round per squad. A depot resupply costs one Advanced Munitions and refills carried consumable equipment; grenades refill to living soldier count. Research does not automatically purchase equipment.
+- Machine gun adds 50% personnel damage after stationary deployment; movement resets deployment. Provisional deployment mapping: normal/extra-trained squad at 0/0.1/0.2 training bonus takes 3/2/1 s. Body armour reduces incoming infantry direct-fire damage by 10%. CQB multiplies infantry damage by 1.25 inside a quarter of primary range, including in combination with the machine gun.
+- Grenades are thrown automatically at targets within 25 m, one every 2 s while stocked, for 50 damage inside 5 m after armour. The blast can hit friendly units. These range, blast and throw timing values are provisional.
+- Javelin uses its existing launcher stats. Stinger uses the existing SA-7 balance but also engages jets. Existing launcher recruitment and field-rearm controls now require Specialist Weapons; the new equipment panel supports both.
+- Sniper Teams: after research, recruit at a Barracks (100g, three personnel, 30 s) or use Infantry Equipment / Research to recruit and attach one at a depot. The team is a separately selectable three-member unit with 75 HP, normal infantry movement and baseline per-member damage, double rifle range and detection reduced to 50% moving / 25% stopped. Firing reveals the team for 5 s. An attached team uses one squad equipment slot and follows its host; the host's range/concealment remain unchanged. Select a team and click **Attach to nearest Infantry (within 12)**, or **Detach**. Separate move orders detach the team. Team or host death frees the attachment. If a host boards a transport without its team, the team detaches; it can board separately using ordinary passenger capacity. Attachment, following, health and pending recruitment are saved. A detached team survives and may reattach without paying again. These attachment and balance rules are provisional.
+- Provisional Raider benefit: standard Infantry move 25% faster in Woods. Raider Training allows helicopter passengers to unload from a hover over open ground; Fast-Rope additionally allows hovering unloads over Woods. The separate art session supplies the rope animation. Airborne Drone Operations lets an aboard small-Drone Infantry squad launch and recover its existing ISR/FPV drones while the helicopter hovers. Airborne Launch ISR/FPV cards are on the helicopter. The carrier holds position while passenger UAVs are up; recover them before unloading. Stock, range and endurance use existing small-UAV rules.
+- Workbook: Buildings row 81; Global Settings rows 84–104 hold research output, ten RP costs, four combat gates and equipment/team prices. Infantry rows 42–44 hold the Sniper Team block; its Gold price links to Global Settings B104. Original workbook values and formulas are preserved. Other provisional effects above remain code constants.
+- Art: the other session owns Blender sources, exports, infantry gear and animation wiring. The Research Facility uses its newly supplied `research_facility.glb` with a turning dish. Sniper rules expose `variant == "sniper_team"`, three members and `equipment == ["sniper"]`; attachments use team `sniper_host` and host `sniper_team` IDs.
+- Open: scripted commanders do not autonomously construct a research facility or select projects/equipment. No human balance playtest. Other technology branches are not research-gated by this slice.
+
+## Original design verification
 
 Checked against the infantry diagram and subsequent chat decisions on 2026-11-29. Open mechanics are listed separately. Documentation only; no gameplay tests run.
 

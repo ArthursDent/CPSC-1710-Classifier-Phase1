@@ -4,7 +4,7 @@ const Forces = preload("res://campaign/forces.gd")
 const Data = preload("res://campaign/production_data.gd")
 const Balance = preload("res://campaign/balance.gd")
 const Save = preload("res://world/world_save.gd")
-const AFFECTED := ["infantry","engineer","technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams"]
+const AFFECTED := ["infantry","sniper_team","engineer","technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams"]
 const AT := Vector2(350,60)
 var failures := 0
 var game
