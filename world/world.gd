@@ -24,6 +24,7 @@ const WorldSave = preload("res://world/world_save.gd")
 const Breaching = preload("res://campaign/breaching.gd")
 const ProductionView = preload("res://world/production_view.gd")
 const RifleVisual = preload("res://prototype3d/rifle_visual.gd")
+const InfantryCrowd = preload("res://world/infantry_crowd.gd")
 const TechnicalVisual = preload("res://prototype3d/technical_visual.gd")
 const VehicleModels = preload("res://world/vehicle_models.gd")
 const AircraftModels = preload("res://world/aircraft_models.gd")
@@ -54,7 +55,6 @@ const SYMBOL_FADE := Vector2(450.0,1100.0)
 const MODEL_CUTOFF := 1400.0
 const FAR_MEMBERS := 4 # Figures drawn per rifle company from FAR_ALTITUDE up; the rest are hidden and not posed.
 const FAR_ALTITUDE := 220.0 # Camera height of the far view (a rifleman is ~5 px tall).
-const ANIMATION_FREEZE := 240.0 # Camera height above which rifle clips are not stepped.
 const HUD_PERIOD := 0.1 # Seconds between refreshes of the treasury/oil/HUD text while the game runs.
 const IDLE_VISIT := 0.1 # Seconds between animation visits to a settled, idle, non-firing company.
 const PICK_PIXELS := 28.0
@@ -304,6 +304,7 @@ func _map_launch() -> Dictionary:
 func _ready() -> void:
 	name = "World"
 	terrain = $Terrain3D
+	add_child(InfantryCrowd.new())
 	# The balance workbook applies in normal play. Test scripts (a scripted
 	# SceneTree) keep the built-in values so their checks do not move with every
 	# balance edit; test_balance_sheet covers the workbook itself.
@@ -1273,8 +1274,6 @@ func _apply_detail() -> void:
 		if label.visible != map_visible: label.visible = map_visible
 		_set_label_alpha(label,lerpf(0.35,1.0,symbol_alpha))
 	var show_models := altitude < MODEL_CUTOFF
-	RifleVisual.lod_scale = clampf(altitude/120.0,1.0,16.0) # Animation updates thin out with camera height,
-	RifleVisual.frozen = altitude >= ANIMATION_FREEZE # and stop above this height (a rifleman is ~4 px tall).
 	var mine := player_units()
 	var picked := _selected_set()
 	for id: String in unit_nodes:
@@ -1355,7 +1354,7 @@ func _make_member(kind: String, index: int, hostile := false, variant := "") -> 
 			visual.scale = Vector3.ONE*INFANTRY_SCALE
 			visual.variant = variant
 			visual.operator_role = variant == "drone_infantry"
-			visual.uniform = HOSTILE_COAT if hostile else VARIANT_COATS.get(variant,Color("#596748"))
+			visual.uniform = HOSTILE_COAT if hostile else VARIANT_COATS.get(variant,Color("#8b8262"))
 			visual.phase_offset = index*0.073
 			member.add_child(visual)
 		"technical", "armored_car":
@@ -1691,7 +1690,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 					member.position = Vector3(spot.x,height+0.02,spot.y)-group_to
 		var visual := member.get_child(0)
 		if resuming: _resume_member(visual,at+offset,volleys,aim)
-		if visual is RifleVisual and visual.player != null:
+		if visual is RifleVisual:
 			visual.set_canopy(under_canopy)
 			visual.update_motion(moving,member.visible,0 if unit.kind == "mortar" else volleys,delta)
 		elif visual is TechnicalVisual and visual.player != null:

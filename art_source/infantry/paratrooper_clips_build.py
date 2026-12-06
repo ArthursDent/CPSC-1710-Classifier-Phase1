@@ -2,8 +2,8 @@
 risers, legs together with a slow sway) and `para_land` (1.5 s: touchdown, parachute-landing crouch, rise into the
 first frame of `idle_rifle`, so the world can blend straight into idle).
 
-Run in art_source/infantry/rifleman.blend after exec'ing art_source/pipeline/model_kit.py; it saves the file. Then
-export as rifleman_setup.py describes (export_glb(..., animation_mode='ACTIONS')), which carries all 55 clips.
+Run by rifleman_setup.py on the open rifleman rig; it saves the file.
+rifleman_setup.py runs this and exports all 55 clips.
 Poses are written by aiming each bone (armature space, front -Y, up +Z) at a target direction, parent first.
 """
 import bpy, math

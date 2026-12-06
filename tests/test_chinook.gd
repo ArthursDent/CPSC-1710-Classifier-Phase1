@@ -218,7 +218,7 @@ func _run() -> void:
 	look_at(first.position,60.0)
 	var jumper = game.unit_nodes[jumpers[0]].members[0]
 	var figure = jumper.get_child(0)
-	check(figure.canopy != null and figure.motion == "para_descent" and not figure.weapon.visible,"Jumpers hang under parachutes, weapons stowed")
+	check(figure.canopy != null and figure.motion == "para_descent" and figure.loadout()[1] == "","Jumpers hang under parachutes, weapons stowed")
 	check(jumper.position.y > game.DRONE_HEIGHT*0.9,"They start at the aircraft's height (%.1f)" % jumper.position.y)
 	check(game.unit_status(first).begins_with("Under canopy"),"Hover status: %s" % game.unit_status(first))
 	for i in 240: f.step(1.0/60) # A few seconds into the descent, with the C-130 climbing away.
@@ -241,7 +241,7 @@ func _run() -> void:
 	look_at(first.position,60.0)
 	jumper = game.unit_nodes[jumpers[0]].members[0]
 	figure = jumper.get_child(0)
-	check(figure.canopy == null and figure.weapon.visible and jumper.position.y < 5.0,"On landing the parachute goes and the rifle comes back")
+	check(figure.canopy == null and figure.loadout()[1] == "rifle" and jumper.position.y < 5.0,"On landing the parachute goes and the rifle comes back")
 	check(figure.motion == "para_land" or figure.landing_remaining > 0.0 or figure.motion == "run_rifle","Touchdown clip plays (%s)" % figure.motion)
 	check(first.position.distance_to(held) > 1.0,"After landing, the waiting move order goes ahead")
 	plane = f._units[hc]

@@ -86,7 +86,7 @@ func run() -> void:
 	var rifle = game.unit_nodes[infantry].members[0].get_child(0)
 	var technical_visual = game.unit_nodes[technical].members[0].get_child(0)
 	var tank_visual = game.unit_nodes[tank].members[0].get_child(0)
-	var animation_time: float = rifle.player.current_animation_position
+	var animation_time: float = rifle.clip_time
 	var wheel_distance: float = technical_visual.travelled
 	game.altitude = 1600.0
 	game._update_camera()
@@ -96,7 +96,7 @@ func run() -> void:
 	check(f._units[infantry].position != at,"Hidden simulation still advances")
 	check(not game.unit_nodes[infantry].group.visible,"Models remain hidden at strategic zoom")
 	check(game.unit_nodes[infantry].underlay.get_meta("at") == old_disc,"Hidden disc does not resample terrain while moving")
-	check(is_equal_approx(rifle.player.current_animation_position,animation_time),"Hidden manual animation does not advance")
+	check(is_equal_approx(rifle.clip_time,animation_time),"Hidden manual animation does not advance")
 	var current := World.to_metres(f._units[infantry].position)
 	check(Vector2(game.unit_nodes[infantry].symbol.position.x,game.unit_nodes[infantry].symbol.position.z).distance_to(current) < 0.001,"Strategic symbol keeps current position")
 	click(game.screen_position(f._units[infantry].position))
