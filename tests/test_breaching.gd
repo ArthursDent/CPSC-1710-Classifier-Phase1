@@ -102,6 +102,15 @@ func _run() -> void:
 	check(Field.bridge_cells.has(base) and Field.bridge_cells.size() == 1,"One piece is bridged")
 	check(f.field.route(north,south,"technical").size() == 1,"Vehicles now drive straight over the bridge")
 	check(drives(unit,south),"The vehicle crosses")
+	game.production_view._sync_works()
+	var net = game.production_view.trench_net
+	var deck := World.to_metres(Field.key_center(base))
+	var berm := Vector2(0,net.HALF+0.5) # On the berm, beside the channel.
+	var rise := func(at: Vector2) -> float: # Berm height above the ground at a point.
+		var column: Array = net._column(Vector2i((at/net.SAMPLE).floor()),func(_p: Vector2) -> float: return 0.0)
+		return column[0]-column[1]
+	var beside := deck+berm+Vector2(net.DECK_HALF+1.0,0)
+	check(net.gaps.size() == 1 and rise.call(deck+berm) < 0.1 and rise.call(beside) > 1.0,"The deck sits in a gap cut through the berm (%.2f m there, %.2f m beside)" % [rise.call(deck+berm),rise.call(beside)])
 
 	# A new order cancels the job.
 	place(id,north)

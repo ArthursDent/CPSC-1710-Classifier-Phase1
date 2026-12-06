@@ -45,7 +45,7 @@ func _run() -> void:
 	view._sync_works()
 	var model: Node3D = view.work_nodes[cell].root
 	check(model.find_child("BK_Roof",true,false) != null and model.find_child("BK_Shell",true,false) != null,"Finished bunker uses the dug-in model")
-	check(view.openings.squares.size() == 1 and view.openings.squares[0] == Vector4(at.x,at.y,7.5,0.0),"One 15 m opening sits on the bunker")
+	check(view.openings.squares.size() == 1 and view.openings.squares[0] == Vector4(at.x,at.y,view.BUNKER_HALF,0.0),"One opening the size of the drawn bunker sits on it")
 	var shader: Shader = game.terrain.material.shader_override
 	check(game.terrain.material.shader_override_enabled and shader != null and shader.code.contains("opening_squares"),"Terrain shader carries the opening test")
 	var level: float = game.height_at(at)

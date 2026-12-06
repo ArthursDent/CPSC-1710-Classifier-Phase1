@@ -14,19 +14,12 @@ func check(ok: bool, message: String) -> void:
 func _initialize() -> void:
 	call_deferred("_run")
 
-func module_of(cell: Vector2i) -> String:
-	var model: Node3D = game.production_view.work_nodes[cell].root.get_child(0)
-	return model.scene_file_path.get_file().trim_prefix("trench_").trim_suffix("_5m.glb")
-
-# World directions the module's port markers end up facing.
-func ports_of(cell: Vector2i) -> Array:
-	var node: Node3D = game.production_view.work_nodes[cell].root
-	var found := []
-	for marker: Node3D in node.find_children("*Port*","",true,false):
-		var offset := marker.global_position-node.global_position
-		found.append(Vector2i(roundi(offset.x/2.5),roundi(offset.z/2.5)))
-	found.sort()
-	return found
+# Sides of a piece where the drawn channel runs on past the piece's own edge.
+func open_sides(cell: Vector2i) -> Array:
+	var net = game.production_view.trench_net
+	var centre := World.to_metres(Field.key_center(cell))
+	return [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN].filter(func(side: Vector2i) -> bool:
+		return net.distance(centre+Vector2(side)*(net.HALF+1.0)) <= net.HALF)
 
 func shown(id: String, roster: Dictionary) -> Array:
 	return roster[id].members.filter(func(m: Node3D) -> bool: return m.visible)
@@ -45,10 +38,9 @@ func _run() -> void:
 	f.field.structure_positions.clear()
 	f.work_sites.clear()
 
-	# Every connection pattern gets the module whose open sides match its neighbours.
+	# Every connection pattern: the continuous channel runs on toward the connected neighbours only.
 	var base := Field.fine_key(Vector2(330,380))
 	var sides := [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]
-	var names := {0:"single",1:"end",2:"straight",3:"t_junction",4:"cross"}
 	for ports in 16:
 		f.field.structures.clear()
 		f.field.structures[base] = "trench"
@@ -59,10 +51,10 @@ func _run() -> void:
 				wanted.append(sides[side])
 		wanted.sort()
 		view._sync_works()
-		var expected: String = names[wanted.size()]
-		if wanted.size() == 2 and wanted[0]+wanted[1] != Vector2i.ZERO: expected = "corner"
-		check(module_of(base) == expected,"Ports %d use the %s module (got %s)" % [ports,expected,module_of(base)])
-		check(ports_of(base) == wanted,"Ports %d open toward the neighbours (got %s)" % [ports,ports_of(base)])
+		var opened := open_sides(base)
+		opened.sort()
+		check(opened == wanted or (ports == 0 and opened == [Vector2i.LEFT,Vector2i.RIGHT]),"Ports %d open toward the neighbours (got %s)" % [ports,opened])
+		check(view.work_nodes[base].root.get_child_count() == 0 and view.trench_net.nodes.size() == view.openings.pieces.size(),"Ports %d: the network draws every opened cell" % ports)
 
 	# A six-piece line: openings, levelled floor, soldiers down inside at normal size.
 	f.field.structures.clear()
@@ -70,8 +62,10 @@ func _run() -> void:
 	for i in 12: line.append(base+Vector2i(i,0))
 	for cell in line: f.field.structures[cell] = "trench"
 	view._sync_works()
-	check(view.openings.pieces.size() == 12,"Each trench piece opens the ground")
-	check(module_of(line[0]) == "end" and module_of(line[-1]) == "end" and module_of(line[5]) == "straight","A line has sandbag ends and straight middle")
+	check(view.openings.pieces.size() == 14*3,"The line and its banks open the ground: %d cells" % view.openings.pieces.size())
+	check(open_sides(line[0]) == [Vector2i.RIGHT] and open_sides(line[-1]) == [Vector2i.LEFT] and open_sides(line[5]) == [Vector2i.LEFT,Vector2i.RIGHT],"A line has closed ends and an open middle")
+	var near := World.to_metres(Field.key_center(line[5]))
+	check(view.trench_net.distance(near+Vector2(0,view.trench_net.HALF-0.1)) <= view.trench_net.HALF and view.trench_net.HALF*2.0 >= 7.0,"The channel is 7 m wide, wider than a 5 m piece")
 
 	var squad: Dictionary = f._units.values().filter(func(u): return u.kind == "rifle")[0]
 	for unit: Dictionary in f._units.values():
@@ -89,8 +83,9 @@ func _run() -> void:
 	var blue := shown(squad.id,game.unit_nodes)
 	var red := shown(enemy.id,game.enemy_nodes)
 	check(blue.size() >= 6 and red.size() >= 6,"Both companies stand in the trench (%d, %d)" % [blue.size(),red.size()])
-	var floor_y: float = view.work_nodes[line[2]].root.position.y-1.2
-	check(blue.all(func(m: Node3D) -> bool: return m.scale == Vector3.ONE and absf(m.global_position.y-floor_y-0.02) < 0.7),"Soldiers are normal size, down in the channel")
+	var floor_y: float = view.work_nodes[line[2]].root.position.y+view.TRENCH_FLOOR
+	check(is_equal_approx(view.DefensiveModels.OCCUPANT_SCALE,game.UNIT_VISUAL_SCALE*game.INFANTRY_SCALE),"Works are drawn at the infantry's drawn size")
+	check(blue.all(func(m: Node3D) -> bool: return m.scale == Vector3.ONE*game.UNIT_VISUAL_SCALE and absf(m.global_position.y-floor_y-0.02) < 0.7),"Soldiers keep their field size, down in the deepened channel")
 	var overlap := blue.any(func(a: Node3D) -> bool: return red.any(func(b: Node3D) -> bool: return a.global_position.distance_to(b.global_position) < 0.5))
 	check(not overlap,"Friend and foe do not share a place")
 

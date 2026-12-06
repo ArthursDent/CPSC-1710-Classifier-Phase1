@@ -100,7 +100,8 @@ func _run() -> void:
 			var across := Vector2.from_angle(slope).orthogonal()*8.0
 			check(not f.field.clear_segment(middle-across,middle+across),"The slanted wall blocks fire across it")
 		if kind == "trench":
-			check(view.openings != null and view.openings.slots.size() == 1,"One angled opening covers the trench run: %d" % view.openings.slots.size())
+			var run := World.to_metres(f.piece_poses[cells[2]].at if f.piece_poses.has(cells[2]) else Field.key_center(cells[2]))
+			check(view.openings != null and view.openings.pieces.has(view.TrenchNetwork.cell_of(run)) and view.trench_net.distance(run) < 1.0,"The network draws and opens the angled run")
 	var saved := Save.snapshot(game)
 	var poses := f.piece_poses.duplicate(true)
 	f.piece_poses.clear()

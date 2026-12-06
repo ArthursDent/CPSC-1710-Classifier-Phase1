@@ -24,9 +24,8 @@ func run() -> void:
 	game.altitude = 70.0
 	game._update_camera()
 	game._sync_units(0.0)
-	var model: Node3D = view.work_nodes[line[3]].root.get_child(0)
-	check(model.scene_file_path.ends_with("trench_straight_5m.glb"), "Two-site trench uses the sunken module: " + model.scene_file_path)
-	check(view.openings.terrain == game.map_view.ground_material and view.openings.pieces.size() == 8 and view.openings.squares.size() == 1,
+	check(view.trench_net.distance(World.to_metres(Field.key_center(line[3]))) < 0.1, "Two-site trench is drawn by the network")
+	check(view.openings.terrain == game.map_view.ground_material and view.openings.pieces.size() == 10*3 and view.openings.squares.size() == 1,
 		"The two-site ground opens over every trench piece and the bunker")
 	check(view.trench_slots.has(squad), "Infantry stand inside the trench")
 	check(view.bunker_of(f._units[garrison]) != null, "Infantry stand inside the bunker")
@@ -45,7 +44,7 @@ func run() -> void:
 		check(root.get_texture().get_image().save_png("res://planning/media/two-site-bunker.png") == OK, "Bunker screenshot saved")
 	check(game.save_game("user://two_site_defenses.dat") and game.load_game("user://two_site_defenses.dat"), "Save and load with defences")
 	view._sync_works()
-	check(view.openings.terrain == game.map_view.ground_material and view.openings.pieces.size() == 8, "Openings return on the rebuilt ground after load")
+	check(view.openings.terrain == game.map_view.ground_material and view.openings.pieces.size() == 10*3, "Openings return on the rebuilt ground after load")
 	f.field.structures.clear()
 	view._sync_works()
 	check(view.openings.pieces.is_empty() and view.openings.squares.is_empty(), "Removing the works closes the ground")

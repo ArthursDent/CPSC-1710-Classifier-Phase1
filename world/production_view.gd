@@ -1445,7 +1445,9 @@ func _work_model(kind: String, options := {}) -> Node3D:
 	var half := CELL_METRES*0.5
 	match kind:
 		"bunker": # Dug-in model: front slits face -Z, no PI turn.
-			root.add_child(BUNKER_SCENE.instantiate())
+			var bunker: Node3D = BUNKER_SCENE.instantiate()
+			bunker.scale = Vector3.ONE*DefensiveModels.OCCUPANT_SCALE
+			root.add_child(bunker)
 		"road": # A graded gravel bed with a kerb of stones along both sides.
 			_box(root,Vector3(8.0,0.3,CELL_METRES),Vector3(0,0.1,0),Color("#8f8672"))
 			for side in [-1.0,1.0]:
@@ -1466,9 +1468,11 @@ const RoadCut = preload("res://world/road_cut.gd")
 var road_cut: RoadCut
 
 const TerrainOpenings = preload("res://world/terrain_openings.gd")
+const TrenchNetwork = preload("res://world/trench_network.gd")
+var trench_net := TrenchNetwork.new()
 const DefensiveModels = preload("res://world/defensive_models.gd")
 const BUNKER_SCENE = preload("res://assets/models/defenses/dug_in_bunker.glb")
-const BUNKER_HALF := 7.5 # Metres: the model's 15 m earth apron fills this opening.
+const BUNKER_HALF := 7.5*DefensiveModels.OCCUPANT_SCALE # Metres: the model's scaled 15 m earth apron fills this opening.
 var openings: TerrainOpenings
 
 # Defensive works are selectable (user, 2026-11-25). The AA battery is a building and already was.
@@ -1567,16 +1571,13 @@ func deck_height(point: Vector2) -> Variant:
 	var top := lerpf(BRIDGE_RAMP_FOOT,BRIDGE_DECK_TOP,clampf(from_end/BRIDGE_PIECE,0.0,1.0))
 	return lerpf(span.from,span.to,d/span.length)+top
 
-# A deck module per piece with a ramp at each bank, or one deck over a trench module.
+# A deck module per piece with a ramp at each bank, or one deck across a trench channel.
 func _bridge_model(cell: Vector2i, trenches: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Bridge"
-	if trenches.has(cell):
-		var module: Array = DefensiveModels.trench_module(15 ^ _road_open_mask(cell,trenches),_trench_axis(cell,false))
-		var under := _work_model("trench",{"module":module[0]})
-		under.rotation.y = PI*0.5*module[1]
-		root.add_child(under)
-	root.add_child(_deck_model(cell,_bridge_span(cell),_bridge_east_west(cell,trenches)))
+	var deck := _deck_model(cell,_bridge_span(cell),_bridge_east_west(cell,trenches))
+	if trenches.has(cell): deck.scale.x = (TrenchNetwork.HALF+1.0)*2.0/BRIDGE_PIECE # Spans the network's wider channel.
+	root.add_child(deck)
 	return root
 
 # One piece's deck or bank ramp, relative to the ground at its own centre.
@@ -1642,9 +1643,10 @@ func _trench_axis(cell: Vector2i, site: bool) -> Vector2i:
 	if site: return world.forces.work_sites[cell].get("facing",Vector2i.RIGHT)
 	return world.forces.wall_axes.get(cell,Vector2i.RIGHT)
 
-# Trench infantry stand down in the channel at normal size: two places to a 5 m piece, spreading along connected
+# Trench infantry stand down in the deepened channel at their field size: two places to a 5 m piece, spreading along connected
 # pieces. Places are claimed company by company, so friend and foe in one network do not overlap.
-const TRENCH_FLOOR := -1.2
+const TRENCH_FLOOR := -1.2*DefensiveModels.OCCUPANT_SCALE
+const TRENCH_STEP := 0.55*DefensiveModels.OCCUPANT_SCALE # Firing ledge above the floor.
 const TRENCH_SPREAD := 5 # Pieces walked from the company's own piece.
 var trench_slots := {} # unit id -> Array of {"at": metres, "ports": connected sides}
 
@@ -1695,7 +1697,7 @@ func plan_trenches() -> void:
 		if not slots.is_empty(): trench_slots[unit.id] = slots
 
 # A company on the move in a trench files along the pieces ahead of it.
-const TRENCH_FILE_M := 0.9
+const TRENCH_FILE_M := 0.9*DefensiveModels.OCCUPANT_SCALE
 func _trench_file(unit: Dictionary, need: int) -> Array:
 	var path := PackedVector2Array([unit.position])
 	path.append_array(unit.route)
@@ -1760,7 +1762,7 @@ func _sync_work_selection() -> void:
 		world.add_child(work_ring)
 	work_ring.visible = selected_work != null
 	if selected_work == null: return
-	var radius: float = 11.0 if work_nodes[selected_work].kind == "bunker" else 3.6
+	var radius: float = BUNKER_HALF+3.5 if work_nodes[selected_work].kind == "bunker" else TrenchNetwork.HALF+0.5
 	var torus: TorusMesh = work_ring.mesh
 	if torus.inner_radius != radius:
 		torus.outer_radius = radius+0.35
@@ -1862,13 +1864,12 @@ func _cut_ground() -> bool:
 	if target == null: return false
 	if openings == null or not is_instance_valid(openings.terrain) or openings.terrain != target:
 		openings = TerrainOpenings.new(target)
+		trench_net.clear() # New ground: redraw the network on it.
 	if not world.Map.enabled and road_cut == null:
 		road_cut = RoadCut.new(world.terrain)
 	var field = world.forces.field
 	var wanted := {} # key -> [centre in metres, half side]
 	var holes := PackedVector4Array()
-	var trenches: Array[Vector2i] = []
-	var angled := {} # Angled trench pieces, cell -> pose.
 	for key: Vector2i in field.road_cells:
 		if field.paved_cells.has(key): continue
 		wanted[key] = [World.to_metres(Field.key_center(key)),RoadCut.HALF]
@@ -1876,15 +1877,21 @@ func _cut_ground() -> bool:
 		if field.structures[key] == "trench":
 			var piece := World.to_metres(Field.key_center(key))
 			wanted[key] = [piece,2.5+world.terrain.vertex_spacing]
-			if world.forces.piece_poses.has(key): angled[key] = world.forces.piece_poses[key]
-			else: trenches.append(Vector2i((piece/5.0).floor()))
 		if field.structures[key] != "bunker": continue
 		var at := World.to_metres(field.structure_position(key))
 		# One vertex wider than the pad, so the ground is level right up to the opening's edge.
 		wanted[key] = [at,BUNKER_HALF+world.terrain.vertex_spacing]
 		holes.append(Vector4(at.x,at.y,BUNKER_HALF,0.0))
+	var bridges: Array[Vector3] = []
+	for key: Vector2i in field.bridge_cells:
+		if field.structures.get(key,"") != "trench": continue
+		var deck := World.to_metres(Field.key_center(key))
+		var trench_runs_east_west: bool = field.structures.get(key+Vector2i.LEFT,"") == "trench" or field.structures.get(key+Vector2i.RIGHT,"") == "trench"
+		bridges.append(Vector3(deck.x,deck.y,0.0 if trench_runs_east_west else 1.0)) # The deck crosses the channel.
+	trench_net.plan(field.structures,world.forces.piece_poses,world.forces.wall_axes,bridges)
 	if world.Map.enabled:
-		openings.apply(holes,trenches,_angled_runs(angled))
+		openings.apply(holes,trench_net.cells())
+		trench_net.sync(world,world.height_at)
 		return false
 	var changed := false
 	for key: Vector2i in road_cut.pieces.keys():
@@ -1895,30 +1902,9 @@ func _cut_ground() -> bool:
 		if not road_cut.has_piece(key):
 			road_cut.cut(key,wanted[key][0],wanted[key][1])
 			changed = true
-	openings.apply(holes,trenches,_angled_runs(angled))
+	openings.apply(holes,trench_net.cells())
+	trench_net.sync(world,world.height_at) # After the cuts, so it sits on the levelled ground.
 	return changed
-
-# Finished angled trench pieces joined end to end, so one opening covers a whole run:
-# (centre x, centre z, half length, angle) in metres.
-static func _angled_runs(angled: Dictionary) -> PackedVector4Array:
-	var lines := {} # [angle, offset across] -> pieces as [position along, length, centre]
-	for pose: Dictionary in angled.values():
-		var at: Vector2 = World.to_metres(pose.at)
-		var along := Vector2.from_angle(pose.angle)
-		var key := [snappedf(pose.angle,0.001),roundi(at.dot(along.orthogonal()))]
-		if not lines.has(key): lines[key] = []
-		lines[key].append([at.dot(along),float(pose.length),at])
-	var runs := PackedVector4Array()
-	for key: Array in lines:
-		var pieces: Array = lines[key]
-		pieces.sort_custom(func(a,b): return a[0] < b[0])
-		var first := 0
-		for i in pieces.size():
-			if i+1 < pieces.size() and pieces[i+1][0]-pieces[i][0] <= pieces[i][1]*1.2: continue
-			var middle: Vector2 = (pieces[first][2]+pieces[i][2])*0.5
-			runs.append(Vector4(middle.x,middle.y,(pieces[i][0]-pieces[first][0]+pieces[i][1])*0.5,key[0]))
-			first = i+1
-	return runs
 
 # Grey concrete under each of our buildings, covering the ground too close for another one to be placed.
 var pad_nodes := {} # building key -> MeshInstance3D
@@ -2143,14 +2129,15 @@ func _sync_works(force := true) -> void:
 				work_mask = 15 ^ _road_open_mask(cell,site_trenches if present[cell].site else finished_trenches)
 				var module: Array = DefensiveModels.trench_module(work_mask,work_axis)
 				turns = module[1]
-				root = _work_model(kind,{"module":module[0]})
+				# A finished piece is drawn by the network; its node keeps selection and labels.
+				root = _work_model(kind,{"module":module[0]}) if present[cell].site else Node3D.new()
 			elif kind == "bridge":
 				work_mask = _bridge_mask(cell,finished_trenches)
 				root = _bridge_model(cell,finished_trenches)
 			else:
 				root = _work_model(kind)
 			var pose: Dictionary = forces.piece_poses.get(cell,{})
-			if not pose.is_empty() and kind in Field.FINE_KINDS:
+			if not pose.is_empty() and kind in Field.FINE_KINDS and (kind != "trench" or present[cell].site):
 				root.free()
 				root = _pose_work(kind,cell,pose)
 				center = pose.at

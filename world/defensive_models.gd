@@ -20,6 +20,9 @@ const TRENCH_SCENES := {
 	"single":preload("res://assets/models/defenses/trench_single_5m.glb"),
 }
 const TRENCH_PORTS := {"straight":3, "corner":5, "t_junction":7, "cross":15, "end":1}
+# Occupied works are drawn at the infantry's drawn size, world.gd UNIT_VISUAL_SCALE*INFANTRY_SCALE, so figures never
+# shrink to enter (user, 2026-12-06). Trench pieces only deepen: their width is held by the 5 m piece grid.
+const OCCUPANT_SCALE := 3.3
 
 # Module and quarter turns about +Y for the sides that connect to other trench pieces.
 static func trench_module(ports: int, axis: Vector2i) -> Array:
@@ -39,7 +42,10 @@ static func make(kind: String, cell_metres: float, options := {}) -> Node3D:
 		"wall": _wall(root, cell_metres, int(options.get("post_mask", 3)))
 		"trench", "dug_in":
 			var module: String = options.get("module","single")
-			if kind == "trench" and cell_metres <= 5.5 and module != "": root.add_child(TRENCH_SCENES[module].instantiate())
+			if kind == "trench" and cell_metres <= 5.5 and module != "":
+				var piece: Node3D = TRENCH_SCENES[module].instantiate()
+				piece.scale.y = OCCUPANT_SCALE
+				root.add_child(piece)
 			else: _trench(root, cell_metres) # A company's own scrape.
 		"minefield": _minefield(root, cell_metres, int(options.get("open_mask", 15)), options.get("cell", Vector2i.ZERO))
 		"road": _road(root, cell_metres)

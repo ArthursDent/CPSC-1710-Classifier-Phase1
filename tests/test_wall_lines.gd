@@ -146,7 +146,7 @@ func _run() -> void:
 	for kind: String in ["wall","bunker","road","trench"]:
 		var model: Node3D = view._work_model(kind)
 		var bounds: AABB = view._model_bounds(model)
-		check(minf(bounds.size.x,bounds.size.z) < (16.0 if kind in ["bunker","trench"] else 10.0),kind+" finished model is compact rather than cell-square")
+		check(minf(bounds.size.x,bounds.size.z) < (view.CELL_METRES*0.75 if kind == "bunker" else (16.0 if kind == "trench" else 10.0)),kind+" finished model is compact rather than cell-square")
 		model.free()
 	for kind: String in ["bunker","road"]:
 		if kind == "road":

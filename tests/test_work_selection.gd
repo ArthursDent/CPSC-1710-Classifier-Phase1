@@ -67,8 +67,8 @@ func _run() -> void:
 	var squad_view: Dictionary = game.unit_nodes[squad.id]
 	var figures := shown(squad_view)
 	check(figures.size() == 3,"Three figures stand for the garrison (got %d)" % figures.size())
-	check(figures.all(func(m: Node3D) -> bool: return m.scale == Vector3.ONE and m.get_child(0).scale == Vector3.ONE),"Garrison figures are normal size")
-	var floor_y: float = view.work_nodes[cell].root.position.y-0.8
+	check(figures.all(func(m: Node3D) -> bool: return m.scale == Vector3.ONE*game.UNIT_VISUAL_SCALE and m.get_child(0).scale == Vector3.ONE*game.INFANTRY_SCALE),"Garrison figures keep their field size")
+	var floor_y: float = view.work_nodes[cell].root.position.y-0.8*view.DefensiveModels.OCCUPANT_SCALE
 	check(figures.all(func(m: Node3D) -> bool: return absf(m.global_position.y-floor_y) < 0.05),"Figures stand on the bunker floor")
 	var roof: Node3D = view.work_nodes[cell].root.find_child("BK_Roof",true,false)
 	check(roof.visible,"Roof shows while the bunker is not selected")

@@ -1574,9 +1574,6 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		view["post"] = post
 		view.erase("pose_at")
 		view.erase("far_signature")
-		for member: Node3D in view.members:
-			member.scale = Vector3.ONE*(1.0 if inside else UNIT_VISUAL_SCALE)
-			if member.get_child(0) is RifleVisual: member.get_child(0).scale = Vector3.ONE*(1.0 if inside else INFANTRY_SCALE)
 	# Far view: a rifle company whose visible state is unchanged needs no pose work at all.
 	if unit.kind == "rifle" and altitude >= FAR_ALTITUDE and not resuming and delta > 0.0:
 		var signature := [unit.position,unit.get("watch_direction",Vector2.LEFT),alive_members(unit),unit.get("volleys",0),unit.get("dug_in",false),
@@ -1641,7 +1638,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			member.visible = i < alive
 			member.position = Vector3(offset.x,height_at(at+offset)-base if deck == null else 0.0,offset.y) # On a bridge the whole group rides the deck.
 			member.rotation.y = yaw
-			if bunker != null: # Normal-size figures on the model's foot markers, facing the front slits.
+			if bunker != null: # Figures on the model's foot markers, facing the front slits.
 				var markers: Array = production_view.GARRISON_MARKERS
 				member.visible = i < mini(alive,markers.size())
 				if i < markers.size():
@@ -1659,8 +1656,8 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 						var side := (1 if toward.x > 0 else 0) if absf(toward.x) >= absf(toward.y) else (3 if toward.y > 0 else 2)
 						if not int(slot.ports) & (1 << side):
 							var normal := Vector2(ProductionView.DefensiveModels.SIDE_NORMALS[side])
-							spot += normal*(0.9-(spot-slot.centre).dot(normal))
-							height += 0.55
+							spot += normal*(ProductionView.TrenchNetwork.LEDGE_AT-(spot-slot.centre).dot(normal))
+							height += ProductionView.TRENCH_STEP
 					member.position = Vector3(spot.x,height+0.02,spot.y)-group_to
 		var visual := member.get_child(0)
 		if resuming: _resume_member(visual,at+offset,volleys,aim)
