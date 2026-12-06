@@ -1,0 +1,101 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://tools/economy_minigame/economy_minigame.gd" id="1"]
+[ext_resource type="Script" path="res://tools/economy_minigame/economic_map.gd" id="2"]
+
+[node name="EconomyMinigame" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 20
+
+[node name="VBox" type="VBoxContainer" parent="Margin"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Header" type="HBoxContainer" parent="Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="Month" type="Label" parent="Margin/VBox/Header"]
+layout_mode = 2
+text = "Month"
+
+[node name="Treasury" type="Label" parent="Margin/VBox/Header"]
+layout_mode = 2
+text = "Treasury"
+
+[node name="Hub" type="Label" parent="Margin/VBox/Header"]
+layout_mode = 2
+text = "Hub"
+
+[node name="Body" type="HBoxContainer" parent="Margin/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+
+[node name="EconomicMap" type="Control" parent="Margin/VBox/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+script = ExtResource("2")
+
+[node name="Sidebar" type="VBoxContainer" parent="Margin/VBox/Body"]
+custom_minimum_size = Vector2(300,0)
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 8
+
+[node name="SelectedPartner" type="Label" parent="Margin/VBox/Body/Sidebar"]
+layout_mode = 2
+text = "Selected partner"
+
+[node name="PartnerChoice" type="OptionButton" parent="Margin/VBox/Body/Sidebar"]
+layout_mode = 2
+
+[node name="Countries" type="Label" parent="Margin/VBox/Body/Sidebar"]
+layout_mode = 2
+text = "Countries"
+
+[node name="Actions" type="VBoxContainer" parent="Margin/VBox/Body/Sidebar"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ExportSteel" type="Button" parent="Margin/VBox/Body/Sidebar/Actions"]
+layout_mode = 2
+text = "Standing Export 10 Steel"
+
+[node name="ImportFuel" type="Button" parent="Margin/VBox/Body/Sidebar/Actions"]
+layout_mode = 2
+text = "Spot Import 10 Fuel"
+
+[node name="StandingSteel" type="Button" parent="Margin/VBox/Body/Sidebar/Actions"]
+layout_mode = 2
+text = "Standing Import 10 Steel"
+
+[node name="BlueTurn" type="Button" parent="Margin/VBox/Body/Sidebar/Actions"]
+layout_mode = 2
+text = "Blue Commander: Make Trades"
+
+[node name="MonthButton" type="Button" parent="Margin/VBox"]
+layout_mode = 2
+text = "Advance Month"
+
+[node name="Log" type="Label" parent="Margin/VBox"]
+layout_mode = 2
+text = "Log"
