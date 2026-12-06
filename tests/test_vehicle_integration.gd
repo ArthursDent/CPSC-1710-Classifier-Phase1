@@ -82,6 +82,17 @@ func _run() -> void:
 	f._visible.erase(enemy)
 	game._sync_units(0.0)
 	check(not game.enemy_nodes[enemy].group.visible,"Unobserved imported hostile stays hidden")
+	game.altitude = 600.0
+	game._update_camera()
+	game._sync_units(0.0)
+	await process_frame
+	await process_frame
+	var renderer = root.get_node("VehicleBatches")
+	renderer._process(0.0)
+	var live_tank = game.unit_nodes[ids.abrams].members[0].get_child(0)
+	check(live_tank.batched and not live_tank.get_node("VehicleBody").visible,"Normal world switches distant armor to rigid batches")
+	var hidden_enemy = game.enemy_nodes[enemy].members[0].get_child(0)
+	check(not hidden_enemy.is_visible_in_tree(),"Batch renderer preserves hostile fog visibility")
 	game.free()
 	if failures == 0: print("PASS: all ten vehicle imports through world, miner motion, production bay, save/load and hostile visibility")
 	quit(1 if failures else 0)

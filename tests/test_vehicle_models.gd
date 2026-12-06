@@ -19,6 +19,7 @@ func _run() -> void:
 		var model := VehicleModels.build(variant)
 		root.add_child(model)
 		var body: Node3D = model.get_node("VehicleBody")
+		check(model.find_children("*","Skeleton3D",true,false).is_empty(),"Rigid hierarchy without skeleton for "+variant)
 		var reference: Node3D = VehicleModels.SCENES[variant].instantiate()
 		reference.rotation.y = PI
 		root.add_child(reference)
@@ -130,6 +131,71 @@ func _run() -> void:
 		pickup.free()
 		foe.free()
 
+	tank.free()
+	miner.free()
+	gun.free()
+	await test_batches()
 	if failures == 0:
 		print("PASS: vehicle models and animation")
 	quit(1 if failures > 0 else 0)
+
+func test_batches() -> void:
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	camera.position = Vector3(0,300,0)
+	camera.make_current()
+	var convoy := Node3D.new()
+	root.add_child(convoy)
+	var vehicles := []
+	var kinds := ["abrams","bmp2","bradley","apc","miner"]
+	for i in 100:
+		var vehicle = VehicleModels.build(kinds[i%5],i%2 == 0)
+		convoy.add_child(vehicle)
+		vehicle.position = Vector3((i%10)*10,0,(i/10)*10)
+		vehicles.append(vehicle)
+	await process_frame
+	await process_frame
+	var renderer = root.get_node("VehicleBatches")
+	renderer._process(0.0)
+	var layers := 0
+	var instances := 0
+	for key in renderer.batches:
+		for layer in renderer.batches[key]:
+			if layer.multimesh.visible_instance_count == 0: continue
+			layers += 1
+			instances += layer.multimesh.visible_instance_count
+			check(layer.multimesh.mesh.get_surface_count() == 1,"One surface per batched hull/turret")
+	check(layers == 9 and instances == 180,"100 vehicles of five types use nine hull/turret surfaces")
+	var truck = VehicleModels.build("cargo_truck")
+	var empty_mesh = VehicleModels.Visual.Batches.prepare(truck,false)[0]
+	var loaded_mesh = VehicleModels.Visual.Batches.prepare(truck,true)[0]
+	check(loaded_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() > empty_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size(),"Loaded truck batch includes freight; empty truck does not")
+	truck.free()
+	check(vehicles.all(func(v): return v.batched and not v.get_node("VehicleBody").visible),"Far vehicles hide original part meshes")
+	var tank = vehicles[0]
+	tank.update_motion(Vector2.ZERO,true,0,null,0.0)
+	tank.update_motion(Vector2(3,0),true,1,Vector3(100,0,0),0.1)
+	check(tank.recoil == 0.0 and not tank.muzzle.visible,"Far shots skip recoil and muzzle animation")
+	check(absf(tank.turret.rotation.y) > 0.1,"Batched turret still traverses")
+	var miner = vehicles[4]
+	var wheel_before: Vector3 = miner.wheels[0].rotation
+	miner.update_motion(Vector2.ZERO,true,0,null,0.0)
+	miner.update_motion(Vector2(3,0),true,0,null,0.1)
+	check(miner.wheels[0].rotation == wheel_before,"Far trucks skip wheel spin")
+	convoy.visible = false
+	renderer._process(0.0)
+	for key in renderer.batches:
+		for layer in renderer.batches[key]:
+			check(layer.multimesh.visible_instance_count == 0,"Hidden vehicles leave no batch instances")
+	convoy.visible = true
+	camera.position = Vector3(0,50,0)
+	renderer._process(0.0)
+	check(not tank.batched and tank.get_node("VehicleBody").visible,"Near vehicle restores rigid part meshes")
+	tank.update_motion(Vector2(3,0),true,2,null,0.016)
+	check(tank.recoil > 0.0 and tank.muzzle.visible,"Near vehicle restores recoil and flash")
+	convoy.free()
+	renderer._process(0.0)
+	for key in renderer.batches:
+		for layer in renderer.batches[key]:
+			check(layer.multimesh.visible_instance_count == 0,"Freed vehicles leave no batch instances")
+	camera.free()

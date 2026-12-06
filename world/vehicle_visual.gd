@@ -1,5 +1,16 @@
 extends Node3D
 const MuzzleFlash = preload("res://prototype3d/muzzle_flash.gd")
+const Batches = preload("res://world/vehicle_batches.gd")
+var batch_variant := ""
+var batched := false
+
+func _ready() -> void:
+	if batch_variant != "": call_deferred("_register_batch")
+
+func _register_batch() -> void:
+	add_to_group("rigid_vehicles")
+	if not get_tree().root.has_node("VehicleBatches"):
+		get_tree().root.add_child(Batches.new())
 
 # Animation for the procedural vehicle models (vehicle_models.gd): the turret traverses toward
 # the target, barrels slide back and flash on each shot, wheels roll with distance travelled, and
@@ -68,11 +79,11 @@ func update_motion(at: Vector2, alive: bool, shot_count: int, aim_world: Variant
 		distance = at.distance_to(previous_position)
 	previous_position = at
 	var moving := alive and distance > 0.00001
-	if moving:
+	if moving and not batched:
 		travelled += distance
 		for wheel in wheels:
 			wheel.rotation.x -= distance/wheel_radius
-	if hull != null:
+	if hull != null and not batched:
 		var blend := minf(1.0,dt*10.0)
 		hull.rotation.z = lerpf(hull.rotation.z,sin(travelled*2.4)*0.012 if moving else 0.0,blend)
 		hull.rotation.x = lerpf(hull.rotation.x,sin(travelled*1.7)*0.008 if moving else 0.0,blend)
@@ -83,14 +94,19 @@ func update_motion(at: Vector2, alive: bool, shot_count: int, aim_world: Variant
 			var aim: Vector3 = turret.get_parent().to_local(aim_world)-turret.position
 			desired = atan2(-aim.x,-aim.z)
 		turret.rotation.y = desired if fired else rotate_toward(turret.rotation.y,desired,traverse_speed*dt)
-	if fired:
+	if fired and not batched:
 		recoil = 1.0
 		flash = 0.12
 	last_shot_count = shot_count
+	if batched:
+		recoil = 0.0
+		flash = 0.0
+		if muzzle != null: muzzle.visible = false
+		return
 	recoil = maxf(0.0,recoil-dt*3.0)
 	flash = maxf(0.0,flash-dt)
 	for i in slides.size():
 		slides[i].position = slide_rest[i]+Vector3(0,0,recoil_distance*recoil)
 	if muzzle != null:
-		muzzle.visible = alive and flash > 0.0
+		muzzle.visible = alive and not batched and flash > 0.0
 		MuzzleFlash.fade(muzzle,flash/0.12)

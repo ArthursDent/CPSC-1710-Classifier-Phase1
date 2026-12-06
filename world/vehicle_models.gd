@@ -68,6 +68,11 @@ static func build(variant: String, hostile := false) -> Node3D:
 			B._box(pivot,Vector3(0.65,0.18,0.6),Vector3(0,0,2.7),STEEL)
 			v.gun_trails.append(pivot)
 	_team_mark(v,key,hostile)
+	# Artillery keeps its articulated deployment braces and elevation at every distance.
+	if key in VARIANTS:
+		v.batch_variant = key
+		Visual.Batches.prepare(v,false)
+		if v.cargo_node != null: Visual.Batches.prepare(v,true)
 	return v
 
 # Change the coordinate frame of pivots, preserving hierarchy and shared mesh/atlas resources.
