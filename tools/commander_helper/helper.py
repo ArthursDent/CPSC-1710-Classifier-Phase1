@@ -44,6 +44,8 @@ retrieve_playbook_hints = _playbook_module.retrieve_hints
 format_playbook_hints = _playbook_module.format_hints
 PRIMER = (HERE / "primer.md").read_text(encoding="utf-8")
 VERSION = "0.3"
+ORDER_FILTER_VERSION = "offers-v1"
+TARGET_TYPES = {"launch_uav", "fire_mission"}
 OPENROUTER_MODEL = os.environ.get("COMMANDER_OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
 ANTHROPIC_MODEL = os.environ.get("COMMANDER_ANTHROPIC_MODEL", "claude-haiku-5-5")
 EFFORT = os.environ.get("COMMANDER_EFFORT", "medium")
@@ -51,7 +53,7 @@ MAX_TOKENS = 16000
 # Seconds to wait for one OpenRouter reply before the connection counts as dropped.
 REQUEST_TIMEOUT = 180.0
 # Seconds to wait after a host says it is rate-limited (HTTP 429) before retrying.
-RATE_LIMIT_WAIT = 5.0
+RATE_LIMIT_BACKOFF = (5.0, 10.0, 20.0, 40.0, 60.0)  # 429 only: ~135 s total, inside the game's decision timeout
 # Seconds to back off before each retry of a transient network/DNS/timeout error in decide()/probe().
 TRANSIENT_BACKOFF = (3.0, 8.0)
 HISTORY = 5  # legacy constant retained for compatibility
@@ -151,6 +153,54 @@ def clean_order(order):
     return kept, dropped
 
 
+def filter_orders(orders, available_actions):
+    """Use identical current offers for every caller; never choose a replacement order."""
+    kept, blocked, launched = [], [], set()
+    offers = available_actions['orders']
+    for index, order in enumerate(orders):
+        kind = order.get('type')
+        if kind not in TARGET_TYPES:
+            kept.append(order)
+            continue
+        units = order.get('units')
+        reason = ''
+        if (not isinstance(units, list) or not units or
+                any(not isinstance(u, str) for u in units) or len(set(units)) != len(units)):
+            reason = 'Choose distinct unit IDs'
+        elif kind == 'launch_uav' and len(units) != 1:
+            reason = 'Launch needs exactly one operator'
+        else:
+            count = order.get('quantity', 1)
+            if kind == 'fire_mission' and (isinstance(count, bool) or
+                    not isinstance(count, (int, float)) or not 1 <= count <= 10 or count != int(count)):
+                reason = 'Salvos must be a finite whole number'
+            else:
+                for unit in units:
+                    matches = [a for a in offers if a['type'] == kind and
+                               unit in a.get('units', []) and order.get('target') in a.get('targets', [])]
+                    if kind == 'launch_uav':
+                        matches = [a for a in matches if order.get('role') in a.get('roles', []) and
+                                   order.get('size', 'small') in a.get('sizes', [])]
+                    else:
+                        matches = [a for a in matches if order.get('ammo') in a.get('ammunition', []) and
+                                   a.get('salvos_min', 1) <= count <= a.get('salvos_max', 10)]
+                    if not matches:
+                        reason = 'No current offer matches this unit and parameters'
+                        break
+            if not reason and kind == 'launch_uav':
+                key = (units[0], order.get('role'))
+                if key in launched:
+                    reason = 'Operator already launched this role earlier in this response'
+                else:
+                    launched.add(key)
+        if reason:
+            blocked.append(dict(index=index, proposed_order=order, reason=reason))
+        else:
+            kept.append(order)
+    return kept, blocked
+
+
+
 class ProviderError(Exception):
     pass
 
@@ -163,6 +213,10 @@ class TransientError(ProviderError):
     """The connection dropped or timed out mid-request (2026-11-19 full run: OpenRouter reset connections while the
     reply was being read, and the uncaught ConnectionResetError killed the request handler, so the game got no reply).
     decide() asks once more; a second failure is reported as an ordinary error reply."""
+
+
+class RateLimited(TransientError):
+    """HTTP 429 from the upstream host: retried on the longer RATE_LIMIT_BACKOFF schedule."""
 
 
 # ------------------------------------------------------------------ backends
@@ -246,10 +300,8 @@ class OpenRouter:
                     time.sleep(2 ** attempt * 2)
                     continue
                 if error.code == 429:
-                    # Upstream rate limits pass in seconds (Parasail, 2026-11-20 speed test): wait, then let decide()
-                    # ask once more instead of losing the decision.
-                    time.sleep(RATE_LIMIT_WAIT)
-                    raise TransientError("OpenRouter HTTP 429: %s" % detail)
+                    # Upstream rate limits pass in seconds: decide()/probe() back off and ask again.
+                    raise RateLimited("OpenRouter HTTP 429: %s" % detail)
                 raise ProviderError("OpenRouter HTTP %d: %s" % (error.code, detail))
             except urllib.error.URLError as error:
                 if attempt + 1 < attempts:
@@ -628,6 +680,7 @@ class Memory:
     def __init__(self):
         self.notes = ""
         self.history = []  # [{"time", "orders", "annotation", "results"}]
+        self.blocked_orders = []
         self.reference = None
 
 
@@ -748,6 +801,9 @@ def state_summary(observation):
 
 def build_user(memory, observation, actions, context, results, playbook=False):
     lines = []
+    if memory.blocked_orders:
+        lines.append("HELPER BLOCKED PREVIOUS PROPOSALS (not sent to the game): " + "; ".join(
+            "%s (%s)" % (_describe(b["proposed_order"]), b["reason"]) for b in memory.blocked_orders))
     if memory.history:
         nonempty = [past for past in memory.history if past.get("orders")]
         waits_since = 0
@@ -835,6 +891,7 @@ class Commander:
             return {"backend": backend.name, "model": backend.model, "version": VERSION, "effort": self.limits.get("effort", EFFORT),
                     "provider": self.limits.get("provider") or "",
                     "playbook": bool(self.limits.get("playbook")),
+                    "order_filter_version": ORDER_FILTER_VERSION,
                     "spent": round(self.spent, 4), "calls": self.calls,
                     "budget": self.budget.describe() if self.budget else {}}
         except ProviderError as error:
@@ -856,6 +913,10 @@ class Commander:
                 else:
                     usage["cost"] = float(usage.get("cost") or 0.0)
                 return text, usage, backend
+            except RateLimited:
+                if self.budget:
+                    self.budget.settle(held, 0)  # A 429 is refused before serving and is not billed.
+                raise
             except CreditsExhausted as error:
                 print("[helper] %s" % error, flush=True)
                 self.backends.pop(0)
@@ -868,15 +929,17 @@ class Commander:
     def probe(self):
         """One real, tiny request through the configured backend and budget: the model must answer in the order schema."""
         try:
-            max_attempts = len(TRANSIENT_BACKOFF) + 1
-            for attempt in range(max_attempts):  # Same bounded transient backoff as decide().
+            attempt = 0
+            while True:  # Same bounded transient backoff as decide().
                 try:
                     text, usage, backend = self._ask("Reply with JSON in the required schema: no orders.",
                                                      "Probe: send an empty orders list, annotation 'ok' and notes ''.")
                     break
                 except TransientError as error:
-                    if attempt + 1 < max_attempts:
-                        wait = TRANSIENT_BACKOFF[attempt]
+                    schedule = RATE_LIMIT_BACKOFF if isinstance(error, RateLimited) else TRANSIENT_BACKOFF
+                    if attempt < len(schedule):
+                        wait = schedule[attempt]
+                        attempt += 1
                         print("[helper] probe: %s; retrying in %.1fs" % (error, wait), flush=True)
                         if wait > 0:
                             time.sleep(wait)
@@ -906,17 +969,24 @@ class Commander:
         combined_usage = {"input_tokens": 0, "output_tokens": 0, "cost": 0.0}
         text = ""
         transient_retries = 0
+        rate_retries = 0
         json_retries = 0
         ask_user = user
         while True:
             try:
                 text, usage, backend = self._ask(system, ask_user)
             except TransientError as error:
-                if transient_retries < len(TRANSIENT_BACKOFF):
-                    wait = TRANSIENT_BACKOFF[transient_retries]
-                    transient_retries += 1
+                limited = isinstance(error, RateLimited)
+                schedule = RATE_LIMIT_BACKOFF if limited else TRANSIENT_BACKOFF
+                tries = rate_retries if limited else transient_retries
+                if tries < len(schedule):
+                    wait = schedule[tries]
+                    if limited:
+                        rate_retries += 1
+                    else:
+                        transient_retries += 1
                     print("[helper] %s; retrying in %.1fs (%d/%d)" % (
-                        error, wait, transient_retries, len(TRANSIENT_BACKOFF)), flush=True)
+                        error, wait, tries + 1, len(schedule)), flush=True)
                     if wait > 0:
                         time.sleep(wait)
                     continue
@@ -941,7 +1011,9 @@ class Commander:
         if reply is None:
             raise ProviderError("Model reply was not JSON: %s" % text[:200])
         cleaned = [clean_order(order) for order in reply.get("orders", [])]
-        orders = [order for order, _ in cleaned]
+        proposed = [order for order, _ in cleaned]
+        orders, blocked = filter_orders(proposed, request["actions"])
+        memory.blocked_orders = blocked
         dropped_fields = sum(n for _, n in cleaned)
         memory.notes = reply.get("notes", "")[:1500]
         memory.history.append({"time": round(request["observation"]["time"]), "orders": orders,
@@ -957,6 +1029,7 @@ class Commander:
             match_id, request["observation"]["time"], len(orders), usage["input_tokens"], usage["output_tokens"],
             usage["cost"], self.spent, self.calls, seconds), flush=True)
         return {"orders": orders, "annotation": reply.get("annotation", ""), "notes": memory.notes, "dropped_fields": dropped_fields,
+                "order_filter": {"version": ORDER_FILTER_VERSION, "proposed_orders": reply.get("orders", []), "blocked_orders": blocked},
                 "backend": backend.name, "model": backend.model, "usage": usage, "seconds": round(seconds, 2),
                 "budget": self.budget.describe() if self.budget else {}}
 

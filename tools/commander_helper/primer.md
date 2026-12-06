@@ -4,6 +4,8 @@ You command the faction named by `side` in OBSERVATION. Choose that faction's or
 
 ## Rules and information
 
+- The same helper check applies to every model, with or without the playbook. UAV launches and artillery fire missions must match current legal offers for each selected unit. Otherwise the helper blocks the whole order and reports it next turn; it never substitutes a target or queues it for later.
+
 - Mission states the objective; Match rules specify victory, time limit, cadence, and whether time pauses. Match rules override reference mechanics here. Current `STATE SUMMARY`, `OBSERVATION`, and `LEGAL ORDERS` are authoritative ground truth (they override stale `YOUR NOTES`).
 - Repeated entries of the same order type are separate valid combinations; choose units, role/ammo, and target from the same entry. Coordinates and `*_map_units` ranges share map units.
 - You receive only your faction's knowledge. `seen_now` lists live contacts; a report's `at` is last observed position and `seen_ago` is age in seconds. Unknown areas are unknown, not empty.

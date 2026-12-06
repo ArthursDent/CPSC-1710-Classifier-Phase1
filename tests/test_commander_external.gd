@@ -21,6 +21,10 @@ func check(ok: bool, message: String) -> void:
 		printerr(message)
 
 func _initialize() -> void:
+	var audit := {"version":"offers-v1","proposed_orders":[{"type":"launch_uav"}],"blocked_orders":[{"index":0,"reason":"No current offer"}]}
+	var offline := External.new({"non_blocking":true})
+	var filtered := offline._choice({"orders":[],"order_filter":audit})
+	check(filtered.orders.is_empty() and filtered.meta.order_filter == audit,"Raw and blocked proposals survive provider transport without becoming issued orders")
 	# Helper down: no orders, and the reason.
 	var absent := External.new({"port":PORT})
 	var empty: Dictionary = absent.decide({},{},{})
@@ -53,6 +57,7 @@ func _initialize() -> void:
 			if order.type == "attack_objective" and row.decision.executions[i].status == "accepted":
 				attacks += 1
 	check(builds >= 3 and attacks >= 1,"The helper's orders were carried out (%d builds, %d attacks)" % [builds,attacks])
+	check(decisions.all(func(r): return r.provider.get("order_filter",{}).get("version","") == "offers-v1"),"Every recorded decision carries the shared filter policy")
 	check(decisions.all(func(r): return r.provider.get("backend","") == "mock"),"Each decision records the provider's backend")
 	check(decisions.any(func(r): return r.annotation == "mock, results seen"),"The helper is told the results of the previous orders")
 	check(provider.errors == 0,"No helper errors (%d)" % provider.errors)
