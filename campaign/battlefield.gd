@@ -39,6 +39,7 @@ const PIECE_FRACTION := FINE/CELL_SIZE # A piece's share of the old whole-cell c
 
 var structures: Dictionary = {}
 var structure_positions: Dictionary = {} # Bunker cell -> chosen position inside its reserved cell.
+var structure_sides: Dictionary = {} # Minefield cell -> owning side ("blue" or "red"); missing defaults to "blue".
 var _vehicle_solids: Array[Vector2i] = []
 var _map_generation := -1
 static var _road_generation := 0 # Legacy startup must not discard a fixture's explicitly seeded roads.
@@ -329,9 +330,10 @@ func structure_position(cell: Vector2i) -> Vector2:
 func remove_structure(cell: Vector2i) -> void:
 	structures.erase(cell)
 	structure_positions.erase(cell)
+	structure_sides.erase(cell)
 
 
-func place(kind: String, point: Vector2) -> bool:
+func place(kind: String, point: Vector2, side: String = "blue") -> bool:
 	if kind not in ["wall", "bunker", "minefield"] or not point.is_finite() or not BOUNDS.has_point(point):
 		return false
 	var cell := work_key(kind,point)
@@ -339,6 +341,8 @@ func place(kind: String, point: Vector2) -> bool:
 		return false
 	structures[cell] = kind
 	structure_positions.erase(cell)
+	if kind == "minefield": structure_sides[cell] = side
+	else: structure_sides.erase(cell)
 	return true
 
 
@@ -632,11 +636,11 @@ func _terrain_clear(start: Vector2, end: Vector2, vehicle: bool) -> bool:
 
 # First minefield piece on the straight path start -> end (sampled twice per piece), or Vector2i(-1,-1) for the
 # "no mine" key. Units move up to several pieces per tick, so a position test alone would step over mines.
-func mine_on_segment(start: Vector2, end: Vector2) -> Vector2i:
+func mine_on_segment(start: Vector2, end: Vector2, walker_side: String = "red") -> Vector2i:
 	var steps := maxi(1,ceili(start.distance_to(end)/(FINE*0.5)))
 	for i in steps+1:
 		var key := fine_key(start.lerp(end,float(i)/steps))
-		if structures.get(key,"") == "minefield":
+		if structures.get(key,"") == "minefield" and structure_sides.get(key,"blue") != walker_side:
 			return key
 	return Vector2i(-1,-1)
 

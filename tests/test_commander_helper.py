@@ -491,7 +491,7 @@ class NewerOrders(unittest.TestCase):
         item = helper.SCHEMA["properties"]["orders"]["items"]
         for kind in ("return_to_base", "land", "board", "unload", "build_structure", "build_pipeline", "allocate_uav", "upgrade_uav_factory", "upgrade_vehicle_factory", "lay_guns", "recover_guns"):
             self.assertIn(kind, item["properties"]["type"]["enum"])
-        self.assertEqual(len(helper.ORDER_TYPES), 25)
+        self.assertEqual(len(helper.ORDER_TYPES), 31)
         allocation = item["properties"]["allocation"]["anyOf"][0]
         self.assertEqual(sorted(allocation["required"]), ["large", "medium", "small"])
         self.assertEqual(sorted(item["required"]), sorted(k for k in item["properties"]))  # strict schemas need every field
@@ -504,13 +504,37 @@ class NewerOrders(unittest.TestCase):
         self.assertEqual(helper.clean_order(order), (order, 0))
         self.assertIn("side=left", helper._describe(order))
         self.assertIn("side", helper.SCHEMA["properties"]["orders"]["items"]["required"])
-        self.assertEqual(helper.VERSION, "0.3")
+        self.assertEqual(helper.VERSION, "0.4")
         actions = {"orders": [{"type": "flank", "units": order["units"], "targets": [order["target"]],
                                "sides": ["left", "right"], "constraints": "Visible ground unit"}], "unavailable": []}
         self.assertEqual(helper.legal_summary(actions)["flank"],
                          {"units": order["units"], "targets": [order["target"]],
                           "sides": ["left", "right"], "constraints": "Visible ground unit"})
         self.assertIn("| `flank` |", helper.PRIMER)
+
+    def test_research_suppression_and_radar_reach_the_model(self):
+        for order in ({"type": "select_research", "project": "yoyo"},
+                      {"type": "equip_unit", "units": ["E-1"], "item": "grenades"},
+                      {"type": "suppress", "units": ["E-1"], "target": "radar:10,20"},
+                      {"type": "drone_drop", "units": ["E-5"], "item": "jammer"}):
+            self.assertEqual(helper.clean_order(helper._order(**{"kind": order["type"]}, **{k: v for k, v in order.items() if k != "type"}))[0], order)
+            self.assertIn("| `%s` |" % order["type"], helper.PRIMER)
+        summary = helper.legal_summary({"orders": [
+            {"type": "select_research", "projects": [{"id": "yoyo", "name": "Yo-Yo Ops", "cost": 60, "progress": 0, "effect": "Relief"}]},
+            {"type": "equip_unit", "offers": [{"unit": "E-1", "items": [{"item": "grenades", "price": 3}]}]},
+            {"type": "attach_sniper", "units": ["E-2"]}, {"type": "resupply", "units": ["E-1"], "cost": {}},
+            {"type": "suppress", "units": ["E-1"], "targets": ["contact:B-1"], "cost": {}},
+            {"type": "drone_drop", "units": ["E-5"], "items": ["jammer"]}], "unavailable": []})
+        self.assertEqual(summary["select_research"]["yoyo"]["effect"], "Relief")
+        self.assertEqual(summary["equip_unit"], {"E-1": {"grenades": 3}})
+        self.assertEqual(summary["suppress"], [{"units": ["E-1"], "targets": ["contact:B-1"]}])
+        unit = {"id": "E-1", "product": "infantry", "kind": "rifle", "role": "combat", "position": [1, 2], "hp": 1, "max_hp": 1,
+                "personal_vision_degrees": 60.0, "personal_vision_direction": "(-0.7, 0.7)", "equipment": ["grenades"]}
+        out = helper.compact({"time": 0, "home": [0, 0], "contacts": [], "reports": [], "objectives": [],
+                              "radar_fire": [{"id": "radar:10,20", "position": [10, 20], "expires_in": 12.4}],
+                              "own": {"units": [unit], "economy": {}}}, {})
+        self.assertEqual((out["units"][0]["vision_degrees"], out["units"][0]["facing"]), (60, [-0.7, 0.7]))
+        self.assertEqual(out["radar_fire"][0]["expires_in"], 12)
 
     def test_vehicle_upgrade_keeps_factory_and_material_costs(self):
         order = {"type": "upgrade_vehicle_factory", "factory": "VEH-1"}
@@ -555,7 +579,7 @@ class NewerOrders(unittest.TestCase):
             {"type": "build_structure", "units": ["E-4"], "targets": [], "structures": [{"kind": "steel_mill", "cost": {"gold": 250.0}, "seconds": 45.0}]},
         ], "unavailable": [{"type": "build_structure", "kind": "helo_factory", "reason": "Needs Steel Mill"}]}
         out = helper.legal_summary(actions)
-        self.assertEqual(out["board"], {"infantry": ["E-1"], "carriers": ["E-9"]})
+        self.assertEqual(out["board"], {"units": ["E-1"], "carriers": ["E-9"]})
         self.assertEqual(out["unload"], {"units": ["E-9"]})
         self.assertEqual(out["return_to_base"], {"units": ["E-9"]})
         self.assertEqual(out["build_structure"], {"bulldozers": ["E-4"], "structures": {"steel_mill": 250.0}})

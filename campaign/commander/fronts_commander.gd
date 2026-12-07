@@ -55,6 +55,9 @@ var fronts_name := ""
 var blue_name := ""
 var _blue_last_decision := -100000
 var _blue_last_look := -100000
+var blue_request := {}
+var _blue_retry_after := 0
+var blue_annotation := ""
 var rejected := {"red":{},"blue":{}} # side -> reason -> count, for batches (tools/fronts_match.gd); not saved.
 
 static func names() -> Array:
@@ -121,7 +124,11 @@ func _init(config: Dictionary) -> void:
 		if forces.add_enemy_truck(id,MapStart._hub_truck_home("red",index),Diplomacy.TRUCK_HEALTH):
 			forces._enemies[id].home_site_id = "red_hub"
 	_set_rallies()
-	if blue_name != "":
+	if config.get("blue_provider",null) != null:
+		_start_blue(config.blue_provider)
+		blue_provider.match_id = match_id+"/blue"
+		provider.match_id = match_id+"/red"
+	elif blue_name != "":
 		_start_blue(provider_for(blue_name,str(game.map_options.get("blue_difficulty","easy")),game.map_options.get("blue_flags",{})))
 	_red_ids = _red_units().keys()
 	_start_counts = {"red":_red_ids.size(),"blue":forces._units.size(),"red_hp":_hp(_red_units()),"blue_hp":_hp(forces._units)}
@@ -216,11 +223,21 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 	view["waypoints"] = {"pickup":pickup,"flank_landing":landing}
 	view["breaches"] = []
 	for objective: Dictionary in view.objectives:
+		var mine_cells: Array[Vector2i] = []
 		for cell: Vector2i in forces.field.structures:
-			if forces.field.structures[cell] not in ["trench","minefield"] or Field.bridge_cells.has(cell): continue
+			var kind: String = forces.field.structures[cell]
+			if kind not in ["trench","minefield"] or Field.bridge_cells.has(cell): continue
+			if kind == "minefield" and forces.field.structure_sides.get(cell,"blue") == side: continue
 			var point: Vector2 = Field.key_center(cell)
-			if point.distance_to(objective.position) <= 25.0:
-				view.breaches.append({"id":"breach:%s:%d:%d" % [objective.id,cell.x,cell.y],"objective":objective.id,"position":point})
+			if point.distance_to(objective.position) > 35.0: continue
+			if kind == "minefield": mine_cells.append(cell)
+			else: view.breaches.append({"id":"breach:%s:%d:%d" % [objective.id,cell.x,cell.y],"objective":objective.id,"position":point})
+		if not mine_cells.is_empty():
+			# Expose up to 2 representative minefield entry points per objective to keep prompts compact.
+			mine_cells.sort_custom(func(a,b): return a.y < b.y)
+			var picks: Array = [mine_cells[mine_cells.size()/2]] if mine_cells.size() <= 4 else [mine_cells[mine_cells.size()/4], mine_cells[(3*mine_cells.size())/4]]
+			for cell: Vector2i in picks:
+				view.breaches.append({"id":"breach:%s:%d:%d" % [objective.id,cell.x,cell.y],"objective":objective.id,"position":Field.key_center(cell)})
 	var roster: Dictionary = forces._enemies if side == "red" else forces._units
 	for unit: Dictionary in view.own.units:
 		unit["breaching"] = roster[unit.id].has("breach_task")
@@ -307,6 +324,12 @@ func _start_blue(scripted) -> void:
 func advance(delta: float, world) -> void:
 	super(delta,world)
 	if blue_provider == null or result != "": return
+	if blue_provider is External:
+		_poll_blue_external(world)
+		if "budget limit:" in provider.last_error or "budget limit:" in blue_provider.last_error:
+			world.duel_paused = true
+			world.notify("Model budget limit reached. Battle paused; no further model requests.")
+			return
 	if tick-_blue_last_look >= KNOWLEDGE_TICKS:
 		_blue_last_look = tick
 		for id: String in blue_knowledge.update(forces,time()):
@@ -324,10 +347,47 @@ func advance(delta: float, world) -> void:
 	_blue_builders()
 	var scheduled := tick-_blue_last_decision >= DECISION_TICKS
 	var by_event := not _blue_events.is_empty() and tick-_blue_last_decision >= EVENT_GAP_TICKS
-	if (scheduled or by_event) and not targets("blue").is_empty():
+	if blue_provider is External:
+		if blue_request.is_empty() and Time.get_ticks_msec() >= _blue_retry_after and (scheduled or by_event) and not targets("blue").is_empty():
+			_set_rallies("blue")
+			var seen := blue_observation()
+			var actions := Orders.available(seen)
+			var context := {"match_id":match_id+"/blue","side":"blue","time":time(),"tick":tick,"decision":blue_decision,
+				"trigger":"tick" if scheduled else "event","events":_blue_events.duplicate(true)}
+			blue_request = {"observation":seen,"actions":actions,"context":context}
+			blue_provider.begin_decision(seen,actions,context)
+			_blue_last_decision = tick
+			_blue_events.clear()
+	elif (scheduled or by_event) and not targets("blue").is_empty():
 		_set_rallies("blue")
 		_decide_blue()
 		_blue_last_decision = tick
+
+func _poll_blue_external(world) -> void:
+	if blue_request.is_empty(): return
+	var choice: Dictionary = blue_provider.poll_decision()
+	if choice.is_empty(): return
+	blue_knowledge.update(forces,time())
+	var current := blue_observation()
+	var issued: Array = choice.get("orders",[])
+	var executions := []
+	for order: Dictionary in issued:
+		var done: Dictionary = blue_orders.execute(order,current,forces,time(),
+			{"production":production,"economy":game.economy,"diplomacy":blue_diplomacy,"mining":mining,"decision_observation":blue_request.observation})
+		executions.append(done)
+		if done.status == "rejected": _tally("blue","%s: %s" % [order.get("type",""),done.reason])
+	blue_provider.report(issued,executions)
+	blue_annotation = choice.get("annotation","")
+	if choice.get("meta",{}).has("error"):
+		world.notify("BLUE: "+blue_annotation)
+		_blue_retry_after = Time.get_ticks_msec()+10000
+	blue_decision += 1
+	blue_request.clear()
+
+func poll_pending(world) -> void:
+	_poll_external(world)
+	if blue_provider is External:
+		_poll_blue_external(world)
 
 # A Blue Bulldozer sent to build by an order works through the world's build queue (world.builder_workers).
 func _blue_builders() -> void:
@@ -397,7 +457,7 @@ func export_live() -> Dictionary:
 	data["fronts"] = fronts_name
 	data["tactics"] = provider.export_tactics() if provider.has_method("export_tactics") else {}
 	data.red_production.erase("oil") # The world saves the shared pipe network.
-	if blue_provider != null:
+	if blue_provider != null and not (blue_provider is External):
 		data["blue"] = {"name":blue_name,"provider_state":{"phase":blue_provider.phase,"scout":blue_provider.scout,"wave":blue_provider.wave.duplicate(),
 			"initial":blue_provider._initial_strength,"wave_strength":blue_provider._wave_strength,"wave_target":blue_provider._wave_target},
 			"decision":blue_decision,"knowledge":blue_knowledge.export_state(),"orders":blue_orders.export_state(),"events":_blue_events.duplicate(true),

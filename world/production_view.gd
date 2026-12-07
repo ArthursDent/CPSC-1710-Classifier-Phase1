@@ -1938,6 +1938,8 @@ func _cut_ground() -> bool:
 		if not road_cut.has_piece(key):
 			road_cut.cut(key,wanted[key][0],wanted[key][1])
 			changed = true
+	if changed:
+		for house in world.buildings: house.seat(world.height_at)
 	openings.apply(holes,trench_net.cells())
 	trench_net.sync(world,world.height_at) # After the cuts, so it sits on the levelled ground.
 	return changed

@@ -174,6 +174,56 @@ func balance_rules() -> void:
 		restored_dev.restore_tactics(tactics)
 		check(not restored_dev.personality.mix.has("bradley"),"Developed %s restore_tactics does not inject bradley" % name)
 
+func combined_arms_preset() -> void:
+	var game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	game.map_options = {"site":"blue_north","template":"fronts","red":"balanced","blue":"balanced","start":"combined_arms"}
+	root.add_child(game)
+	current_scene = game
+	game.set_physics_process(false)
+	game.set_process(false)
+	await process_frame
+	var c = game.commander
+	for side: String in ["blue","red"]:
+		var red := side == "red"
+		var roster: Dictionary = game.forces._enemies if red else game.forces._units
+		var counts := {}
+		var equipped := 0
+		var c130_loads := []
+		for u: Dictionary in roster.values():
+			if u.get("structure",false) or u.kind == "delivery_truck": continue
+			var k: String = u.get("variant",u.kind)
+			counts[k] = int(counts.get(k,0))+1
+			if k == "infantry" and u.get("equipment",[]).size() >= 2: equipped += 1
+			if k == "c130":
+				var m := 0
+				for p: Dictionary in u.get("cargo",[]): m += int(p.get("members",0))
+				c130_loads.append(m)
+		for req: Array in [["abrams",3],["bmp2",3],["infantry",6],["apache",2],["artillery_155",3],["mortar_60",2],["c130",2],["breacher",3],["drone_infantry",2],["uas_team_medium",2],["uas_team_large",2]]:
+			check(int(counts.get(req[0],0)) == int(req[1]),"%s combined_arms %s count" % [side,req[0]])
+		check(equipped == 6,"%s combined_arms infantry pre-equipped" % side)
+		check(c130_loads == [24,24],"%s combined_arms C-130 paradrop loads" % side)
+		check(game.forces.research[side].completed.size() == preload("res://campaign/research.gd").NODES.size(),"%s combined_arms full research" % side)
+		check(not (c.red_diplomacy if red else c.blue_diplomacy).orders.is_empty(),"%s combined_arms active export" % side)
+	var b_mine := Vector2.ZERO
+	var r_mine := Vector2.ZERO
+	for cell: Vector2i in game.forces.field.structures:
+		if game.forces.field.structures[cell] != "minefield": continue
+		if game.forces.field.structure_sides.get(cell,"blue") == "blue": b_mine = game.forces.field.key_center(cell)
+		else: r_mine = game.forces.field.key_center(cell)
+	check(game.forces.field.mine_on_segment(b_mine-Vector2(2,0),b_mine+Vector2(2,0),"blue") == Vector2i(-1,-1),"Blue skips own mines")
+	check(game.forces.field.mine_on_segment(r_mine-Vector2(2,0),r_mine+Vector2(2,0),"blue") != Vector2i(-1,-1),"Blue triggers Red mines")
+	check(game.forces.field.mine_on_segment(r_mine-Vector2(2,0),r_mine+Vector2(2,0),"red") == Vector2i(-1,-1),"Red skips own mines")
+	check(game.forces.field.mine_on_segment(b_mine-Vector2(2,0),b_mine+Vector2(2,0),"red") != Vector2i(-1,-1),"Red triggers Blue mines")
+	c.blue_knowledge.update(game.forces,0.0)
+	var obs: Dictionary = c.blue_observation()
+	for sz: String in ["medium","large"]:
+		var op: Dictionary = obs.own.units.filter(func(u): return u.get("drone_size","") == sz)[0]
+		var res: Dictionary = c.blue_orders.execute({"type":"launch_uav","units":[op.id],"role":"isr","size":sz,"target":obs.objectives[0].id},obs,game.forces,0.0)
+		check(res.status == "accepted","AI can launch %s UAV" % sz)
+	c.close()
+	game.queue_free()
+	await process_frame
+
 func _run() -> void:
 	create_timer(900.0).timeout.connect(func(): printerr("FAIL: timed out"); quit(2))
 	check(FrontsCommander.names() == ["balanced","infantry_technical","armor","air","turtle","infantry_rush","helicopter_flank","drone_raid"],"Fronts personalities: %s" % [FrontsCommander.names()])
@@ -181,5 +231,6 @@ func _run() -> void:
 	await balanced()
 	await turtle()
 	await rally_slots()
+	await combined_arms_preset()
 	print("PASS test_fronts_commander" if failures == 0 else "FAILED test_fronts_commander (%d)" % failures)
 	quit(0 if failures == 0 else 1)

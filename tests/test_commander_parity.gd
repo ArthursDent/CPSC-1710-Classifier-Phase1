@@ -3,6 +3,7 @@ extends SceneTree
 # Red and blue commanders have the same capability (user, 2026-11-19): the same order catalogue and the same rules for aircraft, transports,
 # Bulldozer works and Embassy exports. One mirrored scenario is run for each side through Orders.available / execute, and the measurements
 # are compared. The blue commander uses its own Orders instance (faction "blue"), exactly as a duel does.
+const Data = preload("res://campaign/production_data.gd")
 const World = preload("res://shared/world.gd")
 const Match = preload("res://campaign/commander/match.gd")
 const Scripted = preload("res://campaign/commander/scripted_commander.gd")
@@ -259,6 +260,66 @@ func _test_scripted_research() -> void:
 	check("machine_gun" in f.equipment_items(f._enemies[squad_id]),"equipment finishes training on red squad")
 	var sn_res: Dictionary = orders.execute({"type":"attach_sniper","units":[sniper_id]},m.observation(side,null,orders),f,33.0,side_state)
 	check(sn_res.status == "accepted" and f._enemies[sniper_id].get("sniper_host","") == squad_id,"attach_sniper attaches sniper team to squad")
+	# Suppression and resupply work for a Red commander's units too.
+	var foe: String = f.add_product("infantry",open_near(f._enemies[squad_id].position+Vector2(20,0)))
+	var shot := m.observation(side,null,orders)
+	shot.reports.append({"id":foe,"position":f._units[foe].position,"kind":"rifle","type":"unit","age":0.0,"hp_fraction":1.0})
+	check(Orders.available(shot).orders.any(func(o): return o.type == "suppress" and squad_id in o.units),"Suppress is offered against a reported position in range")
+	var flat := shot.duplicate(true)
+	for u: Dictionary in flat.own.units:
+		u["fire_range"] = 0.0
+		u["maximum_downhill_range"] = 1000.0
+	check(not Orders.available(flat).orders.any(func(o): return o.type == "suppress"),"Downhill reach alone does not offer suppress")
+	var pinned: Dictionary = orders.execute({"type":"suppress","units":[squad_id],"target":"contact:"+foe},shot,f,34.0,side_state)
+	for i in 150: f.step(1.0/30.0)
+	check(pinned.status == "accepted" and float(f._units[foe].get("suppression",0.0)) > 0.0,"Red area fire suppresses Blue: %s %s" % [pinned.reason,f._units[foe].get("suppression",0.0)])
+	f._units.erase(foe)
+	f.research.red.completed["grenades"] = true
+	f._enemies[squad_id]["equipment"] = ["grenades"]
+	f._enemies[squad_id]["grenades_ammo"] = 0
+	f._enemies[squad_id].erase("suppress_at")
+	m.red_economy.stockpiles["advanced_munitions"] = 1
+	var fill: Dictionary = orders.execute({"type":"resupply","units":[squad_id]},m.observation(side,null,orders),f,40.0,side_state)
+	check(fill.status == "accepted" and int(f._enemies[squad_id].grenades_ammo) > 0,"Red resupply refills grenades: %s" % fill.reason)
+	var radar_view := m.observation(side,null,orders)
+	radar_view["radar_fire"] = [{"id":"radar:1,2","position":Vector2(1,2),"expires_in":5.0}]
+	check(Orders.resolve("radar:1,2",radar_view) == Vector2(1,2),"Radar firing positions are named targets")
+	# New abilities are offered and executed through commander orders.
+	for pid: String in ["fiber_fpv","vehicle_airlift","vehicle_scout","air_jammer","airborne_drones"]:
+		f.research.red.completed[pid] = true
+	for key: String in [Data.uav_stock_key("small","isr"),Data.uav_stock_key("small","attack")]:
+		m.red_economy.stockpiles[key] = 10
+	var team: String = f.add_enemy_product("drone_infantry",open_near(home+Vector2(-40,-30)))
+	var bradley: String = f.add_enemy_product("bradley",open_near(home+Vector2(-50,-30)))
+	var truck: String = f.add_enemy_product("technical",open_near(home+Vector2(-60,-30)))
+	var lift: String = f.add_enemy_product("chinook",f._enemies[truck].position)
+	f._enemies[lift].landed = true
+	var view := m.observation(side,null,orders)
+	var offers: Array = Orders.available(view).orders
+	check(offers.any(func(o): return o.type == "launch_uav" and o.units == [team] and o.roles == ["isr"]),"Drone team is offered ISR")
+	check(view.own.units.filter(func(u): return u.id == team)[0].uav_launch_errors.get("fiber","?") == "","Fiber FPV is available to the team")
+	check(offers.any(func(o): return o.type == "launch_uav" and o.units == [bradley]),"Bradley scout drone is offered")
+	check(offers.any(func(o): return o.type == "board" and truck in o.units),"Technical can be airlifted")
+	var loaded: Dictionary = orders.execute({"type":"board","units":[truck],"carrier":lift},view,f,50.0,side_state)
+	for i in 300: f.step(1.0/30.0)
+	check(loaded.status == "accepted" and f._enemies[lift].get("cargo",[]).size() == 1,"Technical boards the Chinook: %s" % loaded.reason)
+	var scout: Dictionary = orders.execute({"type":"launch_uav","units":[bradley],"role":"isr","size":"small","target":"home"},m.observation(side,null,orders),f,61.0,side_state)
+	check(scout.status == "accepted","Bradley launches its scout drone: %s" % scout.reason)
+	var rider: String = f.add_enemy_product("drone_infantry",open_near(home+Vector2(-80,-30)))
+	var bus: String = f.add_enemy_product("chinook",f._enemies[rider].position)
+	f._enemies[bus].landed = true
+	check(Orders.available(m.observation(side,null,orders)).orders.any(func(o): return o.type == "board" and rider in o.units and bus in o.carriers),"Drone team is offered boarding")
+	check(f.submit_board(rider,bus) == "","Drone team boards")
+	f._enemies[bus].landed = false
+	var air_view := m.observation(side,null,orders)
+	var air_launch: Dictionary = orders.execute({"type":"launch_uav","units":[bus],"role":"isr","size":"small","target":"home"},air_view,f,62.0,side_state)
+	check(air_launch.status == "accepted","Hovering helicopter launches its passengers' drone: %s" % air_launch.reason)
+	var carrier_drone: String = f.launch_drone(team,"isr")
+	f._enemies[carrier_drone].drone_size = "medium"
+	var drop_view := m.observation(side,null,orders)
+	check(Orders.available(drop_view).orders.any(func(o): return o.type == "drone_drop" and o.units == [carrier_drone]),"Jammer drop is offered")
+	var dropped: Dictionary = orders.execute({"type":"drone_drop","units":[carrier_drone],"item":"jammer"},drop_view,f,63.0,side_state)
+	check(dropped.status == "accepted","Jammer drops: %s" % dropped.reason)
 	# Aircraft research branch: air commander picks little_bird, jet_payload adds +2 bombs, nap_of_the_earth halves detection, helicopter_ew enables drone defense.
 	var air_cmd := Scripted.new({"name":"balanced","air":true})
 	f.research.red.active = ""

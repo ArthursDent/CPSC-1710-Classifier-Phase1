@@ -6,8 +6,12 @@ extends RefCounted
 const Data = preload("res://campaign/production_data.gd")
 const Mining = preload("res://campaign/mining.gd")
 const World = preload("res://shared/world.gd")
+const Research = preload("res://campaign/research.gd")
+const Field = preload("res://campaign/battlefield.gd")
+const Forces = preload("res://campaign/forces.gd")
+const MapStart = preload("res://world/two_site_start.gd")
 
-const NAMES := ["start_1","start_2","start_3","start_4"]
+const NAMES := ["start_1","start_2","start_3","start_4","combined_arms"]
 
 const TIER_GOLD := {2:500.0, 3:500.0, 4:1000.0}
 const TIER_BUILDINGS := {
@@ -34,10 +38,14 @@ static func valid(name: String) -> bool:
 
 static func tier(name: String) -> int:
 	if name == "" or name == "start_1": return 1
+	if name == "combined_arms": return 5
 	assert(name in NAMES,"Unknown starting point: "+name)
 	return int(name.trim_prefix("start_"))
 
 static func apply(controller, start_name: String, game = null) -> void:
+	if start_name == "combined_arms":
+		_apply_combined_arms(controller,game)
+		return
 	var level := tier(start_name)
 	if level <= 1: return
 	for side: String in ["blue","red"]:
@@ -258,3 +266,189 @@ static func audit(controller, start_name: String, game = null) -> Dictionary:
 			out.errors.append(side+":"+err)
 	out.ok = out.errors.is_empty()
 	return out
+
+const COMBINED_ARMS_BUILDINGS := [
+	"iron_mine","steel_mill","rare_earth_mine","chip_factory","munitions_foundry",
+	"uav_factory","artillery_factory","helo_factory","air_factory","airstrip",
+	"antiair_battery","training_complex","research_facility","embassy","rail_station",
+]
+const COMBINED_ARMS_STOCK := {
+	"steel":100,"advanced_munitions":40,"semiconductor_chips":40,"fuel":500,
+	"uas_small_isr":20,"uas_small_attack":20,
+	"uas_medium_isr":15,"uas_medium_attack":15,
+	"uas_large_isr":10,"uas_large_attack":10,
+}
+
+static func _apply_combined_arms(controller, game) -> void:
+	var forces = controller.forces
+	for faction: String in ["blue","red"]:
+		var tree = forces.research[faction]
+		tree.combat_score = 5000.0
+		for tech_id: String in Research.NODES:
+			tree.completed[tech_id] = true
+		tree.active = ""
+	for side: String in ["blue","red"]:
+		_apply_combined_arms_side(controller,side,game)
+	if game != null and game.get("registry") != null:
+		game.registry.refresh_buildings()
+		forces.set_world_buildings(game.registry.buildings)
+	forces.replan_vehicles()
+	forces._update_cover()
+	forces._update_observations()
+	if controller.has_method("_red_units"):
+		controller._red_ids = controller._red_units().keys()
+		controller._blue_ids = controller._red_units("blue").keys() if controller.get("scenario") != "fronts" else forces._units.keys()
+		controller._start_counts = {
+			"red":controller._red_ids.size(),
+			"blue":forces._units.size(),
+			"red_hp":controller._hp(controller._red_units()),
+			"blue_hp":controller._hp(forces._units),
+		}
+
+static func _apply_combined_arms_side(controller, side: String, game) -> void:
+	var red := side == "red"
+	var producer = controller.red_production if red else controller.production
+	var bank = controller.red_economy if red else controller.blue_economy
+	var diplo = controller.red_diplomacy if red else controller.blue_diplomacy
+	var forces = controller.forces
+	var roster: Dictionary = forces._enemies if red else forces._units
+	var home := _home_of(controller,side)
+	var enemy_home := _home_of(controller,"blue" if red else "red")
+
+	# Remove default Fronts forward fighting units so each side gets the exact combined-arms roster.
+	for id: String in roster.keys():
+		var u: Dictionary = roster[id]
+		if u.get("structure",false) or u.get("builder",false) or u.get("miner",false) or u.get("cargo_truck",false) or u.kind == "delivery_truck":
+			continue
+		roster.erase(id)
+
+	bank.gold = 3000.0
+	bank.population = 1200.0
+	bank.working_age = 900.0
+	for key: String in COMBINED_ARMS_STOCK:
+		bank.stockpiles[key] = int(COMBINED_ARMS_STOCK[key])
+
+	var used: Array = []
+	for u: Dictionary in roster.values():
+		if not u.get("structure",false): used.append(u.position)
+
+	for kind: String in COMBINED_ARMS_BUILDINGS:
+		if _find_building(producer,kind) != "": continue
+		var bid := _place_building(controller,side,kind,home,enemy_home,game)
+		if bid != "" and Data.BUILDINGS[kind].get("includes","") == "miner":
+			var b: Dictionary = producer.buildings[bid]
+			var at := _unit_spot(forces,controller,b.position,enemy_home,used)
+			var mid := _spawn_unit(forces,producer,side,"miner",at,used)
+			if mid != "":
+				roster[mid]["resource"] = Mining.resource_of_mine(kind)
+	for b: Dictionary in producer.buildings.values():
+		if b.kind == "vehicle_factory": b["level"] = 3
+		elif b.kind == "uav_factory": b["uav_level"] = 3
+		elif b.kind == "barracks": b["training_level"] = 3
+		elif b.kind == "training_complex": b["complex_level"] = 2
+
+	# Spawn 2 Cargo Trucks for hauling & active exports.
+	for _i in 2:
+		var at := _unit_spot(forces,controller,home,enemy_home,used)
+		_spawn_unit(forces,producer,side,"cargo_truck",at,used)
+
+	# Activate trade & export agreements and start an export shipment.
+	for sup: String in ["steel","advanced_munitions","semiconductor_chips","fuel","uas"]:
+		diplo.agreements[sup] = true
+	for res: String in ["steel","advanced_munitions","semiconductor_chips"]:
+		diplo.export_agreements[res] = true
+	diplo.set_standing("export","steel",10)
+	diplo.set_standing("export","semiconductor_chips",10)
+	diplo.order_export("steel",10,bank,forces)
+
+	# Fortify each of this side's outposts with extra bunkers and a minefield layer owned by this side.
+	var sites: Array[String] = [side+"_north",side+"_south"]
+	var toward := -1.0 if red else 1.0
+	for site_id: String in sites:
+		var front := MapStart.outpost_zone(site_id)
+		# Two extra flanking bunkers behind the trench line.
+		for y_off: float in [-18.0,18.0]:
+			var at: Vector2 = forces.work_position("bunker",front+Vector2(-toward*10.0,y_off))
+			var cell := Field.work_key("bunker",at)
+			if not forces.field.structures.has(cell):
+				forces.field.structures[cell] = "bunker"
+				forces.field.structure_positions[cell] = at
+		# Two-row minefield belt in front of the trench, owned by this side.
+		for row: int in 2:
+			var mx: float = front.x+toward*(6.0+float(row)*Field.FINE*1.5)
+			var top := Field.fine_key(Vector2(mx,front.y-18.0))
+			var cells := Forces.wall_cells(top,top+Vector2i(0,11))
+			for cell: Vector2i in cells:
+				if forces.field.structures.has(cell): continue
+				forces.field.structures[cell] = "minefield"
+				forces.field.structure_sides[cell] = side
+
+	# Stage ground forces: 4 Infantry garrisoning outposts, rest in forward combined-arms battlegroup.
+	var staging: Vector2 = controller.staging(side) if controller.has_method("staging") else home
+	var inf_kits := [
+		["machine_gun","body_armour"],["javelin","body_armour"],
+		["stinger","body_armour"],["machine_gun","body_armour"],
+		["javelin","body_armour"],["stinger","body_armour"],
+	]
+	for i in 6:
+		var anchor: Vector2 = MapStart.outpost_zone(sites[i%2])-Vector2(toward*4.0,0.0) if i < 4 else staging
+		var at := _unit_spot(forces,controller,anchor,enemy_home,used)
+		var uid := _spawn_unit(forces,producer,side,"infantry",at,used)
+		if uid != "": _pre_equip_infantry(forces,roster[uid],inf_kits[i])
+
+	var ground_roster := [
+		["abrams",3],["bmp2",3],["breacher",3],["artillery_155",3],["mortar_60",2],
+		["drone_infantry",2],["uas_team_medium",2],["uas_team_large",2],
+	]
+	for spec: Array in ground_roster:
+		var product: String = spec[0]
+		var count: int = int(spec[1])
+		for i in count:
+			var anchor := MapStart.outpost_zone(sites[i%2])-Vector2(toward*14.0,0.0) if product in ["abrams","bmp2","breacher"] else staging-Vector2(toward*18.0,0.0)
+			var at := _unit_spot(forces,controller,anchor,enemy_home,used)
+			_spawn_unit(forces,producer,side,product,at,used)
+
+	# 2 Apaches at Helo Factory.
+	var helo_pad := _find_building(producer,"helo_factory")
+	for _i in 2:
+		var at: Vector2 = producer.buildings[helo_pad].position if helo_pad != "" else _unit_spot(forces,controller,home,enemy_home,used)
+		var uid := _spawn_unit(forces,producer,side,"apache",at,used)
+		if uid != "" and helo_pad != "" and forces.needs_slot(roster[uid]):
+			forces.assign_home(uid,helo_pad)
+
+	# 2 C-130s at Air Factory, each pre-loaded with 2 pre-equipped Infantry companies (24 troops each).
+	var air_pad := _find_building(producer,"air_factory")
+	for _i in 2:
+		var at: Vector2 = producer.buildings[air_pad].position if air_pad != "" else _unit_spot(forces,controller,home,enemy_home,used)
+		var c130_id := _spawn_unit(forces,producer,side,"c130",at,used)
+		if c130_id == "": continue
+		if air_pad != "" and forces.needs_slot(roster[c130_id]):
+			forces.assign_home(c130_id,air_pad)
+		roster[c130_id]["cargo"] = roster[c130_id].get("cargo",[])
+		for _j in 2:
+			var pid := _spawn_unit(forces,producer,side,"infantry",at,used)
+			if pid == "": continue
+			_pre_equip_infantry(forces,roster[pid],["machine_gun","body_armour"])
+			var passenger: Dictionary = roster[pid]
+			passenger.destination = null
+			passenger.route = PackedVector2Array()
+			roster[c130_id].cargo.append(passenger)
+			roster.erase(pid)
+
+static func _pre_equip_infantry(forces, unit: Dictionary, items: Array) -> void:
+	unit["equipment_slots"] = 2
+	unit["equipment_trained"] = unit.get("equipment_trained",{})
+	unit["equipment"] = []
+	for item: String in items:
+		unit.equipment_trained[item] = true
+		if item == "machine_gun": unit["mg_deployed"] = 3.0
+		elif item == "javelin":
+			forces.equip_javelin(unit.id)
+			unit["javelin_ammo"] = 1
+		elif item == "stinger":
+			forces.equip_sa7(unit.id)
+			unit["stinger_ammo"] = 1
+		elif item == "grenades":
+			unit["grenades_ammo"] = int(unit.get("members",12))
+		if item not in unit.equipment:
+			unit.equipment.append(item)

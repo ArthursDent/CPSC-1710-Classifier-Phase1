@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 131 # Mobile radar vehicles and faction firing-position reports; no migration.
+const VERSION := 132 # Symmetric minefield ownership; no migration.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces
@@ -28,6 +28,7 @@ static func snapshot(game) -> Dictionary:
 		"remembered": forces._remembered.duplicate(true),
 		"structures": forces.field.structures.duplicate(true),
 		"structure_positions": forces.field.structure_positions.duplicate(true),
+		"structure_sides": forces.field.structure_sides.duplicate(true),
 		"wall_axes": forces.wall_axes.duplicate(true),
 		"piece_poses": forces.piece_poses.duplicate(true),
 		"shell_effects": forces.shell_effects.duplicate(true),
@@ -72,7 +73,7 @@ static func restore(game, data: Variant) -> String:
 		if research_error != "": return research_error
 	var scenario_error: String = game.scenario_error(data.get("scenario"))
 	if scenario_error != "": return scenario_error
-	for key: String in ["units","enemies","neutrals","remembered","structures","structure_positions","wall_axes","piece_poses","shell_effects","rounds","combat_clock","combat_rng","work_sites","road_cells","bridge_cells","rail","hostile_buildings","next_number","economy","production","diplomacy","mining","fuel","camera","player_kills","capture_points"]:
+	for key: String in ["units","enemies","neutrals","remembered","structures","structure_positions","structure_sides","wall_axes","piece_poses","shell_effects","rounds","combat_clock","combat_rng","work_sites","road_cells","bridge_cells","rail","hostile_buildings","next_number","economy","production","diplomacy","mining","fuel","camera","player_kills","capture_points"]:
 		if not data.has(key):
 			return "Save is missing %s" % key
 	if not data.capture_points is Array:
@@ -108,6 +109,7 @@ static func restore(game, data: Variant) -> String:
 		forces._next_cohort = maxi(forces._next_cohort,int(unit.get("move_cohort",0))+1)
 	forces.field.structures = data.structures.duplicate(true)
 	forces.field.structure_positions = data.structure_positions.duplicate(true)
+	forces.field.structure_sides = data.structure_sides.duplicate(true)
 	forces.shell_effects.assign(data.shell_effects.duplicate(true))
 	forces.rounds.assign(data.rounds.duplicate(true))
 	forces.combat_clock = data.combat_clock

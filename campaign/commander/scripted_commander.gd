@@ -195,6 +195,7 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 			budget[0] -= float(factory.upgrade_cost)
 			break
 	orders.append_array(_builds(observation,actions,budget,notes))
+	orders.append_array(_active_abilities(observation,budget,notes,orders))
 	if personality.get("focus","") == "drones":
 		orders.append_array(_drones(observation,notes))
 	var garrisoned := {}
@@ -426,9 +427,10 @@ func _drones(observation: Dictionary, notes: Array) -> Array:
 			if observation.contacts.has(report.id) and distance < nearest:
 				nearest = distance
 				target = "contact:"+report.id
-		for role: String in ["isr","fpv"]:
+		var fpv_role := "fiber" if "fiber_fpv" in observation.own.economy.get("research",{}).get("completed",[]) and nearest <= 200.0 else "fpv"
+		for role: String in ["isr",fpv_role]:
 			var key := Data.uav_stock_key("small","isr" if role == "isr" else "attack")
-			if airborne.has(role) or int(stocks.get(key,0)) < 1 or (role == "fpv" and target == ""):
+			if airborne.has("isr" if role == "isr" else "fpv") or int(stocks.get(key,0)) < 1 or (role != "isr" and target == ""):
 				continue
 			stocks[key] -= 1
 			out.append({"type":"launch_uav","units":[unit.id],"role":role,"size":"small",
@@ -507,6 +509,64 @@ func _research(observation: Dictionary, budget: Array, notes: Array) -> Array:
 	# 4. Attach any unattached sniper teams to nearby infantry squads.
 	for tid: String in res.get("free_snipers",[]):
 		out.append({"type":"attach_sniper","units":[tid]})
+	return out
+
+# Active research abilities + scripted mortar production/deployment.
+func _active_abilities(observation: Dictionary, budget: Array, notes: Array, planned: Array) -> Array:
+	var out := []
+	var econ: Dictionary = observation.own.economy
+	var res: Dictionary = econ.get("research",{})
+	var done: Array = res.get("completed",[])
+	var stocks: Dictionary = econ.get("stockpiles",{}).duplicate()
+	var own: Array = observation.own.units
+	var obj_pos: Vector2 = observation.objectives[0].position if not observation.objectives.is_empty() else observation.home
+	# 1. Buy up to one mortar team (highest unlocked at Barracks) when affordable.
+	var has_mortar: bool = own.any(func(u): return str(u.get("product","")).begins_with("mortar_")) 		or econ.get("buildings",[]).any(func(b): return b.queue.any(func(i): return str(i.product).begins_with("mortar_")))
+	if not has_mortar:
+		for mprod: String in ["mortar_120","mortar_81","mortar_60"]:
+			var entry: Array = econ.get("catalogue",[]).filter(func(c): return c.product == mprod and c.error == "")
+			# This turn's earlier purchases may already fill the queue.
+			var maker: String = Data.PRODUCTS[mprod].building
+			var free: int = -planned.filter(func(o): return o.type == "build_unit" and Data.PRODUCTS[o.product].building == maker).size()
+			for b: Dictionary in econ.get("buildings",[]):
+				if b.kind == maker: free += maxi(0,Data.MAX_QUEUE-b.queue.size())
+			if free > 0 and not entry.is_empty() and budget[0] >= float(entry[0].cost) + 100.0:
+				out.append({"type":"build_unit","product":mprod})
+				budget[0] -= float(entry[0].cost)
+				notes.append("Queue %s." % mprod)
+				break
+	# 2. Unload loaded 120 mm mortar carriers near the front so teams can lay guns.
+	for u: Dictionary in own:
+		if u.get("product","") == "mortar_technical" and int(u.get("cargo_load",0)) > 0 and not u.moving:
+			if u.position.distance_to(obj_pos) <= 320.0:
+				out.append({"type":"unload","units":[u.id]})
+				notes.append("Unload 120 mm mortar team from %s." % u.id)
+			elif u.order.get("type","") != "defend_position":
+				out.append({"type":"defend_position","units":[u.id],"target":"launch_line"})
+	# 3. Vehicle Scout Drone: stopped Bradley/Abrams launch small ISR drones when researched.
+	var isr_key := Data.uav_stock_key("small","isr")
+	if "vehicle_scout" in done and int(stocks.get(isr_key,0)) > 0:
+		for u: Dictionary in own:
+			if u.get("product","") in ["bradley","abrams"] and not u.moving and u.get("drones",{}).is_empty() and int(stocks.get(isr_key,0)) > 0:
+				stocks[isr_key] -= 1
+				out.append({"type":"launch_uav","units":[u.id],"role":"isr","size":"small","target":_objective(observation)})
+				notes.append("%s launches scout ISR drone." % u.id)
+				break
+	# 4. Airborne Jammer & Marsupial payload drops from medium/large ISR drones near enemy contacts.
+	var atk_key := Data.uav_stock_key("small","attack")
+	for u: Dictionary in own:
+		var drops: Array = u.get("drops",[])
+		if drops.is_empty(): continue
+		var near_enemy: bool = observation.reports.any(func(r): return r.id in observation.contacts and u.position.distance_to(r.position) <= 180.0)
+		if not near_enemy: continue
+		if "jammer" in drops and int(stocks.get(isr_key,0)) >= 1:
+			stocks[isr_key] -= 1
+			out.append({"type":"drone_drop","units":[u.id],"item":"jammer"})
+			notes.append("%s drops Airborne Jammer." % u.id)
+		elif "marsupial" in drops and int(stocks.get(atk_key,0)) >= 2:
+			stocks[atk_key] -= 2
+			out.append({"type":"drone_drop","units":[u.id],"item":"marsupial"})
+			notes.append("%s drops Marsupial FPV pair." % u.id)
 	return out
 
 func _policy(observation: Dictionary, budget: Array, notes: Array) -> Array:

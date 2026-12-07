@@ -145,3 +145,5 @@ Measured 2026-11-14: Claude Haiku 5.5 through OpenRouter, about 5 s and $0.001 p
 decision; a 180 s match (36 decisions) cost $0.033.
 
 Vehicle Factory levels add `upgrade_vehicle_factory` in helper 0.3 / prompt v14 (25 order labels). Gameplay only; do not pool this interface with frozen experiments or collect model runs without a separately approved collection revision.
+
+Helper 0.4 / prompt v15 (31 order labels, approved by the user 2026-12-06) adds `select_research`, `equip_unit`, `attach_sniper`, `suppress`, `resupply`, `drone_drop`, fiber and carried UAV launches, vehicle airlift, radar firing positions and suppression/terrain facts. It is a new interface: do not pool it with earlier recordings, and `tools/classifier_data` still describes the older labels. No model calls were made for this change.

@@ -35,13 +35,18 @@ def main():
     parser.add_argument("--real", action="store_true", help="run pinned Haiku versus GPT mini using OpenRouter")
     parser.add_argument("--budget", type=float, help="total local USD guard, split equally across both helpers")
     parser.add_argument("--prepare-only", action="store_true", help="verify helper identities and limits without starting the game or making model calls")
+    parser.add_argument("--fronts", action="store_true", help="run on the Fronts map instead of the single-site duel map")
+    parser.add_argument("--start", default="", help="Fronts starting preset (e.g. combined_arms, start_4)")
+    parser.add_argument("--brief", default="", help="custom mission brief passed to both model commanders on Fronts")
+    parser.add_argument("--blue-port", type=int, default=8766, help="local port for Blue helper")
+    parser.add_argument("--red-port", type=int, default=8765, help="local port for Red helper")
     args = parser.parse_args()
     if args.real and (args.budget is None or not 0 < args.budget < float("inf")):
         parser.error("--real requires a positive finite --budget")
     if args.real and args.smoke_test:
         parser.error("Use --prepare-only for a free real-provider configuration check")
     godot = find_godot()
-    ports = {"blue": 8766, "red": 8765}
+    ports = {"blue": args.blue_port, "red": args.red_port}
     # Fail before launching anything if another helper owns either port.
     for port in ports.values():
         with socket.socket() as probe:
@@ -62,9 +67,10 @@ def main():
         run_dir.mkdir()
         pricing_file = run_dir / "preflight.json"
         pricing_file.write_text(json.dumps(verified, indent=2), encoding="utf-8")
+        prompt_cap = 100000 if args.fronts else 60000
         (ROOT / "outputs/current-real-duel.json").write_text(json.dumps({"run_dir": str(run_dir),
             "models": models, "budget_total": args.budget, "budget_per_side": args.budget / 2,
-            "max_calls_per_side": 200, "max_output_tokens": 4096, "max_prompt_bytes": 60000}, indent=2), encoding="utf-8")
+            "max_calls_per_side": 200, "max_output_tokens": 4096, "max_prompt_bytes": prompt_cap}, indent=2), encoding="utf-8")
     try:
         for side, port in ports.items():
             log = (run_dir / ("duel-%s-helper.log" % side)).open("w", encoding="utf-8")
@@ -72,7 +78,8 @@ def main():
             helper_args = ["--backend", "mock", "--port", str(port), "--mock-delay", "0.4", "--mock-name", models[side]]
             if args.real:
                 helper_args = ["--backend", "openrouter", "--model", models[side], "--port", str(port),
-                    "--max-cost", str(args.budget / 2), "--max-calls", "200", "--max-tokens", "4096", "--effort", "low",
+                    "--max-cost", str(args.budget / 2), "--max-calls", "200", "--max-tokens", "4096",
+                    "--max-prompt-bytes", str(prompt_cap), "--effort", "low",
                     "--pricing-file", str(pricing_file), "--ledger", str(run_dir / (side + "-budget.json"))]
             process = subprocess.Popen(
                 [sys.executable, str(Path(__file__).with_name("helper.py"))] + helper_args,
@@ -106,7 +113,14 @@ def main():
         command += ["--log-file", str(game_log)]
         if args.smoke_test:
             command += ["--quit-after", "240"]
-        command += ["--", "--model-duel", "--blue-port=8766", "--red-port=8765"]
+        command += ["--"]
+        if args.fronts:
+            command += ["--two-site-map-dev", "--site=blue_north", "--template=fronts"]
+            if args.start:
+                command += ["--start=" + args.start]
+            if args.brief:
+                command += ["--brief=" + args.brief]
+        command += ["--model-duel", "--blue-port=%d" % ports["blue"], "--red-port=%d" % ports["red"]]
         result = subprocess.call(command, cwd=ROOT)
         if args.smoke_test and result == 0:
             text = game_log.read_text(encoding="utf-8")

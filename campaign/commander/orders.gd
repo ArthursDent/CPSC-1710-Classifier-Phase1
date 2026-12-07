@@ -45,10 +45,11 @@ const Breaching = preload("res://campaign/breaching.gd")
 const Production = preload("res://campaign/production.gd")
 const Formations = preload("res://campaign/formations.gd")
 const Research = preload("res://campaign/research.gd")
+const DroneTech = preload("res://campaign/drone_tech.gd")
 
 const TYPES := ["scout_area","attack_objective","defend_position","withdraw","hold","build_unit","build_work","trade","launch_uav","return_to_base","land","board","unload","build_structure",
 	"subsidize_birthrate","allocate_uav","upgrade_uav_factory","upgrade_vehicle_factory","lay_guns","recover_guns","fire_mission","breach","build_pipeline","paradrop","flank",
-	"select_research","equip_unit","attach_sniper"]
+	"select_research","equip_unit","attach_sniper","suppress","resupply","drone_drop"]
 const MOVES := ["scout_area","attack_objective","defend_position","withdraw","hold"]
 const UNAVAILABLE := {} # Order types the faction cannot use at all.
 const RED_WORKS := ["wall","bunker","trench"]
@@ -110,6 +111,31 @@ static func available(observation: Dictionary) -> Dictionary:
 		legal.append({"type":"defend_position","units":units,"targets":targets+contacts+["home"]+site_targets,"cost":{},"constraints":"Moves there firing at enemies in reach, then holds; infantry at a built bunker site occupies it (one company)"})
 		legal.append({"type":"withdraw","units":units,"targets":["home"],"cost":{},"constraints":"Returns home without firing"})
 		legal.append({"type":"hold","units":units,"targets":[],"cost":{},"constraints":"Stops and fires at anything in reach"})
+	var radar: Array = observation.get("radar_fire",[]).map(func(r): return r.id)
+	var shooters: Array = observation.own.units.filter(func(u): return u.role == "combat" and not u.get("aircraft",false) and u.get("drone_role","") == "")
+	var by_shooters := {} # unit list -> targets, so identical offers share one entry
+	for target: String in contacts+radar:
+		var point: Variant = resolve(target,observation)
+		# shortcut: no downhill reach or line of fire, report per-target reach if models need it.
+		var reaching: Array = shooters.filter(func(u): return u.position.distance_to(point) <= float(u.get("fire_range",0.0))).map(func(u): return u.id)
+		if not reaching.is_empty():
+			if not by_shooters.has(reaching): by_shooters[reaching] = []
+			by_shooters[reaching].append(target)
+	for reaching: Array in by_shooters:
+		legal.append({"type":"suppress","units":reaching,"targets":by_shooters[reaching],"cost":{},
+			"constraints":"Stop and pour area fire on the reported position to pin whoever is there; needs line of fire; a new move or hold order ends it"})
+	var dry: Array = observation.own.units.filter(func(u): return u.get("resupply",false)).map(func(u): return u.id)
+	if not dry.is_empty():
+		legal.append({"type":"resupply","units":dry,"cost":{"advanced_munitions":1},"constraints":"One squad per order: refills grenades and missiles beside a Barracks or Logistics Center"})
+	for unit: Dictionary in observation.own.units:
+		if not unit.get("drops",[]).is_empty():
+			legal.append({"type":"drone_drop","units":[unit.id],"items":unit.drops,
+				"constraints":"jammer: hovers 30 s here and shoots down enemy small drones (uses 1 small ISR); marsupial: releases 2 attack drones here (uses 2)"})
+		if unit.get("carried_launch",false):
+			for role: String in ["isr","fpv"]:
+				var allowed: Array = targets+contacts if role == "isr" else contacts.filter(func(t): return observation.contacts.has(t.trim_prefix("contact:")) and unit.position.distance_to(resolve(t,observation)) <= FPV_LAUNCH_RANGE)
+				if not allowed.is_empty():
+					legal.append({"type":"launch_uav","units":[unit.id],"roles":[role],"sizes":["small"],"targets":allowed,"constraints":"Launched by Drone Infantry aboard this hovering helicopter"})
 	var aircraft: Array = observation.own.units.filter(func(u): return u.get("aircraft",false)).map(func(u): return u.id)
 	var guns: Array = observation.own.units.filter(func(u): return u.role == "artillery").map(func(u): return u.id)
 	var ready_guns: Array = observation.own.units.filter(func(u): return u.role == "artillery" and not u.get("moving",false) and float(u.get("gun_deployment",0.0)) >= 1.0 and u.get("gun_action","") == "" and float(u.get("reload_s",0.0)) <= 0.000001)
@@ -117,14 +143,14 @@ static func available(observation: Dictionary) -> Dictionary:
 		for gun: Dictionary in ready_guns:
 			for ammo: String in ["HE","smoke"]:
 				var in_range := []
-				for target: String in (contacts if ammo == "HE" else contacts+targets+["home"]+site_targets):
+				for target: String in (contacts+radar if ammo == "HE" else contacts+radar+targets+["home"]+site_targets):
 					var point: Variant = resolve(target,observation)
 					if point == null or gun.position.distance_to(point) > float(gun.get("fire_range",0.0)): continue
 					in_range.append(target)
 				if not in_range.is_empty():
 					legal.append({"type":"fire_mission","units":[gun.id],"targets":in_range,
 						"ammunition":[ammo],"salvos_min":1,"salvos_max":10,
-						"constraints":"Use this entry's battery, ammunition and target together. Ready and in range at request time; HE uses known reports. HE scatters and can hit friendly units; friendly proximity does not block firing. Readiness is checked again at each salvo."})
+						"constraints":"Use this entry's battery, ammunition and target together. Ready and in range at request time; HE uses known reports or radar firing positions. HE scatters and can hit friendly units; friendly proximity does not block firing. Readiness is checked again at each salvo."})
 		legal.append({"type":"lay_guns","units":guns,"targets":[],"cost":{},"constraints":"Explicitly deploys stopped guns before firing; stopping alone never deploys"})
 		legal.append({"type":"recover_guns","units":guns,"targets":[],"cost":{},"constraints":"Packs artillery for travel; moving also recovers guns before departure"})
 	if not aircraft.is_empty():
@@ -135,28 +161,32 @@ static func available(observation: Dictionary) -> Dictionary:
 	var carriers: Array = observation.own.units.filter(func(u): return int(u.get("capacity",0)) > 0)
 	if not carriers.is_empty():
 		var boardable: Array = carriers.filter(func(u): return not u.get("carrying_goods",false) and float(u.get("cargo_load",0)) < int(u.capacity) and (not u.get("aircraft",false) or u.get("landed",false)))
-		var riders: Array = observation.own.units.filter(func(u): return (u.kind == "rifle" or str(u.get("product","")).begins_with("mortar_")) and not u.get("has_drone",false)).map(func(u): return u.id)
+		var riders: Array = observation.own.units.filter(func(u): return (u.kind == "rifle" or str(u.get("product","")).begins_with("mortar_") or u.get("airlift",false)) and u.get("drones",{}).is_empty()).map(func(u): return u.id)
 		if not riders.is_empty() and not boardable.is_empty():
-			legal.append({"type":"board","units":riders,"carriers":boardable.map(func(u): return u.id),"cost":{},"constraints":"Infantry walk to the carrier and board while capacity lasts; a Chinook must be landed; trucks carrying goods cannot board infantry"})
-		legal.append({"type":"unload","units":carriers.filter(func(u): return float(u.get("cargo_load",0)) > 0.0).map(func(u): return u.id),"cost":{},"constraints":"Drops every rider beside the carrier; a Chinook must be landed"})
+			legal.append({"type":"board","units":riders,"carriers":boardable.map(func(u): return u.id),"cost":{},"constraints":"Infantry walk to the carrier and board while capacity lasts; a Chinook must be landed; trucks carrying goods cannot board infantry; a vehicle formation fills an empty Chinook on its own"})
+		legal.append({"type":"unload","units":carriers.filter(func(u): return float(u.get("cargo_load",0)) > 0.0).map(func(u): return u.id),"cost":{},"constraints":"Drops every rider beside the carrier. Helicopters must be landed, except infantry with Raider Training may leave a hovering one (woodland needs Fast-Rope)"})
 	var droppers: Array = observation.own.units.filter(func(u): return u.get("paradrop",false) and float(u.get("cargo_load",0)) > 0.0).map(func(u): return u.id)
 	if not droppers.is_empty():
 		legal.append({"type":"paradrop","units":droppers,"targets":targets+contacts+["home"]+site_targets,"cost":{},
 			"constraints":"A loaded C-130 flies to the target, every company aboard jumps there spread along its track, then it flies home. Paratroopers spend %ds under canopy unable to move or fire, can be hit and are visible to the enemy" % int(Data.SETTINGS.get("paradrop_descent_seconds",15.0))})
 	var unavailable := []
 	for unit: Dictionary in observation.own.units:
-		if unit.get("has_drone",false):
-			for role: String in ["isr","fpv"]:
+		if unit.get("has_drone",false) or unit.get("can_launch",false):
+			var size: String = unit.get("drone_size","small")
+			var base_reach: float = float(unit.get("drone_range",FPV_LAUNCH_RANGE))
+			if base_reach <= 0.0: base_reach = FPV_LAUNCH_RANGE
+			for role: String in ["isr","fpv"]+(["fiber"] if unit.get("uav_launch_errors",{}).has("fiber") else []):
 				var error: String = unit.get("uav_launch_errors",{}).get(role,"")
 				if error != "":
-					unavailable.append({"type":"launch_uav","units":[unit.id],"role":role,"reason":error})
+					unavailable.append({"type":"launch_uav","units":[unit.id],"role":role,"size":size,"reason":error})
 					continue
 				var allowed: Array = targets+contacts
-				if role == "fpv":
-					allowed = contacts.filter(func(t): return observation.contacts.has(t.trim_prefix("contact:")) and unit.position.distance_to(resolve(t,observation)) <= FPV_LAUNCH_RANGE)
+				if role != "isr":
+					var reach: float = base_reach*(DroneTech.FIBER_RANGE if role == "fiber" else 1.0)
+					allowed = contacts.filter(func(t): return observation.contacts.has(t.trim_prefix("contact:")) and unit.position.distance_to(resolve(t,observation)) <= reach)
 				if not allowed.is_empty():
-					legal.append({"type":"launch_uav","units":[unit.id],"roles":[role],"sizes":["small"],
-						"targets":allowed,"constraints":"Use this entry's operator, role and target together. ISR waypoints are clamped to flight range; FPV targets are current and within launch range."})
+					legal.append({"type":"launch_uav","units":[unit.id],"roles":[role],"sizes":[size],
+						"targets":allowed,"constraints":"Use this entry's operator, role, size and target together. ISR waypoints are clamped to flight range; attack targets are current and within launch range."})
 	for type: String in UNAVAILABLE:
 		unavailable.append({"type":type,"reason":UNAVAILABLE[type]})
 	var economy: Dictionary = observation.own.economy
@@ -312,6 +342,17 @@ static func option_count(actions: Dictionary) -> Dictionary:
 				n = entry.actions.size()
 			"launch_uav":
 				n = entry.roles.size()
+			"select_research":
+				n = entry.projects.size()
+			"equip_unit":
+				for offer: Dictionary in entry.offers:
+					n += offer.items.size()
+			"attach_sniper","resupply":
+				n = entry.units.size()
+			"suppress":
+				n = entry.targets.size()
+			"drone_drop":
+				n = entry.items.size()
 			"board":
 				n = entry.carriers.size()
 			"return_to_base","land","unload","lay_guns","recover_guns":
@@ -383,6 +424,10 @@ static func resolve(target: String, observation: Dictionary) -> Variant:
 		for report: Dictionary in observation.reports:
 			if report.id == id:
 				return report.position
+	if target.begins_with("radar:"):
+		for report: Dictionary in observation.get("radar_fire",[]):
+			if report.id == target:
+				return report.position
 	if target.begins_with("site:"):
 		var site := site_of(target.substr(5),observation)
 		if not site.is_empty():
@@ -423,7 +468,7 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 		if typeof(count) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(count)) or float(count) != floorf(float(count)) or count < 1 or count > 10:
 			return "Choose 1 to 10 salvos per battery"
 		var target: String = order.get("target","")
-		if order.ammo == "HE" and not target.begins_with("contact:"): return "HE needs a known contact report"
+		if order.ammo == "HE" and not target.begins_with("contact:") and not target.begins_with("radar:"): return "HE needs a known contact or radar report"
 		return "" if resolve(target,observation) != null else "Unknown fire mission target"
 	if type == "flank":
 		var given: Variant = order.get("units",[])
@@ -560,6 +605,21 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 	var units: Array = order.get("units",[])
 	if units.is_empty():
 		return "No units assigned"
+	if type in ["suppress","resupply","drone_drop"]:
+		var mine := {}
+		for unit: Dictionary in observation.own.units:
+			mine[unit.id] = unit
+		for id in units:
+			if not mine.has(id): return "Unit %s is not available" % id
+		if type == "suppress":
+			var aim: Variant = order.get("target","")
+			if not aim is String or not (aim.begins_with("contact:") or aim.begins_with("radar:")) or resolve(aim,observation) == null:
+				return "Suppress needs a reported enemy position"
+			return ""
+		if units.size() != 1: return "%s needs exactly one unit" % type
+		if type == "drone_drop" and order.get("item","") not in mine[units[0]].get("drops",[]):
+			return "%s cannot drop that now" % units[0]
+		return ""
 	if type == "paradrop":
 		if not order.get("target") is String or resolve(order.target,observation) == null:
 			return "Unknown target %s" % order.get("target")
@@ -588,7 +648,7 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 				return "%s cannot land in the field" % id
 			if type == "unload" and int(unit.get("capacity",0)) <= 0:
 				return "%s carries nobody" % id
-			if type == "board" and unit.kind != "rifle" and not str(unit.get("product","")).begins_with("mortar_"):
+			if type == "board" and unit.kind != "rifle" and not str(unit.get("product","")).begins_with("mortar_") and not unit.get("airlift",false):
 				return "Only infantry can board"
 		if type == "board":
 			var carrier: Dictionary = known.get(order.get("carrier",""),{})
@@ -608,18 +668,23 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 	if order.get("withdraw_at") != null and (typeof(order.withdraw_at) not in [TYPE_INT,TYPE_FLOAT] or float(order.withdraw_at) < 0.0 or float(order.withdraw_at) > 100.0):
 		return "withdraw_at is a percent from 0 to 100"
 	if type == "launch_uav":
-		if units.size() != 1 or order.get("role","") not in ["isr","fpv"] or order.get("size","small") != "small":
-			return "Launch needs one operator, a role and Small size"
-		var operators: Array = observation.own.units.filter(func(u): return u.id == units[0] and u.get("has_drone",false))
+		var size: String = order.get("size","small")
+		if units.size() != 1 or order.get("role","") not in ["isr","fpv","fiber"] or size not in ["small","medium","large"]:
+			return "Launch needs one operator, a role and valid size"
+		var operators: Array = observation.own.units.filter(func(u): return u.id == units[0] and (u.get("has_drone",false) or u.get("can_launch",false) or u.get("carried_launch",false)))
 		if operators.is_empty():
 			return "No drone operator"
+		if size != operators[0].get("drone_size","small"):
+			return "Operator launches %s UAVs" % operators[0].get("drone_size","small")
 		if resolve(order.get("target",""),observation) == null:
 			return "Unknown UAV target"
-		if order.role == "fpv":
+		if order.role != "isr":
 			var target: String = order.get("target","")
 			if not target.begins_with("contact:") or not observation.contacts.has(target.substr(8)):
 				return "Attack UAV needs a currently observed target"
-			if operators[0].position.distance_to(resolve(target,observation)) > FPV_LAUNCH_RANGE:
+			var base_reach: float = float(operators[0].get("drone_range",FPV_LAUNCH_RANGE))
+			if base_reach <= 0.0: base_reach = FPV_LAUNCH_RANGE
+			if operators[0].position.distance_to(resolve(target,observation)) > base_reach*(DroneTech.FIBER_RANGE if order.role == "fiber" else 1.0):
 				return "Target beyond attack mission range"
 		return ""
 	if type == "build_work":
@@ -695,6 +760,19 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 				error = forces.purchase_equipment(order.units[0],str(order.get("item","")))
 			"attach_sniper":
 				error = forces.attach_nearest_sniper_squad(order.units[0])
+			"suppress":
+				var point: Vector2 = resolve(order.target,observation)
+				for unit_id: String in order.units:
+					error = forces.suppress_error(unit_id,point)
+					if error != "": break
+				if error == "":
+					for unit_id: String in order.units:
+						_release(unit_id,time)
+						forces.submit_suppress(unit_id,point)
+			"resupply":
+				error = forces.resupply_equipment(order.units[0])
+			"drone_drop":
+				error = DroneTech.drop(forces,order.units[0],order.item)
 			"subsidize_birthrate":
 				if side.get("economy") == null or not side.economy.subsidize_birthrate(side.get("production")):
 					error = side.economy.subsidize_error(side.get("production")) if side.get("economy") != null else "No economy"
@@ -709,17 +787,19 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 			"return_to_base", "land", "board", "unload", "lay_guns", "recover_guns", "paradrop":
 				error = _air_and_transport(order,forces,time,observation)
 			"launch_uav":
-				error = forces.launch_error(order.units[0],order.role,"small")
+				var carried: bool = observation.own.units.any(func(u): return u.id == order.units[0] and u.get("carried_launch",false))
+				var size: String = order.get("size","small")
+				error = "" if carried else forces.launch_error(order.units[0],order.role,size)
 				if error == "":
-					var aircraft: String = forces.launch_drone(order.units[0],order.role,"small")
+					var aircraft: String = forces.launch_carried_drone(order.units[0],order.role) if carried else forces.launch_drone(order.units[0],order.role,size)
 					if aircraft == "":
 						error = "Could not launch UAV"
 					else:
 						var drone: Dictionary = _roster(forces)[aircraft]
 						var point: Vector2 = resolve(order.target,observation)
-						point = drone.position.move_toward(point,270.0)
+						point = drone.position.move_toward(point,float(drone.get("flight_range",270.0))*0.9)
 						forces._assign_route(drone,point)
-						if order.role == "fpv":
+						if order.role != "isr":
 							drone["target"] = order.target.substr(8)
 	if error != "":
 		return {"order":id,"status":"rejected","reason":error,"time":time}
@@ -739,6 +819,7 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 		_release(unit_id,time)
 		assigned[unit_id] = id
 		var unit: Dictionary = _roster(forces)[unit_id]
+		if unit.has("sniper_host"): forces.detach_sniper(unit_id) # Its own move order detaches it, as for the player.
 		unit.erase("fire_mission")
 		unit.erase("focus")
 		unit.erase("suppress_at")

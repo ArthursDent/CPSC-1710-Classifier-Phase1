@@ -43,7 +43,7 @@ _playbook_spec.loader.exec_module(_playbook_module)
 retrieve_playbook_hints = _playbook_module.retrieve_hints
 format_playbook_hints = _playbook_module.format_hints
 PRIMER = (HERE / "primer.md").read_text(encoding="utf-8")
-VERSION = "0.3"
+VERSION = "0.4"
 ORDER_FILTER_VERSION = "offers-v1"
 TARGET_TYPES = {"launch_uav", "fire_mission"}
 OPENROUTER_MODEL = os.environ.get("COMMANDER_OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
@@ -64,7 +64,7 @@ ORDER_TYPES = ["scout_area", "attack_objective", "defend_position", "withdraw", 
                "build_unit", "build_work", "trade", "launch_uav",
                "return_to_base", "land", "board", "unload", "build_structure",
                "subsidize_birthrate", "allocate_uav", "upgrade_uav_factory", "upgrade_vehicle_factory", "lay_guns", "recover_guns", "fire_mission", "breach", "build_pipeline",
-               "paradrop", "flank"]
+               "paradrop", "flank", "select_research", "equip_unit", "attach_sniper", "suppress", "resupply", "drone_drop"]
 NULLABLE_STRING = {"anyOf": [{"type": "string"}, {"type": "null"}]}
 SCHEMA = {
     "type": "object",
@@ -89,6 +89,8 @@ SCHEMA = {
                     "price": {"anyOf": [{"type": "number"}, {"type": "null"}]},
                     "carrier": NULLABLE_STRING,
                     "factory": NULLABLE_STRING,
+                    "project": NULLABLE_STRING,
+                    "item": NULLABLE_STRING,
                     "kind": NULLABLE_STRING,
                     "rejoin": NULLABLE_STRING,
                     "route": {"anyOf": [{"type": "string", "enum": ["north", "centre", "south", "woods"]}, {"type": "null"}]},
@@ -103,7 +105,7 @@ SCHEMA = {
                                              {"type": "null"}]},
                 },
                 "required": ["type", "units", "target", "ammo", "product", "work", "site", "action", "supplier", "quantity", "role", "size",
-                             "price", "carrier", "factory", "kind", "rejoin", "allocation", "route", "priority", "stance", "withdraw_at", "side"],
+                             "price", "carrier", "factory", "kind", "rejoin", "allocation", "route", "priority", "stance", "withdraw_at", "side", "project", "item"],
                 "additionalProperties": False,
             },
         },
@@ -135,6 +137,8 @@ FIELDS_BY_TYPE = {
     "build_pipeline": {"units", "site"},
     "paradrop": {"units", "target"},
     "flank": {"units", "target", "side"},
+    "select_research": {"project"}, "equip_unit": {"units", "item"}, "attach_sniper": {"units"},
+    "suppress": {"units", "target"}, "resupply": {"units"}, "drone_drop": {"units", "item"},
 }
 
 
@@ -440,6 +444,13 @@ def scenario_reference(observation):
     return ref
 
 
+def _xy_raw(value):
+    """A direction vector as two floats; _xy rounds, which would flatten unit vectors."""
+    if isinstance(value, str):
+        value = value.strip("()").split(",")
+    return value or [0.0, 0.0]
+
+
 def compact(observation, context, actions=None):
     """Faction observation, trimmed for the model without adding tactical advice."""
     economy = observation["own"].get("economy", {})
@@ -463,6 +474,13 @@ def compact(observation, context, actions=None):
             entry["suppressed"] = round(unit["suppression"])
         if unit.get("cover") and unit["cover"] != "Open":
             entry["cover"] = unit["cover"]
+        if unit.get("personal_vision_degrees", 360) < 359:
+            entry["vision_degrees"] = round(unit["personal_vision_degrees"])
+            entry["facing"] = [round(float(v), 1) for v in _xy_raw(unit.get("personal_vision_direction"))]
+        if unit.get("ground_height_m"):
+            entry["height_m"] = round(unit["ground_height_m"])
+        if unit.get("equipment"):
+            entry["equipment"] = unit["equipment"]
         if unit.get("role") == "artillery":
             entry["gun_deployment"] = round(float(unit.get("gun_deployment", 0.0)), 3)
             entry["gun_action"] = unit.get("gun_action", "")
@@ -486,6 +504,9 @@ def compact(observation, context, actions=None):
            "objectives": [dict({"id": o["id"], "at": _xy(o["position"])},
                                **({"works": [_xy(p) for p in o["works"]]} if "works" in o else {}))
                           for o in observation["objectives"]]}
+    if observation.get("radar_fire"):
+        out["radar_fire"] = [{"id": r["id"], "at": _xy(r["position"]), "expires_in": round(r["expires_in"])}
+                             for r in observation["radar_fire"]]
     if observation.get("spatial"):
         out["spatial"] = observation["spatial"]
     for key in ("capture_points", "capture_income", "waypoints"):
@@ -550,6 +571,11 @@ def compact(observation, context, actions=None):
                     row["local"] = True
                 limits.append(row)
             out["economy"]["production_limits"] = limits
+        research = economy.get("research")
+        if research:
+            out["economy"]["research"] = {"facility": bool(research.get("operational")), "active": research.get("active", ""),
+                                          "completed": research.get("completed", []),
+                                          "combat_score": round(research.get("combat_score", 0))}
         population = economy.get("population")
         if population:
             out["economy"]["population"] = {
@@ -617,10 +643,17 @@ def legal_summary(actions):
                           for s in entry.get("sites", [])],
             }
         elif kind == "board":
-            out[kind] = {"infantry": entry["units"], "carriers": entry["carriers"]}
+            out[kind] = {"units": entry["units"], "carriers": entry["carriers"]}
             if entry.get("constraints"):
                 out[kind]["constraints"] = entry["constraints"]
-        elif kind in ("return_to_base", "land", "unload", "lay_guns", "recover_guns"):
+        elif kind == "select_research":
+            out[kind] = {p["id"]: {"name": p["name"], "points": p["cost"], "done": round(p["progress"]), "effect": p["effect"]}
+                         for p in entry["projects"]}
+        elif kind == "equip_unit":
+            out[kind] = {o["unit"]: {e["item"]: e["price"] for e in o["items"]} for o in entry["offers"]}
+        elif kind in ("suppress", "drone_drop"):
+            out.setdefault(kind, []).append({key: value for key, value in entry.items() if key not in ("type", "cost")})
+        elif kind in ("return_to_base", "land", "unload", "lay_guns", "recover_guns", "attach_sniper", "resupply"):
             out[kind] = {"units": entry["units"]}
         elif kind == "subsidize_birthrate":
             out[kind] = {"cost": entry["cost"]["gold"], "seconds": entry["seconds"], "effect": entry["constraints"]}

@@ -37,29 +37,34 @@ func setup(kind: String, at: Vector2, yaw: float, height_at: Callable) -> void:
 	var center := Vector2(source_bounds.get_center().x,source_bounds.get_center().z)*SCALE
 	for corner: Vector2 in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
 		footprint.append(at + (center + corner*half).rotated(-yaw))
-	# Level floor at the highest ground under the house; a stone foundation
-	# reaches down to the lowest, as on a sloping village plot.
-	floor_height = -INF
-	foundation_bottom = INF
-	for i in 5:
-		for j in 5:
-			var local := center + Vector2(lerpf(-1,1,i/4.0),lerpf(-1,1,j/4.0))*half
-			var h: float = height_at.call(at + local.rotated(-yaw))
-			floor_height = maxf(floor_height,h)
-			foundation_bottom = minf(foundation_bottom,h-SINK)
-	position = Vector3(at.x,floor_height,at.y)
+	position = Vector3(at.x,0,at.y)
 	foundation = MeshInstance3D.new()
 	foundation.name = "Foundation"
 	var block := BoxMesh.new()
-	var depth := floor_height-foundation_bottom
-	block.size = Vector3(half.x*2+0.3,depth,half.y*2+0.3)
+	block.size = Vector3(half.x*2+0.3,1.0,half.y*2+0.3)
 	foundation.mesh = block
-	foundation.position = Vector3(center.x,-depth*0.5,center.y)
+	foundation.position = Vector3(center.x,0,center.y)
 	var stone := StandardMaterial3D.new()
 	stone.albedo_color = Color("#8b867a")
 	stone.roughness = 1.0
 	foundation.material_override = stone
 	add_child(foundation)
+	seat(height_at)
+
+# Level floor at the highest ground under the house; a stone foundation reaches down to the lowest, as on a
+# sloping village plot. Called again when road, trench or bunker pads regrade the ground.
+func seat(height_at: Callable) -> void:
+	floor_height = -INF
+	foundation_bottom = INF
+	for i in 5:
+		for j in 5:
+			var h: float = height_at.call(footprint[0].lerp(footprint[1],i/4.0).lerp(footprint[3].lerp(footprint[2],i/4.0),j/4.0))
+			floor_height = maxf(floor_height,h)
+			foundation_bottom = minf(foundation_bottom,h-SINK)
+	position.y = floor_height
+	var depth := floor_height-foundation_bottom
+	(foundation.mesh as BoxMesh).size.y = depth
+	foundation.position.y = -depth*0.5
 
 func _local(mesh: MeshInstance3D) -> Transform3D:
 	# Mesh transform relative to the unscaled source root, before setup scaling.

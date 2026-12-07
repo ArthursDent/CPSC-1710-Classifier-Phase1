@@ -54,7 +54,7 @@ const ZOOM_STEP := 1.18
 const SYMBOL_FADE := Vector2(450.0,1100.0)
 const MODEL_CUTOFF := 1400.0
 const FAR_MEMBERS := 4 # Figures drawn per rifle company from FAR_ALTITUDE up; the rest are hidden and not posed.
-const FAR_ALTITUDE := 220.0 # Camera height of the far view (a rifleman is ~5 px tall).
+const FAR_ALTITUDE := 170.0 # Camera height of the far view (a rifleman is ~6 px tall).
 const HUD_PERIOD := 0.1 # Seconds between refreshes of the treasury/oil/HUD text while the game runs.
 const IDLE_VISIT := 0.1 # Seconds between animation visits to a settled, idle, non-firing company.
 const PICK_PIXELS := 28.0
@@ -150,6 +150,7 @@ var enemy_nodes := {} # same shape; shown only while observed
 var neutral_nodes := {} # delivery trucks, visible and targetable while observed
 var target_marks := {} # enemy id -> Label3D "TARGET" over an observed enemy a selected unit was ordered to attack
 var stale_symbols := {} # id -> Label3D at the last observed position
+var group_banners := {} # "blue"/"red" -> large Label3D commander/model ID above each army in Fronts spectator mode
 const EWReports = preload("res://world/ew_reports.gd")
 const ContactAlert = preload("res://world/contact_alert.gd")
 var contact_alert := ContactAlert.new()
@@ -299,6 +300,12 @@ func _map_launch() -> Dictionary:
 		if arg.begins_with("--template="): options.template = arg.get_slice("=",1)
 		if arg.begins_with("--red="): options["red"] = arg.get_slice("=",1)
 		if arg.begins_with("--blue="): options["blue"] = arg.get_slice("=",1)
+		if arg.begins_with("--start="): options["start"] = arg.get_slice("=",1)
+		if arg == "--model-duel": options["duel"] = true
+		if arg == "--spectate": options["spectate"] = true
+		if arg.begins_with("--blue-port="): options["blue_port"] = int(arg.get_slice("=",1))
+		if arg.begins_with("--red-port="): options["red_port"] = int(arg.get_slice("=",1))
+		if arg.begins_with("--brief="): options["brief"] = arg.get_slice("=",1)
 	return options
 
 func _ready() -> void:
@@ -321,8 +328,9 @@ func _ready() -> void:
 			push_error(error)
 			get_tree().quit(2)
 			return
+		map_options = options
 		MapStart.setup(self,options.site,options.template)
-		if str(options.get("red","")) != "" or str(options.get("blue","")) != "":
+		if not options.get("duel",false) and (str(options.get("red","")) != "" or str(options.get("blue","")) != ""):
 			start_fronts_commander(str(options.get("red","balanced")),str(options.get("blue","")))
 	else:
 		if previous_map:
@@ -383,10 +391,27 @@ func _ready() -> void:
 	_update_camera()
 	_refresh()
 	if map_site_id != "":
-		DisplayServer.window_set_title("Modern Drone RTS - Map development")
+		DisplayServer.window_set_title("Modern Drone RTS - Fronts Model Duel" if options.get("duel",false) else "Modern Drone RTS - Map development")
 		raid_button.disabled = true
 		commander_button.disabled = true
 		duel_button.disabled = true
+		if options.get("duel",false):
+			start_fronts_duel(options)
+		elif options.get("spectate",false) and commander != null:
+			spectator_mode = true
+			duel_paused = false
+			duel_speed = 1.0
+			forces.hauling = auto_haul
+			focus = World.to_metres((Map.hub_anchor("blue")+Map.hub_anchor("red"))*0.5)
+			altitude = 3800.0
+			set_fog(false)
+			duel_pause.visible = true
+			duel_rate.visible = true
+			duel_pause.text = "Pause"
+			duel_rate.select(1)
+			_sync_units(0.0)
+			_update_camera()
+			_refresh()
 	elif "--model-duel" in OS.get_cmdline_user_args():
 		var settings := {}
 		for arg: String in OS.get_cmdline_user_args():
@@ -508,6 +533,31 @@ func start_fronts_commander(personality: String, blue := "") -> void:
 
 func start_model_duel(settings: Dictionary = {}, record := true) -> void:
 	start_commander_test(settings.merged({"duel":true,"provider":"external"},true),record)
+
+func start_fronts_duel(options: Dictionary = {}) -> void:
+	if map_template != "fronts" or registry == null: return
+	if commander != null: commander.close()
+	var brief := str(options.get("brief",""))
+	var mission := "Attack aggressively and use combined arms warfare (drones for ISR and strikes, artillery/mortars, armor, infantry, breachers, attack helicopters, and C-130 paradrops) to capture both enemy outposts and defeat the enemy." if brief == "" else brief
+	var rules := "Fronts late-stage duel: take and hold both enemy outposts to win. Live match: time continues while models think."
+	var red_ext = LiveCommander.External.new({"non_blocking":true,"port":int(options.get("red_port",8765)),"mission":mission,"rules":rules,"personality":"free"})
+	var blue_ext = LiveCommander.External.new({"non_blocking":true,"port":int(options.get("blue_port",8766)),"mission":mission,"rules":rules,"personality":"free"})
+	commander = FrontsCommander.new({"world":self,"fronts_name":"balanced","provider":red_ext,"blue_provider":blue_ext,"record":false})
+	spectator_mode = true
+	duel_paused = false
+	duel_speed = 1.0
+	forces.hauling = auto_haul # Keep logistics and exports running on Fronts.
+	focus = World.to_metres((Map.hub_anchor("blue")+Map.hub_anchor("red"))*0.5)
+	altitude = 3800.0
+	set_fog(false)
+	duel_pause.visible = true
+	duel_rate.visible = true
+	duel_pause.text = "Pause"
+	duel_rate.select(1)
+	_sync_units(0.0)
+	_update_camera()
+	_refresh()
+	_notify("Spectating Fronts model duel. Camera: WASD / middle drag / wheel. Space pauses.")
 
 func _exit_tree() -> void:
 	if commander != null:
@@ -1279,6 +1329,7 @@ func _apply_detail() -> void:
 		if label.visible != map_visible: label.visible = map_visible
 		_set_label_alpha(label,lerpf(0.35,1.0,symbol_alpha))
 	var show_models := altitude < MODEL_CUTOFF
+	var hide_unit_labels: bool = spectator_mode and map_template == "fronts"
 	var mine := player_units()
 	var picked := _selected_set()
 	for id: String in unit_nodes:
@@ -1288,6 +1339,7 @@ func _apply_detail() -> void:
 		if show_models and view.get("detail_dirty",false) and not unit.is_empty() and not _off_screen(view.group.position):
 			_pose(view,unit,0.0)
 		if view.group.visible != show_models: view.group.visible = show_models
+		if view.symbol.visible != (not hide_unit_labels): view.symbol.visible = not hide_unit_labels
 		if not unit.is_empty():
 			var tag := _player_symbol_text(unit,chosen,show_models)
 			if view.symbol.text != tag: view.symbol.text = tag
@@ -1301,7 +1353,7 @@ func _apply_detail() -> void:
 			var unit: Dictionary = forces._enemies.get(id,{})
 			if not unit.is_empty(): _pose(view,unit,0.0)
 		if view.group.visible != (show_models and seen): view.group.visible = show_models and seen
-		if view.symbol.visible != seen: view.symbol.visible = seen
+		if view.symbol.visible != (seen and not hide_unit_labels): view.symbol.visible = seen and not hide_unit_labels
 		var tag := "✕ "+(_symbol_id(id) if not show_models else id)
 		if view.symbol.text != tag: view.symbol.text = tag
 		var size := 30 if show_models else 22
@@ -1314,7 +1366,7 @@ func _apply_detail() -> void:
 			var unit: Dictionary = forces._neutrals.get(id,{})
 			if not unit.is_empty(): _pose(view,unit,0.0)
 		if view.group.visible != (show_models and seen): view.group.visible = show_models and seen
-		if view.symbol.visible != seen: view.symbol.visible = seen
+		if view.symbol.visible != (seen and not hide_unit_labels): view.symbol.visible = seen and not hide_unit_labels
 		var tag := "◇ "+(_symbol_id(id) if not show_models else id)
 		if view.symbol.text != tag: view.symbol.text = tag
 		var size := 30 if show_models else 22
@@ -1322,10 +1374,50 @@ func _apply_detail() -> void:
 		_set_label_alpha(view.symbol,lerpf(0.25,1.0,symbol_alpha))
 	for id: String in stale_symbols:
 		var label: Label3D = stale_symbols[id]
+		if label.visible != (not hide_unit_labels): label.visible = not hide_unit_labels
 		var tag := "? "+(_symbol_id(id) if not show_models else id)
 		if label.text != tag: label.text = tag
 		var size := 26 if show_models else 20
 		if label.font_size != size: label.font_size = size
+	_update_group_banners(hide_unit_labels)
+
+func _commander_banner_text(side: String) -> String:
+	if commander == null: return side.to_upper()
+	var prov = commander.provider if side == "red" else commander.blue_provider
+	if prov is LiveCommander.External:
+		var model: String = str(prov.helper.get("model",""))
+		if "/" in model: model = model.get_slice("/",1)
+		return "%s · %s" % [side.to_upper(), model.to_upper() if model != "" else "MODEL"]
+	var name: String = str(commander.fronts_name if side == "red" else commander.blue_name)
+	return "%s · %s" % [side.to_upper(), name.replace("_"," ").to_upper() if name != "" else "SCRIPTED"]
+
+func _update_group_banners(enabled: bool) -> void:
+	if not enabled or commander == null:
+		for banner: Label3D in group_banners.values():
+			if banner.visible: banner.visible = false
+		return
+	for side: String in ["blue","red"]:
+		if not group_banners.has(side):
+			var banner := _label("",Vector3.ZERO,64,BLUE if side == "blue" else RED)
+			banner.outline_size = 14
+			banner.pixel_size = 0.0010
+			group_banners[side] = banner
+		var banner: Label3D = group_banners[side]
+		var roster: Dictionary = forces._enemies if side == "red" else forces._units
+		var sum := Vector2.ZERO
+		var count := 0
+		for u: Dictionary in roster.values():
+			if u.get("structure",false) or u.get("builder",false) or u.get("miner",false) or u.get("cargo_truck",false) or u.kind == "delivery_truck" or u.get("drone_role","") != "":
+				continue
+			sum += u.position
+			count += 1
+		if count == 0:
+			if banner.visible: banner.visible = false
+			continue
+		var tag := _commander_banner_text(side)
+		if banner.text != tag: banner.text = tag
+		banner.position = ground(sum/float(count),65.0)
+		if not banner.visible: banner.visible = true
 
 static func _symbol_id(id: String) -> String:
 	var s := id.trim_prefix("E_")
@@ -1639,7 +1731,11 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		facing = (unit.aim-unit.position).normalized()
 	var yaw := atan2(facing.x,facing.y)+PI
 	if view.has("underlay"):
-		UnitUnderlay.sync(view.underlay,at,_unit_visual_radius(unit),base,func(point: Vector2): return height_at(point))
+		var ul_rad := _unit_visual_radius(unit)
+		if view.get("ul_at") != at or view.get("ul_rad") != ul_rad:
+			UnitUnderlay.sync(view.underlay,at,ul_rad,base,func(point: Vector2): return height_at(point))
+			view["ul_at"] = at
+			view["ul_rad"] = ul_rad
 	var alive := alive_members(unit)
 	var moving: bool = unit.destination != null
 	var volleys: int = unit.get("volleys",0)
@@ -2769,13 +2865,19 @@ func _refresh() -> void:
 		if spectator_mode:
 			var bp = commander.blue_provider
 			duel_pause.text = "Resume" if duel_paused else "Pause"
-			commander_label.text = "SPECTATOR | %s | %s | %s\nBLUE: %s %s | decisions %d | $%.4f | %s\nRED: %s %s | decisions %d | $%.4f | %s" % [
-				clock if fronts else clock+" / 20:00","PAUSED" if duel_paused else str(duel_speed)+"x",
-				commander.result if commander.result != "" else ("Take both enemy outposts" if fronts else "Destroy opposing Construction Center"),
-				bp.helper.get("backend","connecting"),bp.helper.get("model",""),commander.blue_decision,bp.spent,
-				bp.last_error if bp.last_error != "" else ("thinking" if not commander.blue_request.is_empty() else "ready"),
-				commander.provider.helper.get("backend","connecting"),commander.provider.helper.get("model",""),commander.decision,commander.provider.spent,
-				commander.provider.last_error if commander.provider.last_error != "" else ("thinking" if not commander._request.is_empty() else "ready")]
+			if bp is LiveCommander.External:
+				commander_label.text = "SPECTATOR | %s | %s | %s\nBLUE: %s %s | decisions %d | $%.4f | %s\nRED: %s %s | decisions %d | $%.4f | %s" % [
+					clock if fronts else clock+" / 20:00","PAUSED" if duel_paused else str(duel_speed)+"x",
+					commander.result if commander.result != "" else ("Take both enemy outposts" if fronts else "Destroy opposing Construction Center"),
+					bp.helper.get("backend","connecting"),bp.helper.get("model",""),commander.blue_decision,bp.spent,
+					bp.last_error if bp.last_error != "" else ("thinking" if not commander.blue_request.is_empty() else "ready"),
+					commander.provider.helper.get("backend","connecting"),commander.provider.helper.get("model",""),commander.decision,commander.provider.spent,
+					commander.provider.last_error if commander.provider.last_error != "" else ("thinking" if not commander._request.is_empty() else "ready")]
+			else:
+				commander_label.text = "SPECTATOR | %s | %s | %s\nBLUE: SCRIPTED (%s) | decisions %d\nRED: SCRIPTED (%s) | decisions %d" % [
+					clock,"PAUSED" if duel_paused else str(duel_speed)+"x",
+					commander.result if commander.result != "" else "Take both enemy outposts",
+					commander.blue_name,commander.blue_decision,commander.fronts_name,commander.decision]
 	var income: float = economy.income_per_minute+mining.baseline_rate(production_view.production)*60.0+_capture_rates().gold_per_min
 	treasury.text = "[color=#f2d16b]Gold %d[/color]    Steel %d    [color=%s]Fuel %d%s[/color]\n[font_size=11][color=#aeb8b0]Gold +%.1f/min    ·    Fuel +%.0f / −%.1f per min[/color][/font_size]" % [
 		floori(economy.gold),economy.stockpiles.get("steel",0),"#ff8270" if site_out_of_fuel() else "#e5e8df",

@@ -130,14 +130,21 @@ func remove_equipment(id: String, item: String) -> String:
 		unit.erase("jamming")
 	return "" # Provisional: discarded items have no refund; first-use training is retained.
 
-func resupply_equipment(id: String) -> String:
-	var unit: Dictionary = controlled_units().get(id,{})
+func resupply_error(id: String) -> String:
+	var unit: Dictionary = _roster_of(id).get(id,{})
 	if unit.is_empty() or unit.destination != null or not _equipment_depot(unit): return "Stop near a Barracks or Logistics Center"
 	var consumables := equipment_items(unit).filter(func(item): return item in ["grenades","javelin","stinger"])
 	if consumables.is_empty(): return "No consumable equipment"
 	if consumables.all(func(item): return int(unit.get(item+"_ammo",0)) >= (Combat.alive_members(unit) if item == "grenades" else 1)): return "Equipment already supplied"
 	var bank = _bank(unit,_enemies.has(id))
-	if bank == null or not bank.spend_stockpile({"advanced_munitions":1}): return "Needs 1 Advanced Munitions"
+	if bank == null or int(bank.stockpiles.get("advanced_munitions",0)) < 1: return "Needs 1 Advanced Munitions"
+	return ""
+
+func resupply_equipment(id: String) -> String:
+	var error := resupply_error(id)
+	if error != "": return error
+	var unit: Dictionary = _roster_of(id)[id]
+	if not _bank(unit,_enemies.has(id)).spend_stockpile({"advanced_munitions":1}): return "Needs 1 Advanced Munitions"
 	for item: String in ["grenades","javelin","stinger"]:
 		if item in equipment_items(unit): unit[item+"_ammo"] = Combat.alive_members(unit) if item == "grenades" else 1
 	return ""
@@ -3817,6 +3824,7 @@ func _step_works(delta: float) -> void:
 		else:
 			field.structures[cell] = site.kind
 			if site.kind == "bunker": field.structure_positions[cell] = site.get("position",field.center_of(cell))
+			if site.kind == "minefield": field.structure_sides[cell] = site.get("side","blue")
 			if site.kind == "wall": wall_axes[cell] = site.get("axis",Vector2i.RIGHT)
 			elif site.kind == "trench" and site.get("facing",Vector2i.RIGHT) == Vector2i.DOWN: wall_axes[cell] = Vector2i.DOWN # Only turned trenches are stored.
 		works_revision += 1
@@ -4012,12 +4020,17 @@ func _step_once(delta: float) -> void:
 			elif target.dug_in or target.cover == "Trench":
 				multiplier = 0.5
 			_hit(damage, target.id, 13.0 * multiplier * delta)
-		var mine := _mine_stepped_on(enemy)
+		var mine := _mine_stepped_on(enemy,"red")
 		if mine != Vector2i(-1,-1):
 			field.remove_structure(mine)
 			works_revision += 1
 			_hit(damage, enemy.id, MINE_DAMAGE)
 	for unit: Dictionary in _units.values():
+		var mine := _mine_stepped_on(unit,"blue")
+		if mine != Vector2i(-1,-1):
+			field.remove_structure(mine)
+			works_revision += 1
+			_hit(damage, unit.id, MINE_DAMAGE)
 		if unit.special_forces and not unit.spotted:
 			continue
 		if not FIRE_RANGE.has(unit.kind):
@@ -4209,11 +4222,13 @@ func _advance(unit: Dictionary, delta: float) -> void:
 			unit.erase("arrive_facing")
 
 
-# The minefield piece an enemy crossed since its last check (it moves several pieces per tick), or (-1,-1).
-func _mine_stepped_on(unit: Dictionary) -> Vector2i:
+# The minefield piece a ground unit crossed since its last check (it moves several pieces per tick), or (-1,-1).
+func _mine_stepped_on(unit: Dictionary, side: String = "red") -> Vector2i:
+	if is_air(unit) or is_building(unit):
+		return Vector2i(-1,-1)
 	var previous: Vector2 = unit.get("mine_prev",unit.position)
 	unit["mine_prev"] = unit.position
-	return field.mine_on_segment(previous,unit.position)
+	return field.mine_on_segment(previous,unit.position,side)
 
 # One infantry company per bunker, either side. Red sheet formations (enemy commander)
 # occupy bunkers by the same rule; older raiders do not.
@@ -4516,7 +4531,25 @@ func ground_secondary(unit: Dictionary, point: Vector2) -> Dictionary:
 
 
 func submit_suppress(id: String, point: Vector2) -> String:
-	var unit: Dictionary = _units.get(id,{})
+	var error := suppress_error(id,point)
+	if error != "":
+		return error
+	var unit: Dictionary = _roster_of(id)[id]
+	if unit.destination != null: # Stop to fire.
+		if _units.has(id):
+			submit_move(id,unit.position)
+		else:
+			unit.destination = null
+			unit.route = PackedVector2Array()
+	unit.erase("focus")
+	unit.erase("retro")
+	unit["suppress_at"] = point
+	unit.erase("disengage")
+	return ""
+
+
+func suppress_error(id: String, point: Vector2) -> String:
+	var unit: Dictionary = _roster_of(id).get(id,{})
 	if unit.is_empty():
 		return "No unit selected"
 	if unit.get("unarmed",false) or not FIRE_RANGE.has(unit.kind) or unit.has("artillery") or unit.drone_role != "":
@@ -4527,12 +4560,6 @@ func submit_suppress(id: String, point: Vector2) -> String:
 		return "Out of range (%d m)" % roundi(direct_reach(unit,point)*World.METRES_PER_UNIT)
 	if not _line_of_fire(unit.position,point):
 		return "No line of fire to that point"
-	if unit.destination != null:
-		submit_move(id,unit.position) # Stop to fire.
-	unit.erase("focus")
-	unit.erase("retro")
-	unit["suppress_at"] = point
-	unit.erase("disengage")
 	return ""
 
 
@@ -4585,7 +4612,8 @@ func _fire_area(shooter: Dictionary, point: Vector2) -> void:
 	_mark_woods_fire(shooter)
 	var radius := SUPPRESS_RADIUS_M/World.METRES_PER_UNIT
 	# Same line-of-fire rules as aimed fire (terrain, walls, smoke, buildings); only seeing the enemy is not needed.
-	var inside: Array = _enemies.values().filter(func(e): return e.position.distance_to(point) <= radius and not _trench_blocks(shooter,e) and _line_of_fire(shooter.position,e.position,e.id))
+	var red := _enemies.has(shooter.id)
+	var inside: Array = (_units if red else _enemies).values().filter(func(e): return e.position.distance_to(point) <= radius and not _trench_blocks(shooter,e) and _line_of_fire(shooter.position,e.position,e.id))
 	var base: float = shooter.get("dps",FIRE_DAMAGE.get(shooter.kind,0.0)*ground_weapon_damage_scale())
 	var per_hit := Combat.damage_per_hit(shooter,base,FIRE_INTERVAL)
 	var ranged := Combat.range_accuracy(shooter.position.distance_to(point),direct_reach(shooter,point))
@@ -4605,12 +4633,12 @@ func _fire_area(shooter: Dictionary, point: Vector2) -> void:
 			var multiplier: float = armor_factor(armor_of(target),shooter.get("armor_pen",0.0))*type_factor(shooter.get("targets",[]),target) \
 				*flank_multiplier(shooter.position,target)
 			multiplier *= infantry_damage_multiplier(shooter,target)
-			rounds.append({"shooter":shooter.id,"source_position":shooter.position,"blue_credit":true,"research_infantry":shooter.kind == "rifle","target":target.id,"remaining":flight,"per_hit":per_hit*multiplier,
+			rounds.append({"shooter":shooter.id,"source_position":shooter.position,"blue_credit":not red,"research_infantry":shooter.kind == "rifle","target":target.id,"remaining":flight,"per_hit":per_hit*multiplier,
 				"damage":per_hit*multiplier if hit else 0.0,"suppress":weight*suppress_rate,"suppress_rate":suppress_rate})
 			if hit:
 				land = target.position
 		landed.append({"to":land,"hit":hit})
-	_volley(shooter,{"position":point},"blue",landed,flight)
+	_volley(shooter,{"position":point},"red" if red else "blue",landed,flight)
 
 
 # The faction's chosen target, or {} once it is destroyed (the order then lapses).
@@ -5324,6 +5352,10 @@ func _theatre_combat(delta: float) -> void:
 		# Red sheet formations (enemy commander) use their own range; unarmed ones and red
 		# buildings do not fire.
 		var holds_fire: bool = enemy.get("disengage",false) or enemy.get("unarmed",false)
+		if enemy.has("suppress_at") and not holds_fire:
+			if enemy.reload <= 0.000001 and enemy.destination == null and enemy.position.distance_to(enemy.suppress_at) <= direct_reach(enemy,enemy.suppress_at):
+				_fire_area(enemy,enemy.suppress_at)
+			continue
 		var reach: float = ENEMY_REACH*range_scale()*ground_weapon_range_scale()
 		if enemy.has("dps"):
 			reach = maxf(direct_reach(enemy),enemy.get("secondary",{}).get("range",0.0))
@@ -5364,7 +5396,7 @@ func _theatre_combat(delta: float) -> void:
 			# Bunkers and dug-in positions now act through cover (Combat.COVER) on each round.
 			if multiplier > 0.0: # Immune targets draw no fire (the minefield check below still runs).
 				_fire(enemy, target, "red", Combat.damage_per_hit(enemy, ENEMY_DAMAGE * multiplier * ground_weapon_damage_scale(), FIRE_INTERVAL), reach)
-		var mine := _mine_stepped_on(enemy)
+		var mine := _mine_stepped_on(enemy,"red")
 		if mine != Vector2i(-1,-1):
 			field.remove_structure(mine)
 			works_revision += 1
@@ -5373,6 +5405,11 @@ func _theatre_combat(delta: float) -> void:
 	_clear_target_grids()
 	_use_target_grid(blue_targets) # Red formations have finished moving for this pass.
 	for unit: Dictionary in _units.values():
+		var mine := _mine_stepped_on(unit,"blue")
+		if mine != Vector2i(-1,-1):
+			field.remove_structure(mine)
+			works_revision += 1
+			_hit(damage, unit.id, MINE_DAMAGE)
 		if unit.special_forces and not unit.spotted:
 			continue
 		if not FIRE_RANGE.has(unit.kind) or unit.reload > 0.000001 or unit.get("unarmed",false) or unit.get("disengage",false):

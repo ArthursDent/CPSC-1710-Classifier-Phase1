@@ -17,6 +17,7 @@ extends RefCounted
 # recorded with what red knew, what it could do, what it chose and what happened;
 # full state goes to the evaluation record only.
 
+const DroneTech = preload("res://campaign/drone_tech.gd")
 const Forces = preload("res://campaign/forces.gd")
 const Production = preload("res://campaign/production.gd")
 const HardOil = preload("res://campaign/commander/hard_oil.gd")
@@ -474,10 +475,16 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 			"maximum_downhill_range":forces.direct_reach(unit)*(1.0+forces.Combat.ELEVATION_RANGE) if forces.elevation_weapon(unit) else float(unit.get("fire_range",0.0)),
 			"gun_deployment":unit.get("gun_deployment",0.0),"gun_action":unit.get("gun_action",""),"fire_range":unit.get("fire_range",0.0),
 			"reload_s":unit.get("reload",0.0),"blast_radius":float(unit.get("artillery",{}).get("blast",0.0)),"fire_mission":unit.get("fire_mission",{}).duplicate(true),
-			"uav_launch_errors":{"isr":forces.launch_error(unit.id,"isr","small"),"fpv":forces.launch_error(unit.id,"fpv","small")} if unit.get("has_drone",false) else {},
-			"has_drone":unit.get("has_drone",false),"drones":unit.get("drones",{}).duplicate(),"drone_role":unit.get("drone_role",""),
+			"uav_launch_errors":_launch_errors(unit),
+			"has_drone":unit.get("has_drone",false),"drone_size":unit.get("drone_size","small"),"drone_range":float(forces.drone_spec("fpv",unit.get("drone_size","small")).get("range",270.0)) if forces.can_operate_drones(unit) else 0.0,"drones":unit.get("drones",{}).duplicate(),"drone_role":unit.get("drone_role",""),
 			"aircraft":unit.get("aircraft",false),"helicopter":unit.get("helicopter",false),"landed":unit.get("landed",false),
 			"capacity":forces.transport_capacity(unit),"cargo_load":forces.transport_load(unit),
+			"can_launch":forces.can_operate_drones(unit),"equipment":forces.equipment_items(unit) if unit.kind == "rifle" else [],
+			"resupply":unit.kind == "rifle" and forces.resupply_error(unit.id) == "",
+			"airlift":forces.is_vehicle_payload(unit) and forces.technology(unit,"vehicle_airlift") and unit.get("cargo",[]).is_empty(),
+			"carried_launch":unit.get("helicopter",false) and not unit.get("landed",false) and unit.destination == null and forces.technology(unit,"airborne_drones") \
+				and unit.get("cargo",[]).any(func(p): return p.get("has_drone",false) and p.get("drone_size","small") == "small"),
+			"drops":["jammer","marsupial"].filter(func(what): return DroneTech.drop_error(forces,unit.id,what) == "") if unit.get("drone_role","") == "isr" else [],
 			"paradrop":bool(forces.ProductionData.PRODUCTS.get(unit.get("variant",""),{}).get("paradrop",false)),"descending":forces.descending(unit),"ammo":unit.get("ammo",{}).duplicate(),
 			"carrying_goods":unit.get("cargo_truck",false) and not forces.Rail.clean_freight(unit.get("freight",{})).is_empty(),
 			"hp":unit.hp,"max_hp":unit.max_hp,"moving":unit.destination != null,"suppression":float(unit.get("suppression",0.0)),
@@ -494,10 +501,20 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 			contacts.append(id)
 	var view := {"time":time(),"side":side,"own":{"units":units,"economy":_red_economy_view(side),"sites":_red_sites(side)},"contacts":contacts,"reports":reports,
 		"expansions":_expansion_view(side),
+		# Radar-reported enemy firing positions: named by place, never by the gun that fired.
+		"radar_fire":forces.radar_reports[side].values().map(func(r): return {"id":"radar:%d,%d" % [roundi(r.position.x),roundi(r.position.y)],"position":r.position,"expires_in":r.remaining}),
 		"objectives":OBJECTIVES.duplicate(true) if side == "red" else [{"id":"enemy_base","kind":"base","position":RED_HOME}],"home":RED_HOME if side == "red" else BASE}
 	if capture_spatial:
 		view["spatial"] = SpatialCapture.capture(forces,known,time(),tick)
 	return view
+
+func _launch_errors(unit: Dictionary) -> Dictionary:
+	if not forces.can_operate_drones(unit): return {}
+	var size: String = unit.get("drone_size","small")
+	var out := {}
+	for role: String in ["isr","fpv"]+(["fiber"] if size == "small" and forces.technology(unit,"fiber_fpv") else []):
+		out[role] = forces.launch_error(unit.id,role,size)
+	return out
 
 # Red's named defensive sites: what stands or is being built there, and who holds a bunker.
 func _red_sites(side := "red") -> Array:
@@ -627,7 +644,7 @@ func _red_economy_view(side := "red") -> Dictionary:
 			var node: Dictionary = res_state.NODES[pid]
 			projects.append({"id":pid,"name":node.name,"branch":node.get("branch","Infantry"),"tier":int(node.tier),
 				"requires":str(node.requires),"cost":res_state.cost(pid),"progress":float(res_state.progress.get(pid,0.0)),
-				"completed":res_state.has(pid),"error":res_state.project_error(pid)})
+				"completed":res_state.has(pid),"effect":str(node.effect),"error":res_state.project_error(pid)})
 		var roster: Dictionary = forces._enemies if side == "red" else forces._units
 		var equip_offers := []
 		var free_snipers := []

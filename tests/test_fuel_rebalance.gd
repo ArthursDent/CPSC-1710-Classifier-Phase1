@@ -7,7 +7,7 @@ const Fuel = preload("res://campaign/fuel.gd")
 const Production = preload("res://campaign/production.gd")
 const Economy = preload("res://campaign/economy.gd")
 const Save = preload("res://world/world_save.gd")
-const RATES = {"bmp2":1.5,"apc":1.5,"bradley":1.5,"abrams":2.0,"chinook":6.0,"apache":8.0,"f18":15.0}
+const RATES = {"bmp2":1.5,"apc":1.5,"bradley":1.5,"abrams":2.0,"chinook":6.0,"apache":8.0,"f18":15.0,"little_bird":3.0,"c130":10.0}
 var failures := 0
 var game
 
