@@ -26,9 +26,12 @@ func technology(unit: Dictionary, id: String) -> bool:
 func research_buildings(side: String) -> Array:
 	return _world_buildings.values() if side == "blue" else _enemies.values().filter(func(u): return u.get("structure",false))
 
+func research_operational(side: String) -> bool:
+	return research_buildings(side).any(func(b): return b.kind == "research_facility" and b.hp > 0.0 and float(b.build_remaining) <= 0.0)
+
 func select_research(side: String, id: String) -> String:
 	if side not in research: return "Unknown faction"
-	if id != "" and not research_buildings(side).any(func(b): return b.kind == "research_facility" and b.hp > 0.0 and float(b.build_remaining) <= 0.0):
+	if id != "" and not research_operational(side):
 		return "Needs an operational Research Facility"
 	return research[side].select(id)
 

@@ -230,6 +230,14 @@ static func _draw(product: String) -> Image:
 			_rect(image,Rect2i(3,16,34,2),METAL)
 			_rect(image,Rect2i(20,3,2,29),METAL)
 			_circle(image,Vector2(21,17),3,Color("#78866c"))
+		"little_bird": # Side view: egg cabin, thin tail boom, skids.
+			_circle(image,Vector2(14,21),8,Color("#819362"))
+			_circle(image,Vector2(11,19),4,Color("#69b2c0"))
+			_rect(image,Rect2i(20,18,17,3),Color("#819362"))
+			_rect(image,Rect2i(35,12,2,12),METAL)
+			_rect(image,Rect2i(2,9,26,2),METAL)
+			_rect(image,Rect2i(14,10,2,4),METAL)
+			_rect(image,Rect2i(6,32,18,2),METAL)
 		"f18":
 			_plane(image,Vector2i(20,20),Color("#b7c5ce"))
 		"c130": # Top view: straight high wing, four engines, broad tail.

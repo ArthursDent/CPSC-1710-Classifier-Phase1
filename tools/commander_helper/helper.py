@@ -590,6 +590,8 @@ def legal_summary(actions):
     out = {}
     for entry in actions["orders"]:
         kind = entry["type"]
+        if kind not in ORDER_TYPES:  # Game-only orders (research); the model interface stays unchanged.
+            continue
         if kind == "build_unit":
             out[kind] = {"products": {p["product"]: p["cost"]["gold"] for p in entry["products"]},
                          "constraints": entry.get("constraints", "One unit per order; shared queues have 5 slots. Count earlier purchases in this response.")}

@@ -225,6 +225,8 @@ func _test_scripted_research() -> void:
 	var actions := Orders.available(obs)
 	var dec: Dictionary = cmd.decide(obs,actions,{"events":[]})
 	check(dec.orders.any(func(o): return o.type == "build_structure" and o.get("kind","") == "research_facility"),"Scripted commander builds Research Facility when affordable")
+	f.add_enemy_structure(m.red_production.buildings[m.red_production.add_building("barracks",open_near(home+Vector2(20,25)),true)])
+	check(not m.observation(side,null,orders).own.economy.research.operational,"Other buildings do not count as a Research Facility")
 	# Place an operational Research Facility and check branch preferences + fallback.
 	var rf := m.red_production.add_building("research_facility",open_near(home+Vector2(-20,25)),true)
 	f.add_enemy_structure(m.red_production.buildings[rf])

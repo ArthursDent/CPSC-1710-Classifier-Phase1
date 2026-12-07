@@ -19,7 +19,7 @@ func _initialize() -> void:
 		check(texture.get_size() == Vector2(40,40),"Native icon size retained: "+id)
 		check(texture.get_image().get_data() != fallback,"Catalogue entry has a dedicated icon: "+id)
 		check(texture == Icons.icon(id),"Icon texture is cached: "+id)
-	for group: Array in [["helo_factory","air_factory"],["vehicle_factory","artillery_factory","munitions_foundry"],["s300","antiair_battery","sa7_infantry"],["apache","chinook","f18"],["gold_mine","iron_mine","rare_earth_mine"],["pipeline","oil_well"]]:
+	for group: Array in [["helo_factory","air_factory"],["vehicle_factory","artillery_factory","munitions_foundry"],["s300","antiair_battery","sa7_infantry"],["apache","chinook","little_bird","f18"],["gold_mine","iron_mine","rare_earth_mine"],["pipeline","oil_well"]]:
 		for i in group.size():
 			for j in range(i+1,group.size()):
 				var a := Icons.icon(group[i]).get_image()

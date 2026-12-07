@@ -642,7 +642,7 @@ func _red_economy_view(side := "red") -> Dictionary:
 					items.append({"item":item,"price":forces.equipment_price(u,item)})
 			if not items.is_empty():
 				equip_offers.append({"unit":uid,"items":items,"equipped":forces.equipment_items(u)})
-		research_info = {"operational":not forces.research_buildings(side).is_empty(),"active":res_state.active,
+		research_info = {"operational":forces.research_operational(side),"active":res_state.active,
 			"combat_score":res_state.combat_score,"completed":res_state.completed.keys(),
 			"projects":projects,"equipment":equip_offers,"free_snipers":free_snipers}
 	return {"gold":bank.gold,"baseline_per_second":mining.baseline_rate(producer),"base_income_per_second":bank.income_per_minute/60.0,
