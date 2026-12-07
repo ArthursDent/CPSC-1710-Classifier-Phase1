@@ -51,6 +51,40 @@ func run() -> void:
 		second.free()
 		hostile.free()
 
+	# Verify Little Bird + aircraft/helicopter tech-tree upgrade kits.
+	var lb = Models.build("little_bird")
+	var lb_hostile = Models.build("little_bird",true)
+	root.add_child(lb)
+	root.add_child(lb_hostile)
+	var lb_body: Node3D = lb.get_node("Airframe")
+	check(lb_body.transform.basis.z.is_equal_approx(Vector3.FORWARD),"little_bird export faces world -Z")
+	check(lb_body.find_children("*","MeshInstance3D",true,false).size() == 3,"little_bird uses exported meshes")
+	var lb_player: AnimationPlayer = lb.rotor_animation
+	check(lb_player != null and lb_player.current_animation == "Animation","little_bird rotor clip ready")
+	var lb_main: Node3D = lb_body.find_child("LB_MainRotor",true,false)
+	var lb_tail: Node3D = lb_body.find_child("LB_TailRotor",true,false)
+	var lb_main0 := lb_main.transform
+	var lb_tail0 := lb_tail.transform
+	lb.animate(0.1,false)
+	check(lb_main.transform.is_equal_approx(lb_main0) and lb_tail.transform.is_equal_approx(lb_tail0),"little_bird landed rotors stop")
+	lb.animate(0.1,true)
+	check(not lb_main.transform.is_equal_approx(lb_main0) and not lb_tail.transform.is_equal_approx(lb_tail0),"little_bird airborne rotors turn")
+	lb.set_upgrades(false,false,true)
+	check(lb_body.get_node_or_null("Upgrade_heli_ew_pod") != null and lb_body.get_node("Upgrade_heli_ew_pod").visible,"little_bird attaches Helicopter EW pod")
+	lb.set_upgrades(false,false,false)
+	check(not lb_body.get_node("Upgrade_heli_ew_pod").visible,"little_bird hides Helicopter EW pod when off")
+	var jet = Models.build("f18")
+	root.add_child(jet)
+	jet.set_upgrades(true,true,false)
+	var jet_body: Node3D = jet.get_node("Airframe")
+	check(jet_body.get_node_or_null("Upgrade_f18_payload") != null and jet_body.get_node("Upgrade_f18_payload").visible,"f18 attaches Jet Payload bombs")
+	check(jet_body.get_node_or_null("Upgrade_f18_ecm_pod") != null and jet_body.get_node("Upgrade_f18_ecm_pod").visible,"f18 attaches Jet Survivability ECM pods")
+	jet.set_upgrades(false,false,false)
+	check(not jet_body.get_node("Upgrade_f18_payload").visible and not jet_body.get_node("Upgrade_f18_ecm_pod").visible,"f18 hides upgrades when off")
+	lb.free()
+	lb_hostile.free()
+	jet.free()
+
 	# Exercise the actual world constructor and its landed/airborne pose dispatch.
 	var game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(game)

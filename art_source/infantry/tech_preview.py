@@ -39,7 +39,7 @@ def soldier(figure, x, clip, frame, hand=None, back=(), y=0.0, yaw=0.0):
     return top
 
 
-def render(name, azim, elev, target, dist, res=(1500, 800)):
+def render(name, azim, elev, target, dist, res=(1500, 800), color="MATERIAL"):
     sc = bpy.context.scene
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
     sc.collection.objects.link(cam)
@@ -49,7 +49,7 @@ def render(name, azim, elev, target, dist, res=(1500, 800)):
     cam.data.lens = 60
     sc.camera, sc.render.engine = cam, 'BLENDER_WORKBENCH'
     sh = sc.display.shading
-    sh.light, sh.color_type, sh.show_shadows, sh.show_cavity = 'STUDIO', 'MATERIAL', True, True
+    sh.light, sh.color_type, sh.show_shadows, sh.show_cavity = 'STUDIO', color, True, True
     sc.render.resolution_x, sc.render.resolution_y = res
     sc.render.filepath = f"{OUT}/{name}.png"
     bpy.ops.render.render(write_still=True)

@@ -20,11 +20,11 @@ const DEFAULT_BUILDINGS := {
 		"products":["infantry","engineer","drone_infantry","mortar_60","mortar_81","mortar_120","commander","sniper_team"]},
 	"vehicle_factory": {"name":"Vehicle Factory", "cost":400.0, "seconds":60.0, "health":1000.0, "size":Vector3(32,10,20),
 		"color":Color("#8a7d5f"), "inputs":["Gold","Personnel","Steel"],
-		"products":["technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams","ew_vehicle","breacher","s300"]},
+		"products":["technical","anti_armor","engineer_technical","bmp2","apc","bradley","abrams","ew_vehicle","mobile_radar","breacher","s300"]},
 	# Manned aircraft (user, 2026-11-18; planning/air-units.md). Costs are placeholders. Each factory needs a Vehicle Factory,
 	# Refinery and Steel Mill; its products take one Steel like other heavy vehicles.
 	"helo_factory": {"name":"Helo Factory", "cost":600.0, "seconds":60.0, "health":1000.0, "size":Vector3(34,10,26),
-		"color":Color("#76806a"), "inputs":["Gold","Personnel","Steel"], "products":["chinook","apache"],
+		"color":Color("#76806a"), "inputs":["Gold","Personnel","Steel"], "products":["chinook","apache","little_bird"],
 		"requires":["vehicle_factory","refinery","steel_mill"], "placeholder":true},
 	"air_factory": {"name":"Air Factory", "cost":800.0, "seconds":75.0, "health":1000.0, "size":Vector3(38,10,26),
 		"color":Color("#6e7683"), "inputs":["Gold","Personnel","Steel"], "products":["f18","c130"],
@@ -121,6 +121,10 @@ const DEFAULT_PRODUCTS := {
 		"capacity":24, "helicopter":true, "landing":"helo_factory", "fuel_scale":6.0, "ammo":{},
 		"sim":{"kind":"large_drone","aircraft":true}, "members":1, "health":300.0, "personnel":8,
 		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"light armor","range":0,"observation":1000,"targets":"None","armor_pen":0,"movement":[91,91,91],"firing":"None"}},
+	"little_bird": {"name":"MH-6 Little Bird", "cost":160.0, "seconds":30.0, "building":"helo_factory", "requires":[], "research":"little_bird", "placeholder":true,
+		"capacity":6, "helicopter":true, "landing":"helo_factory", "fuel_scale":3.0, "ammo":{},
+		"sim":{"kind":"large_drone","aircraft":true}, "members":1, "health":150.0, "personnel":2,
+		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"unarmored","range":0,"observation":1000,"targets":"None","armor_pen":0,"movement":[120,120,120],"firing":"None"}},
 	"apache": {"name":"Apache Attack Helicopter", "cost":450.0, "seconds":60.0, "building":"helo_factory", "requires":[], "placeholder":true,
 		"helicopter":true, "landing":"helo_factory", "fuel_scale":8.0, "ammo":{"hellfire":8},
 		"weapons":[{"id":"chain_gun","kind":"gun","attack":10,"rate":1.25,"range":600,"targets":"Infantry, unarmored","pen":0,"accuracy":60},
@@ -160,6 +164,10 @@ const DEFAULT_PRODUCTS := {
 		"sheet":{"weapon":"None","damage":"Non-armor-piercing","attack":500,"rate":"Constant Emission","shots_per_second":1.0,
 			"armor":"unarmored","range":600,"observation":800,"targets":"UAVs","armor_pen":0,"accuracy":100,
 			"movement":[200,180,10],"firing":"Fire while moving"}},
+	"mobile_radar": {"name":"Mobile Radar", "cost":150.0, "seconds":30.0, "building":"vehicle_factory", "vehicle_level":2, "requires":[], "research":"mobile_radar",
+		"sim":{"kind":"technical"}, "members":1, "health":100.0, "personnel":2,
+		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"None","shots_per_second":0.0,"armor":"unarmored","range":0,"observation":800,"targets":"None","armor_pen":0,
+			"movement":[200,180,10],"firing":"Unarmed"}},
 	# Mortars (planning/mortars-artillery.md): "training_level" is the Barracks level needed; "damage_ref" is the drone
 	# product whose live sheet attack, times attack_multiplier, gives the raw damage of one shell.
 	"mortar_60": {"name":"60 mm Mortar Team", "cost":75.0, "seconds":20.0, "building":"barracks", "requires":[], "damage_ref":"drone_infantry",
@@ -266,7 +274,13 @@ static var WORKS: Dictionary = DEFAULT_WORKS.duplicate(true)
 # Placeholder game settings, from the workbook's "Game Placeholders" tab when it has them.
 const DEFAULT_SETTINGS := {
 	"research_output":1.0,
+	"research_mobile_radar_cost":120.0, "mobile_radar_sight_multiplier":2.5, "mobile_radar_report_seconds":30.0,
 	"research_woodland_mobility_cost":60.0,
+	"research_vehicle_scout_cost":90.0,
+	"research_vehicle_airlift_cost":120.0,
+	"research_drone_defense_cost":90.0,
+	"research_yoyo_cost":60.0,"research_eyes_cost":90.0,"research_gps_hardened_cost":90.0,"research_ground_control_cost":120.0,"research_thermals_cost":120.0,"research_radio_relay_cost":120.0,"research_thermobaric_cost":120.0,"research_air_jammer_cost":180.0,"research_fiber_fpv_cost":180.0,"research_marsupial_cost":180.0,
+	"vehicle_drone_defense_range_m":100.0,"vehicle_drone_defense_seconds":2.0,"vehicle_drone_defense_hit_pct":50.0,
 	"research_machine_gun_cost":60.0,"research_shock_cost":90.0,"research_raider_cost":90.0,
 	"research_grenades_cost":120.0,"research_specialist_cost":180.0,"research_cqb_cost":120.0,
 	"research_fast_rope_cost":120.0,"research_airborne_drones_cost":180.0,"research_capacity_cost":240.0,"research_sniper_cost":240.0,
@@ -291,7 +305,7 @@ const DEFAULT_SETTINGS := {
 	"rail_max_slope_pct":4.0, "rail_min_curve_m":120.0,
 	"train_cost_gold":200.0, "train_cost_steel":20.0, "train_seconds":30.0, "train_health":1000.0,
 	"train_boxcars":20.0, "train_speed_mps":81.6667, "train_fuel_scale":5.0,
-	# Cargo logistics (user, 2026-11-25; planning/M1-history-20261125.md): 2 boxcars/truck, 10s handling, boxcar capacities.
+	# Cargo logistics (user, 2026-11-25; planning/archive/M1-history-20261125.md): 2 boxcars/truck, 10s handling, boxcar capacities.
 	"cargo_truck_boxcars":5.0, "cargo_handling_seconds":10.0, "factory_store_cap":10.0, "producer_output_cap":20.0, "uav_output_cap":10.0,
 	"boxcar_uav_small":20.0, "boxcar_uav_medium":10.0, "boxcar_uav_large":5.0,
 	"boxcar_gold":50.0, "boxcar_fuel":5.0, "boxcar_steel":2.0, "boxcar_chips":10.0, "boxcar_munitions":5.0,

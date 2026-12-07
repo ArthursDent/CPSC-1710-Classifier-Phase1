@@ -36,6 +36,8 @@ func _ready() -> void:
 	body.add_child(status)
 	branches.add_tab("Infantry")
 	branches.add_tab("Vehicles")
+	branches.add_tab("Drones")
+	branches.add_tab("Aircraft")
 	branches.tab_changed.connect(func(_tab): refresh())
 	body.add_child(branches)
 	var scroll := ScrollContainer.new()

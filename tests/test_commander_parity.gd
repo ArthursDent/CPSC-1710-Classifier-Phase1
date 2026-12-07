@@ -205,5 +205,69 @@ func _run() -> void:
 	check(is_equal_approx(red.dozer_work_cost,snappedf(Production.work_cost("wall"),0.01)),"A commander's wall piece costs what the player pays: %s vs %s" % [red.dozer_work_cost,Production.work_cost("wall")])
 	check(red.battery_needs_round and red.battery_spends_round,"A commander's Anti-Air Battery needs and spends an Advanced Munition: %s" % red.battery_reason)
 	check(red.export_gold == blue.export_gold,"Both sides paid the same export agreement fee: %s" % red.export_gold)
-	if failures == 0: print("PASS: red and blue commanders share order catalogue and rules for aircraft, transports, C-130 paradrops, Bulldozer works and exports")
+	_test_scripted_research()
+	if failures == 0: print("PASS: red and blue commanders share order catalogue and rules for aircraft, transports, C-130 paradrops, Bulldozer works, exports and research")
 	quit(1 if failures else 0)
+
+func _test_scripted_research() -> void:
+	var cmd := Scripted.new({"name":"balanced"})
+	var m := Match.new({"scenario":"economy","seed":1,"provider":cmd,"condition":"accelerated","record":false})
+	var f = m.forces
+	var side := "red"
+	var orders = m.orders
+	var side_state := {"production":m.red_production,"economy":m.red_economy,"diplomacy":m.red_diplomacy}
+	var home: Vector2 = Match.RED_HOME
+	m.red_economy.gold = 2000.0
+	m.red_economy.population = 300.0
+	m.red_economy.working_age = 200.0
+	# Before building Research Facility, scripted commander orders one.
+	var obs := m.observation(side,null,orders)
+	var actions := Orders.available(obs)
+	var dec: Dictionary = cmd.decide(obs,actions,{"events":[]})
+	check(dec.orders.any(func(o): return o.type == "build_structure" and o.get("kind","") == "research_facility"),"Scripted commander builds Research Facility when affordable")
+	# Place an operational Research Facility and check branch preferences + fallback.
+	var rf := m.red_production.add_building("research_facility",open_near(home+Vector2(-20,25)),true)
+	f.add_enemy_structure(m.red_production.buildings[rf])
+	obs = m.observation(side,null,orders)
+	var res_obs: Dictionary = obs.own.economy.research
+	check(res_obs.operational and res_obs.projects.size() == f.research.red.NODES.size(),"Observation exposes all %d research nodes" % f.research.red.NODES.size())
+	var drone_cmd := Scripted.new({"name":"balanced","focus":"drones"})
+	var armor_cmd := Scripted.new({"name":"balanced","focus":"armor"})
+	check(drone_cmd.decide(obs,Orders.available(obs),{"events":[]}).orders.any(func(o): return o.type == "select_research" and o.project == "yoyo"),"Drone commander starts Yo-Yo Ops")
+	check(armor_cmd.decide(obs,Orders.available(obs),{"events":[]}).orders.any(func(o): return o.type == "select_research" and o.project == "woodland_mobility"),"Armor commander starts Woodland Mobility")
+	var bal_orders: Array = cmd.decide(obs,Orders.available(obs),{"events":[]}).orders
+	check(bal_orders.any(func(o): return o.type == "select_research" and o.project == "machine_gun"),"Balanced commander starts Machine-Gun Attachment")
+	var sel: Dictionary = orders.execute({"type":"select_research","project":"machine_gun"},obs,f,1.0,side_state)
+	check(sel.status == "accepted" and f.research.red.active == "machine_gun","select_research order activates project")
+	# Unlock all infantry items + combat score and verify equip_unit + attach_sniper orders work.
+	f.research.red.combat_score = 4000.0
+	for pid: String in ["machine_gun","shock","raider","grenades","specialist","airborne_drones","capacity","sniper"]:
+		f.research.red.completed[pid] = true
+	f.research.red.active = ""
+	var barracks_pos: Vector2 = m.red_production.buildings.values().filter(func(b): return b.kind == "barracks")[0].position
+	var squad_id: String = f.add_enemy_product("infantry",open_near(barracks_pos+Vector2(10,0)))
+	var sniper_id: String = f.add_enemy_product("sniper_team",open_near(barracks_pos+Vector2(14,0)))
+	obs = m.observation(side,null,orders)
+	var eq_dec: Array = cmd.decide(obs,Orders.available(obs),{"events":[]}).orders
+	check(eq_dec.any(func(o): return o.type == "equip_unit"),"Scripted commander issues equip_unit for stopped squad near depot")
+	check(eq_dec.any(func(o): return o.type == "attach_sniper" and o.units == [sniper_id]),"Scripted commander attaches free sniper team")
+	var eq_res: Dictionary = orders.execute({"type":"equip_unit","units":[squad_id],"item":"machine_gun"},obs,f,2.0,side_state)
+	check(eq_res.status == "accepted" and f._enemies[squad_id].get("equipment_order",{}).get("item","") == "machine_gun","equip_unit starts equipment training")
+	for i in 930: f.step(1.0/30.0)
+	check("machine_gun" in f.equipment_items(f._enemies[squad_id]),"equipment finishes training on red squad")
+	var sn_res: Dictionary = orders.execute({"type":"attach_sniper","units":[sniper_id]},m.observation(side,null,orders),f,33.0,side_state)
+	check(sn_res.status == "accepted" and f._enemies[sniper_id].get("sniper_host","") == squad_id,"attach_sniper attaches sniper team to squad")
+	# Aircraft research branch: air commander picks little_bird, jet_payload adds +2 bombs, nap_of_the_earth halves detection, helicopter_ew enables drone defense.
+	var air_cmd := Scripted.new({"name":"balanced","air":true})
+	f.research.red.active = ""
+	var air_dec: Array = air_cmd.decide(m.observation(side,null,orders),Orders.available(m.observation(side,null,orders)),{"events":[]}).orders
+	check(air_dec.any(func(o): return o.type == "select_research" and o.project == "little_bird"),"Air commander starts Little Bird research")
+	f.research.red.completed["jet_payload"] = true
+	f.research.red.completed["helicopter_ew"] = true
+	f.research.red.completed["nap_of_the_earth"] = true
+	f.research.red.completed["little_bird"] = true
+	var upgraded_jet: String = f.add_enemy_product("f18",open_near(home+Vector2(20,20)))
+	check(int(f._enemies[upgraded_jet].ammo.bombs) == 4,"Jet Payload gives F-18 4 bombs (+2)")
+	var lb_id: String = f.add_enemy_product("little_bird",open_near(home+Vector2(30,20)))
+	f._enemies[lb_id].landed = false
+	check(f.AntiAir.drone_defense_enabled(f._enemies[lb_id],f),"Helicopter EW enables drone defense on airborne Little Bird")

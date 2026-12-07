@@ -191,7 +191,7 @@ func research_world() -> void:
 	view.select(lab)
 	view.refresh()
 	view.cards.get_node("ResearchTree").pressed.emit()
-	check(view.research_panel.visible and view.research_panel.rows.size() == 11,"Facility opens infantry and vehicle research nodes")
+	check(view.research_panel.visible and view.research_panel.rows.size() == preload("res://campaign/research.gd").NODES.size(),"Facility opens every research node")
 	var panel = view.research_panel
 	panel.branches.current_tab = 1
 	panel.refresh()

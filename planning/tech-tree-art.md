@@ -1,6 +1,6 @@
 # Tech tree: Blender assets and animations (for review)
 
-2026-12-06. Sources: [version-2-technology-tree.md](version-2-technology-tree.md), the other session's uncommitted `campaign/research.gd` and `forces_core.gd`. **#1-9 are built and wired into the game (see below).** #10-23 are not built.
+2026-12-06. Sources: [version-2-technology-tree.md](version-2-technology-tree.md), the other session's uncommitted `campaign/research.gd` and `forces_core.gd`. **#1-9 are built and wired into the game (see below).** **#10-15 (drone branch) are built and wired** ([drone-research-decisions.md](drone-research-decisions.md)). #16, #18, #19, #21 and #22 are not built; Little Bird, helicopter EW and F-18 payload files (#17, #20, #23) are another session's work.
 
 ## Infantry branch (being implemented now)
 
@@ -85,3 +85,18 @@ Rebuild: `rifleman_setup.py` (figures and clips), `tech_gear_build.py`, `buildin
 - An unload from a hovering helicopter plays a fast-rope; the rules still place the squad on the ground instantly. A hidden or off-screen unload shows nothing.
 - Not used: `grenade.glb` (too small to see); stowed weapons appear only under a parachute or on the rope.
 - `ghillie_sniper` is 5,400 triangles (rifleman 2,000): fine for small teams, check if many.
+
+## Built assets (#10-15, drone branch)
+
+Review renders: `outputs/tech-tree-art/7-` to `13-`. Files are in `assets/models/drones/`. Each add-on is an identity child of its host drone GLB's root. Rebuild with `art_source/drones/tech_addons_build.py`; render with `art_source/drones/tech_preview.py`.
+
+| # | Files / clips |
+|---|---|
+| 10 | Clip `walk_control` on the infantry figures (hold `drone_controller`) |
+| 11 | `jammer_drone.glb` (rotors loop); `jammer_mount_medium.glb`, `jammer_mount_large.glb` (one-shot `Animation` releases it) |
+| 12 | `fiber_spool.glb` on `small_attack`; the trailing fiber is still to be drawn in Godot |
+| 13 | `thermobaric_charge.glb` on `small_attack` (medium and large attack drones have none) |
+| 14 | `marsupial_mount.glb` on `large_isr` (one-shot `Animation` drops two FPVs in turn) |
+| 15 | `gps_hardened_{small,medium,large}.glb`, `radio_relay_{small,medium,large}.glb` on the ISR drones |
+
+Wired in `world/world.gd` `_drone_addons`, `prototype3d/drone_visual.gd` (mount release, fiber line) and the crowd renderer (`walk_control`). Add-ons are many small meshes (up to 19): merge them if many drones carry them. The large jammer mount moved outboard of the marsupial mounts.

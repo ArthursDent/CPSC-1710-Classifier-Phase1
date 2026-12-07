@@ -10,6 +10,8 @@ func _init(owner_world) -> void:
 
 func sync() -> void:
 	var reports: Dictionary = world.forces.ew_reports.duplicate()
+	for id: String in world.forces.radar_reports[world.player_side()]:
+		reports["radar:"+id] = world.forces.radar_reports[world.player_side()][id]
 	var own: Dictionary = world.player_units() # Only the player's own jammers are drawn.
 	for id: String in own:
 		if own[id].get("jamming",false):
@@ -48,4 +50,5 @@ func sync() -> void:
 			mesh.surface_end()
 		view.label.position = world.ground(report.position,15)
 		var next_text := "EW · estimated UAV launch area\n±%d units · %ds" % [report.radius,ceili(report.remaining)] if report.has("remaining") else "Jammer on"
+		if report.get("radar",false): next_text = "Radar: artillery firing position\n%d s" % ceili(report.remaining)
 		if view.label.text != next_text: view.label.text = next_text

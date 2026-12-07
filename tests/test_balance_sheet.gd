@@ -238,6 +238,17 @@ func _real_workbook() -> void:
 	for id: String in ["research_output","research_machine_gun_cost","research_shock_cost","research_raider_cost","research_grenades_cost","research_specialist_cost","research_cqb_cost","research_fast_rope_cost","research_airborne_drones_cost","research_capacity_cost","research_sniper_cost","research_tier_1_score","research_tier_2_score","research_tier_3_score","research_tier_4_score","equipment_machine_gun_cost","equipment_body_armour_cost","equipment_grenades_cost","equipment_javelin_cost","equipment_stinger_cost","equipment_sniper_cost"]:
 		check(Balance.setting_rows.has(id),"Real workbook contains research setting "+id)
 	check(Balance.setting_rows.has("research_woodland_mobility_cost") and Data.SETTINGS.research_woodland_mobility_cost == 60,"Vehicle research workbook cost loads")
+	check(Balance.setting_rows.has("research_vehicle_scout_cost") and Data.SETTINGS.research_vehicle_scout_cost == 90,"Vehicle scout research workbook cost loads")
+	check(Balance.setting_rows.has("research_vehicle_airlift_cost") and Data.SETTINGS.research_vehicle_airlift_cost == 120,"Chinook vehicle transport workbook cost loads")
+	for id: String in ["research_mobile_radar_cost","mobile_radar_sight_multiplier","mobile_radar_report_seconds"]:
+		check(Balance.setting_rows.has(id),"Workbook contains mobile radar setting "+id)
+	check(Data.SETTINGS.research_mobile_radar_cost == 120 and Data.SETTINGS.mobile_radar_sight_multiplier == 2.5 and Data.SETTINGS.mobile_radar_report_seconds == 30,"Radar settings load from workbook")
+	check(Data.PRODUCTS.mobile_radar.cost == 150 and Data.PRODUCTS.mobile_radar.members == 1 and Data.PRODUCTS.mobile_radar.personnel == 2 and Data.PRODUCTS.mobile_radar.health == 100,"Radar vehicle block loads from workbook")
+	for id: String in ["research_drone_defense_cost","vehicle_drone_defense_range_m","vehicle_drone_defense_seconds","vehicle_drone_defense_hit_pct"]:
+		check(Balance.setting_rows.has(id),"Workbook contains vehicle drone defense setting "+id)
+	check(Data.SETTINGS.research_drone_defense_cost == 90 and Data.SETTINGS.vehicle_drone_defense_range_m == 100 and Data.SETTINGS.vehicle_drone_defense_seconds == 2 and Data.SETTINGS.vehicle_drone_defense_hit_pct == 50,"Vehicle drone defense workbook values load")
+	for id: String in ["yoyo","eyes","gps_hardened","ground_control","thermals","radio_relay","thermobaric","air_jammer","fiber_fpv","marsupial"]:
+		check(Balance.setting_rows.has("research_%s_cost" % id),"Drone research cost loads from the workbook: "+id)
 	check(Data.BUILDINGS.research_facility.cost == 250 and Data.BUILDINGS.research_facility.seconds == 60,"Research Facility workbook row loads")
 	for id: String in COMBAT_KEYS:
 		check(Balance.setting_rows.has(id),"Real workbook contains numeric combat setting %s" % id)

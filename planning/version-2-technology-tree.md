@@ -1,6 +1,6 @@
 # Version 2 technology tree
 
-Agreed infantry design as of 2026-11-29, with draft vehicle/helicopter/artillery/aircraft additions captured 2026-12-06. The Research Facility, infantry branch and first vehicle node (Woodland Mobility) are integrated (implementation notes below). The other nodes remain draft. A frozen Test Version 1 build or release snapshot has not been created by this work.
+Agreed infantry design as of 2026-11-29, with draft vehicle/helicopter/artillery/aircraft additions captured 2026-12-06. The Research Facility, infantry branch and vehicle nodes Woodland Mobility / Active Drone Defense / Bradley/Abrams Scout Drone / Chinook Vehicle Transport / Mobile Radar are integrated (implementation notes below). The other nodes remain draft. A frozen Test Version 1 build or release snapshot has not been created by this work.
 
 ## Research and equipment rules
 
@@ -50,9 +50,9 @@ Agreed research baseline: one operational research facility produces 1 research 
 | 4 | Expanded Equipment Capacity | 240 | 4 minutes |
 | 4 | Sniper Teams | 240 | 4 minutes |
 
-## Drone research tree (draft from diagram)
+## Drone research tree (implemented 2026-12-06)
 
-This branch is captured from the user's drone diagram. Wording and mechanics below follow the diagram unless marked as open.
+This table is the original diagram. The agreed and implemented rules, which replace the drone items under Open design decisions, are in [drone-research-decisions.md](drone-research-decisions.md).
 
 | Technology | Prerequisite / position | Diagram effect |
 | --- | --- | --- |
@@ -69,18 +69,18 @@ This branch is captured from the user's drone diagram. Wording and mechanics bel
 
 ## Vehicle and aircraft updates (draft)
 
-Except Woodland Mobility (implemented below with a provisional cost), the following nodes remain draft until names, branches, prerequisites, research costs, combat gates and purchase costs are agreed.
+Except Woodland Mobility, Active Drone Defense, Bradley/Abrams Scout Drone, Chinook Vehicle Transport and Mobile Radar (implemented below with provisional costs), the following nodes remain draft until names, branches, prerequisites, research costs, combat gates and purchase costs are agreed.
 
 ### Vehicles
 
 | Technology / equipment | Unlock or effect | Status |
 | --- | --- | --- |
 | Woodland Mobility | Vehicles move twice as fast through trees. Apply the multiplier to existing vehicle woodland movement rather than changing normal vehicle speed or road speed. | Implemented first slice, provisional Tier 1 / 60 RP |
-| Bradley/Abrams Scout Drone | Bradley Fighting Vehicles and Abrams Tanks carry or launch an ISR drone that scouts ahead of the vehicle. Aircraft behavior, launch range, endurance and recovery remain open. | Proposed |
-| Active Drone Defense | Vehicles automatically engage small drones. Each attempt occurs every 2 seconds and has a 50% hit chance. Confirm whether tracking, line of sight and ammunition or cooldown consumption are separate. | Proposed |
-| Mobile Radar | Purchasable as a separate vehicle. Reports the origin site of artillery and mortar fire. Also detects aircraft beyond 2x normal sight range. Display, false reports and countermeasures remain open. | Proposed |
+| Bradley/Abrams Scout Drone | Bradley/Abrams formations launch one small ISR from stock, remain stopped while operating it, and recover it through the normal return flow. Reuses small ISR flight/range/sight rules. | Implemented, provisional Tier 2 / 90 RP after Woodland Mobility |
+| Active Drone Defense | Vehicles automatically engage visible hostile small drones. One attempt per formation every 2 seconds, 50% hit chance. Provisional 100 m range, personal sight required, no ammunition cost; misses consume cooldown. | Implemented, provisional Tier 2 / 90 RP after Woodland Mobility |
+| Mobile Radar | Separate unarmed radar vehicle. Detects airborne aircraft/UAVs at 2.5x normal sight through terrain/smoke; enemy artillery/mortar shots within radar range leave a firing-position marker for 30 s. | Implemented, provisional Tier 3 / 120 RP after Active Drone Defense |
 | Vehicle Ammunition Cache | Allows a vehicle to take a reload of ammunition. The user has not supplied the reload quantity, which vehicles are eligible, storage location or resupply time; these remain open. | Proposed, incomplete |
-| Chinook Vehicle Transport | A Chinook can place a vehicle. Define which vehicle classes fit, loading/unloading, transport priority and whether the vehicle is purchased, commanded or rescinded from the Chinook separately. | Proposed |
+| Chinook Vehicle Transport | A landed Chinook carries one empty light Technical formation instead of troops. Uses normal boarding and landed unload controls; heavy vehicles and nested cargo excluded. | Implemented, provisional Tier 3 / 120 RP after Vehicle Scout Drone |
 
 ### Helicopters
 
@@ -132,11 +132,23 @@ The attacker determines the multiplier: damage dealt by the player's infantry co
 
 Proposed gate behavior: a project's tier threshold and prerequisite technologies must be satisfied before research starts or resumes. Tier 1 remains available without combat so the initial machine gun can be researched. Research times remain the minimum time investment; combat gates can delay the path.
 
-## Vehicle research first slice (implemented 2026-12-06)
+## Vehicle research nodes (implemented 2026-12-06)
 
 - The Research Facility panel now has Infantry and Vehicles tabs sharing the same one-project allocation. Woodland Mobility starts the vehicle branch: provisional Tier 1, no prerequisite or combat gate, 60 RP (60 seconds at full staffing). Cost lives in Global Settings row 105, with the same built-in fallback.
 - Completion automatically doubles the faction's current woodland movement for technicals, armour, trucks, engineering/mining vehicles, vehicle UAS teams and towed 105/155 mm artillery. Existing and newly produced vehicles use the same rule. Infantry, foot mortar crews, aircraft, drones, trains and neutral trucks receive no bonus. Road/open-ground speeds, formation caps, suppression and fuel penalties retain their existing rules.
-- Switching between infantry and vehicle projects retains progress. Both factions' active project, progress and completion use the existing research save state. Save v126, no migration.
+- Active Drone Defense follows Woodland Mobility: provisional Tier 2, 90 RP and the existing 500 combat-score gate. Each living ground-vehicle formation (same ground classes as Woodland Mobility) automatically attempts to destroy the nearest personally visible hostile small UAV within 100 m. There is one 50% roll per attempt, using the saved combat RNG; both hits and misses start a 2-second cooldown. No ammo cost; disengaged formations hold fire. Medium/large UAVs, manned aircraft, friendly drones and unseen/out-of-range targets are excluded. Smoke and terrain use existing personal sight rules. New and existing vehicles use the faction's unlock.
+- Successful interceptions use normal UAV removal, operator-link cleanup, combat score and kill credit; no drone stock is refunded. Shot events use the existing anti-air effect. Vehicle hover text reports ready/cooldown. Global Settings rows 106-109 hold research cost, range, interval and hit chance; range/cost/prerequisite/automatic equipment are provisional.
+- Bradley/Abrams Scout Drone is a sibling of Active Drone Defense: provisional Tier 2 / 90 RP after Woodland Mobility, with the existing 500 combat-score gate. Unlocks both existing and newly produced Bradley/Abrams formations, one small ISR per formation. Vehicles remain armed but must stop to launch and hold until the UAV returns or is lost. Other vehicles, FPV and medium/large UAVs are excluded. Each launch spends one Small ISR stock; normal recovery refunds it and losses require replacement stock. The world UI retains the existing operational UAV Factory requirement.
+- Vehicle scouts use the live small ISR settings (baseline 90 s endurance, 300 map-unit leash, approximately 1,250 m) and normal sight, waypoint, search, battery-return, interception and operator-loss rules. They share discovered contacts with their faction. Global Settings row 110 holds the provisional 90 RP cost. No extra purchase or training timer was introduced; this and the stationary operator rule need playtesting.
+- Vehicle UI exposes ISR launch/recall, go-to and search controls; mixed selections retain infantry FPV controls. Researched vehicles remain in armor selection and also join drone selection. Existing models are reused; art creation and integration remain with the other session. Scripted commanders do not choose research or launch vehicle scouts in this slice; their tank combat classification is unchanged.
+- Chinook Vehicle Transport follows Vehicle Scout Drone: provisional Tier 3 / 120 RP, with the existing 1,500 combat-score gate. Both factions can load one entire empty Technical, Anti-Armor Technical, Engineer Technical or EW Vehicle formation into a landed Chinook. It consumes the full 24-person payload, so troops and a second vehicle formation cannot share the flight. Bradley/Abrams, BMP/APC, bulldozers, cargo trucks, artillery and aircraft remain excluded. Recover any UAVs and empty passenger/freight cargo before loading. Research creates no vehicle; the player transports an existing formation.
+- Right-click the landed Chinook with the vehicle selected to board. Normal flight carries its complete state; land, then use Unload or the vehicle's cargo card. Raider/Fast-Rope never permit airborne vehicle unloading. Drop positions use the vehicle's passability and avoid walls within about 83 m; an unload with no legal position keeps the vehicle aboard. A crash uses the existing 50% HP spill rule; if no nearby passable vehicle position exists, the cargo is lost. The payload UI reads 1/1 and vehicle cargo never enters infantry rope state. Global Settings row 111 holds the provisional cost. Eligibility, formation-sized payload and this capacity replacement require playtesting.
+- Existing Chinook/vehicle models are reused without adding transport art or animations; the other session owns art creation and integration. Scripted commanders do not research or plan vehicle airlifts yet.
+- Switching between infantry and vehicle projects retains progress. Both factions' active project, progress and completion use the existing research save state; vehicle payloads, scout/operator links, flight state, defense cooldowns and combat RNG round-trip with the world. Save v129, no migration.
+- Mobile Radar follows Active Drone Defense: provisional Tier 3 / 120 RP and 1,500 combat score. Research unlocks a separate vehicle at Vehicle Factory Level 2 (150g, one Steel from the factory store, 30 s, two personnel; one vehicle, 100 HP). It is unarmed and uses the existing EW vehicle model provisionally, with a dedicated radar production icon and held-Shift detection-range ring. No new art assets. Both factions use the same rules.
+- Radar operates while moving or stopped. Airborne manned aircraft and UAVs are shared faction contacts within 2.5x the radar vehicle's normal sight (baseline about 1,042 m). Radar ignores smoke, terrain and ground sight blockers; parked aircraft and ground units retain ordinary sight rules. Hills do not multiply radar range. Destroyed radars stop sensing.
+- Each hostile mortar/105/155 mm HE or smoke salvo within radar range creates or refreshes a 30 s report at the exact firing position. Reports do not reveal a ground-unit contact, follow a moved gun, or automatically target it. The player can use normal ground bombardment on the marked position. Purple world rings and minimap markers show only the player faction's reports; the world label identifies radar and counts down. Reports persist after a radar is lost until expiry. No false reports, detection delay or radar countermeasures in this provisional slice.
+- Workbook: Vehicle Information Sheet rows 92–94 hold the new vehicle; Global Settings rows 122–124 hold RP cost, sight multiplier and report lifetime. All existing cells/styles are preserved. World saves are v131, development-only, no migration; research progress, queued/deployed radars and both factions' report positions/lifetimes are saved.
 - All other vehicle proposals remain draft; their prerequisites, costs and open mechanics still need decisions. Scripted commanders do not select research yet.
 
 ## Open design decisions
@@ -154,10 +166,10 @@ Proposed gate behavior: a project's tier threshold and prerequisite technologies
 - Marsupial carrier qualification, long-range ISR relay, two-FPV launch timing and whether the carried FPVs are reusable or consumable.
 - Equipment prices, supply stock, ammunition capacities, grenade radius and replacement costs.
 - Vehicle and helicopter branch placement, node names, prerequisites, research costs and combat gates for the new vehicle, radar, Chinook, Little Bird, EW and nap-of-the-earth proposals.
-- Bradley/Abrams scout-drone launch, control, endurance and recovery; whether it uses the infantry drone multiplier.
-- Mobile radar presentation and rules: originating-site confidence, reporting delay, false reports, EW detection and countermeasures.
+- Playtest the provisional Bradley/Abrams scout-drone stationary operator rule, normal small ISR settings and stock recovery. ISR is unarmed and generates no damage-score multiplier.
+- Playtest Mobile Radar cost, 2.5x range, exact firing-origin reports and 30 s lifetime. Reporting delay, false reports, radar exposure and countermeasures remain deferred.
 - Vehicle ammunition-cache capacity, eligibility, reload time and whether a reload is carried, purchased or resupplied.
-- Chinook vehicle capacity and the vehicle classes that can be loaded.
+- Playtest the provisional Chinook light-vehicle class list and one-formation/full-payload rule before extending it to heavier vehicles.
 - Little Bird passenger rules for 6 personnel, Split Infantry/Special Forces selection and mixing.
 - Helicopter EW radius, drone types affected, effect duration and radar detectability.
 - Nap-of-the-earth coverage, terrain restrictions and movement penalty at 50% normal radar detection distance.
@@ -212,6 +224,16 @@ Built, exported and import-checked, then wired into the game by the paradrop sli
 - `assets/models/infantry/paratrooper_stick.glb`: drop formation, empties `PT_Slot00..11` for one 12-member rifle squad leaving both jump doors alternately. Slot 00 jumped first (origin, lowest); each later slot is 12 m further along the -Y track and 3 m higher, alternating 9 m left/right. Spacing is game-compressed, and the world can use the first N slots for smaller drops. Source `art_source/infantry/paratrooper_kit.blend` (rifleman kept as fit reference) / `paratrooper_kit_build.py` / `paratrooper_kit_export.py`.
 - Rifleman clips (`art_source/infantry/paratrooper_clips_build.py`, run in `rifleman.blend`, then the normal rifleman export; 55 clips): `para_descent` (2 s loop, hands on the risers, legs together, slow sway) and `para_land` (1.5 s touchdown, crouch, rise ending on `idle_rifle` frame 0). The canopy's reversed underside copy was removed (it z-fought); the kit materials are double-sided in glTF.
 - `paratrooper_stick.glb` is not used by the world: the stick spacing comes from the rules (`paradrop_spacing_m`) and the world's formation offsets.
+
+## Art assets: Little Bird, F/A-18 upgrades and Helicopter EW pod (2026-12-06)
+
+Built in Blender 5.3 using `art_source/pipeline/model_kit.py`, exported to `assets/models/aircraft/`, import-checked in Godot 4.7, and visually inspected via Blender workbench previews (`outputs/aircraft-art-20261206/`); not yet wired into gameplay rules.
+
+- `assets/models/aircraft/little_bird.glb`: real-size MH-6 Little Bird (~7.5 m long, 8.3 m 5-blade main rotor, ~2.7 m tall), 1,160 triangles, 3 meshes (`LB_Airframe`, `LB_MainRotorBlades`, `LB_TailRotorBlades`), animated rotor pivots (`LB_MainRotor`, `LB_TailRotor`), twin 3-seat external benches with empties `LB_SeatL0..2` / `LB_SeatR0..2`. Source `art_source/aircraft/little_bird.blend`, `little_bird_build.py`, `little_bird_export.py`.
+- `assets/models/aircraft/f18_payload.glb`: **Jet Payload (+2 bombs)** — twin underwing pylons + 2× JDAM/Mk-82 bombs with yellow HE nose bands, 368 triangles, 1 mesh (`FP_Payload`), aligned to `f18.glb` wing stations (`x = ±2.45`, attach as identity child of `F18_Root`).
+- `assets/models/aircraft/f18_ecm_pod.glb`: **Jet Survivability** — twin outboard AN/ALQ-184-style ECM jamming pods + aft chaff/flare dispensers, 424 triangles, 1 mesh (`FE_ECMPods`), aligned to `f18.glb` outboard wing stations (`x = ±3.85`, attach as identity child of `F18_Root`).
+- `assets/models/aircraft/heli_ew_pod.glb`: **Helicopter EW** — ventral/side-mounted drone jammer pod with radome cones, ventral dish, RF band and angled blade antennas, 336 triangles, 1 mesh (`HE_EWPod`), mount bracket centered at origin.
+- Source for the three upgrade kits: `art_source/aircraft/aircraft_upgrades.blend` / `aircraft_upgrades_build.py`.
 
 ## C-130 paradrop slice (implemented 2026-12-06, local and uncommitted)
 

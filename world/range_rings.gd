@@ -33,6 +33,8 @@ func _control(result: Dictionary, operator: Dictionary, radius: float, maximum :
 func _unit(result: Dictionary, unit: Dictionary) -> void:
 	if unit.is_empty() or float(unit.get("hp",0.0)) <= 0.0: return
 	var f = world.forces
+	if unit.get("variant","") == "mobile_radar":
+		_add(result,unit.id+":radar","air",unit.position,f.radar_range(unit),"Radar")
 	if unit.get("drone_role","") != "":
 		var operator: Dictionary = world.player_units().get(unit.get("operator",""),{})
 		if not operator.is_empty(): _control(result,operator,float(unit.get("mission_range",operator.get("fire_range",300.0))))

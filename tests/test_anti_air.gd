@@ -4,10 +4,343 @@ const AA = preload("res://campaign/anti_air.gd")
 const Save = preload("res://world/world_save.gd")
 const Balance = preload("res://campaign/balance.gd")
 
+func mobile_radar_rules() -> void:
+	var Research = preload("res://campaign/research.gd")
+	var r = Research.new()
+	check(r.select("mobile_radar").contains("Active Drone Defense"),"Radar requires drone defense")
+	r.completed.drone_defense = true
+	check(r.select("mobile_radar").contains("1500 combat"),"Radar has tier-three combat gate")
+	r.combat_score = 1500
+	check(r.select("mobile_radar") == "","Radar starts after both gates")
+	r.step(120,1)
+	check(r.has("mobile_radar"),"Radar completes at 120 RP")
+	for red: bool in [false,true]:
+		var f := Forces.new()
+		f.theatre = true
+		var at := Vector2(400,260)
+		var side := "red" if red else "blue"
+		var roster: Dictionary = f._enemies if red else f._units
+		var targets: Dictionary = f._units if red else f._enemies
+		var radar: String = f.add_enemy_product("mobile_radar",at) if red else f.add_product("mobile_radar",at)
+		var sensor: Dictionary = roster[radar]
+		var reach := f.radar_range(sensor)
+		check(sensor.unarmed and sensor.members == 1 and sensor.dps == 0 and reach > 2.0*sensor.sight,"Radar is a single unarmed vehicle with greater than double sight")
+		var plane: String = f.add_product("f18",at+Vector2(reach*0.95,0)) if red else f.add_enemy_product("f18",at+Vector2(reach*0.95,0))
+		targets[plane].landed = false
+		f.shell_effects.append({"type":"smoke","position":at,"radius":reach,"remaining":10.0})
+		check(f._can_see(sensor,targets[plane]),"Radar detects aircraft beyond twice sight through smoke on "+side)
+		f._update_observations()
+		check(f.red_sees(targets[plane]) if red else f._visible.has(plane),"Radar contributes shared faction aircraft visibility")
+		targets[plane].position = at+Vector2(reach,0)
+		check(f._can_see(sensor,targets[plane]),"Radar includes exact range boundary")
+		targets[plane].position = at+Vector2(reach+0.01,0)
+		check(not f._can_see(sensor,targets[plane]),"Radar rejects aircraft beyond range")
+		targets[plane].position = at+Vector2(reach*0.95,0)
+		targets[plane].landed = true
+		check(not f._can_see(sensor,targets[plane]),"Radar cannot reveal parked aircraft through smoke")
+		var uav := aircraft(f,at+Vector2(reach*0.95,0),"small",not red)
+		check(f._can_see(sensor,targets[uav]),"Radar also detects airborne UAVs")
+		sensor.hp = 0
+		check(not f._can_see(sensor,targets[uav]),"Destroyed radar stops detecting")
+		sensor.hp = sensor.max_hp
+		for product: String in ["mortar_60","artillery_105","artillery_155"]:
+			var gun: String = f.add_product(product,at+Vector2(reach*0.9,0)) if red else f.add_enemy_product(product,at+Vector2(reach*0.9,0))
+			var battery: Dictionary = targets[gun]
+			check(not f._can_see(sensor,battery),"Radar does not give ground units extended sight")
+			f._shell(battery,at,"smoke",1,1)
+			check(f.radar_reports[side].has(gun) and not f.radar_reports["blue" if red else "red"].has(gun),"Shell creates only opposing faction firing report: "+product)
+			var origin: Vector2 = battery.position
+			battery.position += Vector2(50,0)
+			check(f.radar_reports[side][gun].position == origin,"Report retains shot origin when gun moves")
+			check(not f._visible.has(gun) and not f._remembered.has(gun),"Firing marker does not reveal the gun as a contact")
+			f.step_radar_reports(29.5)
+			check(f.radar_reports[side].has(gun),"Report lasts for configured 30 seconds")
+			f.step_radar_reports(0.5)
+			check(not f.radar_reports[side].has(gun),"Report expires exactly at 30 seconds")
+			battery.position = at+Vector2(reach+1,0)
+			f._shell(battery,at,"HE",1,1)
+			check(not f.radar_reports[side].has(gun),"Distant gun does not generate report")
+			battery.position = at
+			sensor.hp = 0
+			f._shell(battery,at,"HE",1,1)
+			check(not f.radar_reports[side].has(gun),"Destroyed radar cannot report fire")
+			sensor.hp = sensor.max_hp
+
+func mobile_radar_world() -> void:
+	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	root.add_child(game)
+	current_scene = game
+	game.set_physics_process(false)
+	await process_frame
+	game.commander = null
+	var f = game.forces
+	f._enemies.clear()
+	var view = game.production_view
+	var p = view.production
+	game.economy.gold = 10000
+	game.economy.stockpiles.steel = 10
+	var factory: String = p.add_building("vehicle_factory",Vector2(340,262),true)
+	p.buildings[factory]["logistics_level"] = 2
+	p.buildings[factory]["stores"] = {"steel":10}
+	view.select(factory)
+	check(view.product_buttons.has("mobile_radar") and view.product_buttons.mobile_radar.disabled,"Normal factory UI exposes research-gated radar")
+	check(not p.queue(factory,"mobile_radar",game.economy),"Cannot buy radar before research")
+	var lab: String = p.add_building("research_facility",Vector2(360,290),true)
+	f.set_world_buildings(p.buildings)
+	view.select(lab)
+	view.cards.get_node("ResearchTree").pressed.emit()
+	var panel = view.research_panel
+	panel.branches.current_tab = 1
+	panel.refresh()
+	check(panel.rows.mobile_radar.visible and panel.rows.mobile_radar.disabled,"Vehicles branch shows gated radar")
+	f.research.blue.completed.drone_defense = true
+	f.research.blue.completed.woodland_mobility = true
+	f.research.blue.combat_score = 1500
+	panel.refresh()
+	panel.rows.mobile_radar.pressed.emit()
+	game._physics_process(0.5)
+	var pending: Dictionary = Save.snapshot(game)
+	f.research.blue.select("")
+	check(Save.restore(game,pending) == "" and f.research.blue.active == "mobile_radar" and f.research.blue.progress.mobile_radar == 0.5,"Save restores pending radar research")
+	f.research.blue.progress.mobile_radar = 119.5
+	game._physics_process(0.5)
+	check(f.research.blue.has("mobile_radar"),"World facility completes radar research")
+	panel.refresh()
+	if "render" in OS.get_cmdline_user_args():
+		panel.open()
+		await process_frame
+		await process_frame
+		root.get_texture().get_image().save_png("res://outputs/mobile-radar/research.png")
+	panel.hide()
+	view.select(factory)
+	check(not view.product_buttons.mobile_radar.disabled,"Research enables factory purchase")
+	if "render" in OS.get_cmdline_user_args():
+		await process_frame
+		await process_frame
+		root.get_texture().get_image().save_png("res://outputs/mobile-radar/production.png")
+	var gold: float = game.economy.gold
+	view.product_buttons.mobile_radar.pressed.emit()
+	check(p.buildings[factory].queue.size() == 1 and game.economy.gold == gold-150,"Factory button queues radar for 150g")
+	game._physics_process(31)
+	var radars: Array = f._units.values().filter(func(u): return u.get("variant","") == "mobile_radar")
+	check(radars.size() == 1,"World production deploys exactly one radar vehicle")
+	if not radars.is_empty():
+		var radar: Dictionary = radars[0]
+		var origin: Vector2 = radar.position+Vector2(f.radar_range(radar)*0.9,0)
+		var gun: String = f.add_enemy_product("mortar_60",origin)
+		f._shell(f._enemies[gun],radar.position,"smoke",1,1)
+		game._physics_process(0.25)
+		check(f.radar_reports.blue.has(gun),"Normal world tick retains artillery report")
+		var red_radar: String = f.add_enemy_product("mobile_radar",origin)
+		var own_gun: String = f.add_product("artillery_105",radar.position)
+		f._shell(f._units[own_gun],origin,"smoke",1,1)
+		check(f.radar_reports.red.has(own_gun),"Opposing radar generates its own private world report")
+		view.select("")
+		game.select_unit(radar.id)
+		check(game.hover_text(radar).contains("Radar range"),"Hover displays radar range")
+		var rings: Dictionary = game.range_rings.collect()
+		check(rings.has(radar.id+":radar") and is_equal_approx(rings[radar.id+":radar"].radius,f.radar_range(radar)),"Selected radar exposes its actual detection range in the held-Shift overlay")
+		var saved: Dictionary = Save.snapshot(game)
+		f.radar_reports.blue.clear()
+		f.radar_reports.red.clear()
+		f.research.blue.completed.erase("mobile_radar")
+		check(Save.restore(game,saved) == "" and f.radar_reports.blue.has(gun) and f.research.blue.has("mobile_radar") and f._units[radar.id].variant == "mobile_radar","Save restores radar vehicle, research and timed report")
+		check(f.radar_reports.red.has(own_gun) and f._enemies.has(red_radar),"Save restores opposing radar and its private report")
+		game._sync_units(0)
+		game.ew_view.sync()
+		check(game.ew_view.nodes.has("radar:"+gun),"World report overlay renders radar marker")
+		check(not game.ew_view.nodes.has("radar:"+own_gun),"Player overlay does not leak opposing radar reports")
+		if "render" in OS.get_cmdline_user_args():
+			game.focus = World.to_metres(radar.position)
+			game.altitude = 1600
+			game._update_camera()
+			game.range_rings.sync(true)
+			await process_frame
+			await process_frame
+			root.get_texture().get_image().save_png("res://outputs/mobile-radar/range.png")
+			game.range_rings.sync(false)
+			game.focus = World.to_metres(origin)
+			game.altitude = 300
+			game._update_camera()
+			await process_frame
+			await process_frame
+			root.get_texture().get_image().save_png("res://outputs/mobile-radar/report.png")
+		game._physics_process(30)
+		check(not f.radar_reports.blue.has(gun),"World tick expires radar report after restore")
+	game.queue_free()
+	await process_frame
+
 func aircraft(f, at: Vector2, size: String, red := true) -> String:
 	var product := "drone_infantry" if size == "small" else "uas_team_"+size
 	var operator: String = f.add_enemy_product(product,at) if red else f.add_product(product,at)
 	return f.launch_drone(operator,"isr",size)
+
+func drone_defense_rules() -> void:
+	var Research = preload("res://campaign/research.gd")
+	var r = Research.new()
+	check(r.select("drone_defense").contains("Woodland"),"Drone defense needs Woodland Mobility")
+	r.completed.woodland_mobility = true
+	check(r.select("drone_defense").contains("500 combat"),"Drone defense uses tier-two combat gate")
+	r.combat_score = 500
+	check(r.select("drone_defense") == "","Drone defense starts after both gates")
+	r.step(89.5,1)
+	r.select("")
+	var restored = Research.new()
+	restored.import_state(r.export_state())
+	restored.select("drone_defense")
+	restored.step(0.5,1)
+	check(restored.has("drone_defense"),"Paused drone-defense research resumes at its 90 RP cost")
+	var at := Vector2(400,260)
+	for red: bool in [false,true]:
+		var f := Forces.new()
+		f.theatre = true
+		var side := "red" if red else "blue"
+		var id: String = f.add_enemy_product("technical",at) if red else f.add_product("technical",at)
+		var roster: Dictionary = f._enemies if red else f._units
+		var targets: Dictionary = f._units if red else f._enemies
+		var shooter: Dictionary = roster[id]
+		var target := aircraft(f,at+Vector2(2,0),"small",not red)
+		check(target != "" and f._can_see(shooter,targets[target],true),"Drone-defense fixture has personal sight")
+		AA.step(0.01,f)
+		check(f.shots.is_empty() and targets.has(target),"Unresearched vehicles cannot intercept")
+		f.research[side].completed.drone_defense = true
+		shooter["disengage"] = true
+		AA.step(0.01,f)
+		check(f.shots.is_empty(),"Disengaged vehicle holds drone-defense fire")
+		shooter.erase("disengage")
+		f.shell_effects.append({"type":"smoke","position":at+Vector2(1,0),"radius":2.0,"remaining":10.0})
+		AA.step(0.01,f)
+		check(f.shots.is_empty(),"Smoke blocks drone defense even at close range")
+		f.shell_effects.clear()
+		targets[target].position = at+Vector2(101.0/World.METRES_PER_UNIT,0)
+		AA.step(0.01,f)
+		check(f.shots.is_empty(),"Drone outside 100 m cannot trigger an attempt")
+		targets[target].position = at+Vector2(2,0)
+		for size: String in ["medium","large"]:
+			targets[target].drone_size = size
+			AA.step(0.01,f)
+			check(f.shots.is_empty(),"Drone defense excludes "+size+" UAVs")
+		targets[target].drone_size = "small"
+		for product: String in ["infantry","mortar_60","chinook","c130"]:
+			var other: String = f.add_enemy_product(product,at) if red else f.add_product(product,at)
+			check(not AA.drone_defense_enabled(roster[other],f),"Drone defense excludes "+product)
+			roster.erase(other)
+		var hits := 0
+		for seed_value in range(1,17):
+			if not targets.has(target): target = aircraft(f,at+Vector2(2,0),"small",not red)
+			f.combat_rng.seed = seed_value
+			var rng_state: int = f.combat_rng.state
+			var expected_hit: bool = f.combat_rng.randf() < 0.5
+			f.combat_rng.state = rng_state
+			shooter["drone_defense_cooldown"] = 0.0
+			var before: int = f.shots.size()
+			AA.step(0.01,f)
+			check(f.shots.size() == before+1 and not targets.has(target) == expected_hit,"Drone defense uses saved combat RNG for its 50 percent roll")
+			check(shooter.drone_defense_cooldown == 2.0,"Hit or miss consumes a two-second cooldown")
+			if expected_hit: hits += 1
+			AA.step(1.99,f)
+			check(f.shots.size() == before+1,"Drone defense cannot repeat before two seconds")
+		check(hits > 0 and hits < 16,"Deterministic seeds exercise hits and misses on "+side)
+		check(f.research["blue" if red else "red"].completed.is_empty(),"Drone-defense unlock stays faction-specific")
+		check(f.research[side].combat_score > 0,"Successful interception credits actual enemy HP")
+		shooter["drone_defense_cooldown"] = 0.01
+		var before: int = f.shots.size()
+		if not targets.has(target): target = aircraft(f,at+Vector2(2,0),"small",not red)
+		AA.step(0.01,f)
+		check(f.shots.size() == before+1,"Drone defense fires at the exact cooldown boundary")
+
+func drone_defense_world() -> void:
+	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	root.add_child(game)
+	current_scene = game
+	game.set_physics_process(false)
+	await process_frame
+	game.commander = null
+	game.forces._enemies.clear()
+	var f = game.forces
+	var view = game.production_view
+	var p = view.production
+	var research_before: Dictionary = f.research.blue.export_state()
+	var lab: String = p.add_building("research_facility",Vector2(360,290),true)
+	f.set_world_buildings(p.buildings)
+	view.select(lab)
+	view.cards.get_node("ResearchTree").pressed.emit()
+	var panel = view.research_panel
+	panel.branches.current_tab = 1
+	panel.refresh()
+	check(panel.rows.drone_defense.visible and panel.rows.drone_defense.disabled,"World vehicle tab shows gated drone defense")
+	f.research.blue.completed.woodland_mobility = true
+	f.research.blue.combat_score = 500
+	panel.refresh()
+	check(not panel.rows.drone_defense.disabled,"World drone-defense research enables at both gates")
+	panel.rows.drone_defense.pressed.emit()
+	game._physics_process(0.5)
+	var pending: Dictionary = Save.snapshot(game)
+	f.research.blue.select("")
+	f.research.blue.progress.clear()
+	check(Save.restore(game,pending) == "" and f.research.blue.active == "drone_defense" and f.research.blue.progress.drone_defense == 0.5,"World save restores pending drone-defense research")
+	for i in 90: game._physics_process(1)
+	check(f.research.blue.has("drone_defense"),"Normal world tick completes drone-defense research")
+	var at := Vector2(400,260)
+	var defender: String = f.add_product("cargo_truck",at)
+	var drone_bank := Economy.new()
+	drone_bank.stockpiles.uas_small_isr = 1
+	f.red_drone_economy = drone_bank
+	var target := aircraft(f,at+Vector2(2,0),"small")
+	var operator: String = f._enemies[target].operator
+	var probe := RandomNumberGenerator.new()
+	for seed_value in range(1,50):
+		probe.seed = seed_value
+		if probe.randf() >= 0.5:
+			f.combat_rng.seed = seed_value
+			break
+	game._physics_process(0.01)
+	check(f.shots.any(func(s): return s.get("drone_defense",false) and s.id == defender),"World tick triggers automatic vehicle interception")
+	check(f._enemies.has(target),"World miss consumes cooldown while leaving the drone airborne")
+	check(game.hover_text(f._units[defender]).contains("Active Drone Defense"),"Vehicle hover exposes defense status")
+	if "render" in OS.get_cmdline_user_args():
+		game.focus = World.to_metres(at+Vector2(1,0))
+		game.altitude = 100.0
+		game._update_camera()
+		game.set_fog(false)
+		game.projectiles.reset()
+		game._sync_units(0.0)
+		check(game.projectiles.count("aa_missile") > 0,"World renders the vehicle defense shot")
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/vehicle-drone-defense/interception.png")
+	var saved: Dictionary = Save.snapshot(game)
+	var rng_state: int = f.combat_rng.state
+	f._units[defender].drone_defense_cooldown = 0.0
+	f.research.blue.completed.erase("drone_defense")
+	check(Save.restore(game,saved) == "" and f.research.blue.has("drone_defense") and f._units[defender].drone_defense_cooldown == 2.0 and f.combat_rng.state == rng_state,"World save restores defense unlock, cooldown and RNG together")
+	game._physics_process(0.5)
+	check(absf(f._units[defender].drone_defense_cooldown-1.5) < 0.0001,"Loaded defense cooldown resumes normally")
+	Save.restore(game,saved)
+	game._physics_process(2.0)
+	var replay := {"alive":f._enemies.has(target),"rng":f.combat_rng.state,"cooldown":f._units[defender].drone_defense_cooldown}
+	Save.restore(game,saved)
+	game._physics_process(2.0)
+	check(replay == {"alive":f._enemies.has(target),"rng":f.combat_rng.state,"cooldown":f._units[defender].drone_defense_cooldown},"Saved drone defense repeats the same next attempt and RNG outcome")
+	check(drone_bank.stockpiles.uas_small_isr == 0,"Interception never refunds a launched UAV")
+	if "render" in OS.get_cmdline_user_args():
+		view.open_research()
+		panel.branches.current_tab = 1
+		panel.refresh()
+		for i in 8: await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/vehicle-drone-defense/research.png")
+	panel.hide()
+	f._units.erase(defender)
+	if f._enemies.has(target): f.lose_drone(target)
+	f._enemies.erase(operator)
+	f.red_drone_economy = null
+	f.research.blue.import_state(research_before)
+	p.buildings.erase(lab)
+	f.set_world_buildings(p.buildings)
+	view.reset()
+	game.free()
+	current_scene = null
+	await process_frame
 
 func rules() -> void:
 	Data.reset()
@@ -118,7 +451,11 @@ func rules() -> void:
 	check(p.buildings[battery].max_hp == 500.0 and p.buildings[battery].build_remaining == 40.0,"Battery has doubled 500 HP and unchanged 40s build time")
 
 func _run() -> void:
+	mobile_radar_rules()
+	await mobile_radar_world()
 	rules()
+	drone_defense_rules()
+	await drone_defense_world()
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(game)
 	game.forces.research.blue.completed.specialist = true # Existing launcher controls after their research unlock.

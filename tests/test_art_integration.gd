@@ -124,6 +124,10 @@ func _run() -> void:
 	var op_vis = game.unit_nodes[op_id].members[0].get_child(0)
 	check(op_vis.loadout()[2] == "operator_pack","Drone operator wears operator_pack")
 	check(op_vis.loadout()[1] == "drone_controller","Drone operator holds drone_controller")
+	op_vis.controlling = true
+	op_vis.update_motion(true,true,0,0.1)
+	check(op_vis.motion == "walk_control","An operator with a drone up walks over the controller")
+	op_vis.controlling = false
 	op_vis.update_motion(true,true,0,0.1)
 	check(op_vis.motion == "run","Drone operator plays unarmed run clip")
 	var jav_vis = game.unit_nodes[jav_id].members[0].get_child(0)

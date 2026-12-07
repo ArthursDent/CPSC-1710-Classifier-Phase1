@@ -6,6 +6,7 @@ const World = preload("res://shared/world.gd")
 const Data = preload("res://campaign/production_data.gd")
 const Save = preload("res://world/world_save.gd")
 const Balance = preload("res://campaign/balance.gd")
+const Forces = preload("res://campaign/forces.gd")
 var failures := 0
 var game
 
@@ -52,8 +53,167 @@ func open_point(near: Vector2) -> Vector2:
 				return at
 	return near
 
+func vehicle_airlift_rules() -> void:
+	var Research = preload("res://campaign/research.gd")
+	var r = Research.new()
+	check(r.select("vehicle_airlift").contains("Scout Drone"),"Vehicle airlift needs vehicle scout research")
+	r.completed.vehicle_scout = true
+	r.combat_score = 1499
+	check(r.select("vehicle_airlift").contains("1500 combat"),"Vehicle airlift uses tier-three combat gate")
+	r.combat_score = 1500
+	check(r.select("vehicle_airlift") == "","Vehicle airlift starts at both gates")
+	r.step(120,1)
+	check(r.has("vehicle_airlift"),"Vehicle airlift completes at 120 RP")
+	var at := open_point(Vector2(400,260))
+	for product: String in Forces.AIRLIFT_VEHICLES:
+		for side: String in ["blue","red"]:
+			var f := Forces.new()
+			f.theatre = true
+			f.controlled_side = side
+			var ch_id: String = f.add_product("chinook",at) if side == "blue" else f.add_enemy_product("chinook",at)
+			var id: String = f.add_product(product,at+Vector2(2,0)) if side == "blue" else f.add_enemy_product(product,at+Vector2(2,0))
+			var troop: String = f.add_product("infantry",at+Vector2(-2,0)) if side == "blue" else f.add_enemy_product("infantry",at+Vector2(-2,0))
+			var roster: Dictionary = f._units if side == "blue" else f._enemies
+			var ch: Dictionary = roster[ch_id]
+			var vehicle: Dictionary = roster[id]
+			ch.landed = true
+			check(f.boarding_error(id,ch_id) == "Research Chinook Vehicle Transport","Unresearched vehicle airlift is locked")
+			f.research[side].completed.vehicle_airlift = true
+			check(f.submit_board(troop,ch_id) == "" and f.boarding_error(id,ch_id).contains("occupied"),"Troop payload prevents vehicle loading")
+			f.unload(ch_id)
+			vehicle["cargo"] = [roster[troop].duplicate(true)]
+			check(f.boarding_error(id,ch_id).contains("Empty"),"Vehicle payload cannot nest troops or vehicles")
+			vehicle.cargo.clear()
+			vehicle["freight"] = {"steel":1}
+			check(f.boarding_error(id,ch_id).contains("Empty"),"Vehicle payload must be empty of freight")
+			vehicle.erase("freight")
+			vehicle.drones.isr = "test-airborne-drone"
+			check(f.boarding_error(id,ch_id).contains("Recover"),"Vehicle must recover UAVs before airlift")
+			vehicle.drones.clear()
+			ch.landed = false
+			check(f.boarding_error(id,ch_id).contains("land first"),"Chinook must land before vehicle loading")
+			ch.landed = true
+			var hp: float = vehicle.hp
+			check(f.submit_board(id,ch_id) == "" and not roster.has(id) and ch.cargo.size() == 1,"Light vehicle boards with its full saved formation state")
+			check(f.transport_load(ch) == f.transport_capacity(ch) and f.boarding_error(troop,ch_id).contains("full"),"One vehicle formation consumes the entire Chinook payload")
+			check(f.submit_move(ch_id,open_point(at+Vector2(40,0))) and not ch.landed,"Chinook takes off with its vehicle payload")
+			f.research[side].completed.raider = true
+			f.research[side].completed.fast_rope = true
+			check(f.unload(ch_id) == "Land the Chinook before unloading vehicles","Raider/Fast-Rope cannot unload vehicles in flight")
+			f.land_here(ch_id)
+			var walls: Dictionary = f.field.structures.duplicate()
+			for y in range(floori(at.y)-25,floori(at.y)+26):
+				for x in range(floori(at.x)-25,floori(at.x)+26): f.field.structures[f.field.fine_key(Vector2(x,y))] = "wall"
+			check(f.unload(ch_id).contains("No passable") and ch.cargo.size() == 1 and not roster.has(id),"Blocked vehicle drop preserves the payload aboard")
+			f.field.structures = walls
+			check(f.unload(ch_id) == "" and roster.has(id) and roster[id].hp == hp and roster[id].variant == product,"Landed vehicle unload preserves identity and health")
+			check(f._passable(roster[id].position,roster[id].kind),"Vehicle unload uses its own ground passability")
+			check(f.submit_move(id,open_point(at+Vector2(20,0))),"Unloaded vehicle resumes normal movement")
+			roster[id].destination = null
+			roster[id].route = PackedVector2Array()
+			f.submit_board(id,ch_id)
+			var before: Dictionary = f._transport_snapshot()
+			f._shoot_down_drone(ch,roster,roster)
+			f._eject_from_destroyed(before)
+			check(not roster.has(ch_id) and roster.has(id) and is_equal_approx(roster[id].hp,hp*0.5),"Chinook crash spills one wounded vehicle formation without duplication")
+	var f := Forces.new()
+	f.theatre = true
+	f.research.blue.completed.vehicle_airlift = true
+	var chinook: String = f.add_product("chinook",at)
+	f._units[chinook].landed = true
+	for product: String in ["bradley","abrams","bmp2","apc","bulldozer","cargo_truck","artillery_105","c130"]:
+		var id: String = f.add_product(product,at+Vector2(2,0))
+		check(f.boarding_error(id,chinook).contains("light Technical"),"Airlift excludes "+product)
+	var apc: String = f.add_product("apc",at+Vector2(4,0))
+	var technical: String = f.add_product("technical",at+Vector2(2,0))
+	check(f.boarding_error(technical,apc) == "Only infantry can board","Vehicle airlift does not enable vehicle loading into APCs")
+
+func vehicle_airlift_world() -> void:
+	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	root.add_child(game)
+	current_scene = game
+	game.set_physics_process(false)
+	await process_frame
+	game.commander = null
+	var f = game.forces
+	var view = game.production_view
+	var p = view.production
+	f._enemies.clear()
+	f._units.clear()
+	var at := open_point(Vector2(300,260))
+	var lab: String = p.add_building("research_facility",at+Vector2(40,30),true)
+	f.set_world_buildings(p.buildings)
+	view.select(lab)
+	view.cards.get_node("ResearchTree").pressed.emit()
+	var panel = view.research_panel
+	panel.branches.current_tab = 1
+	panel.refresh()
+	check(panel.rows.vehicle_airlift.visible and panel.rows.vehicle_airlift.disabled,"Vehicles tab shows gated Chinook transport research")
+	f.research.blue.completed.vehicle_scout = true
+	f.research.blue.combat_score = 1500
+	panel.refresh()
+	panel.rows.vehicle_airlift.pressed.emit()
+	game._physics_process(0.5)
+	var pending: Dictionary = Save.snapshot(game)
+	f.research.blue.select("")
+	f.research.blue.progress.clear()
+	check(Save.restore(game,pending) == "" and f.research.blue.active == "vehicle_airlift" and f.research.blue.progress.vehicle_airlift == 0.5,"World save restores pending vehicle-airlift research")
+	for i in 120: game._physics_process(1)
+	check(f.research.blue.has("vehicle_airlift"),"World tick completes vehicle-airlift research")
+	var ch_id: String = f.add_product("chinook",at)
+	f._units[ch_id].landed = true
+	var id: String = f.add_product("technical",open_point(at+Vector2(30,0)))
+	game.select_unit(id)
+	look_at(at,150)
+	mouse(game.screen_position(at),MOUSE_BUTTON_RIGHT)
+	for i in 20: game._physics_process(1)
+	check(not f._units.has(id) and f._units[ch_id].cargo.size() == 1,"Normal right-click sends the selected vehicle into the landed Chinook")
+	game.select_unit(ch_id)
+	view.refresh()
+	check(view.unload_button.text.contains("1/1 payload") and view.cargo_box.get_child_count() == 1,"Chinook UI shows one vehicle payload and its unload card")
+	check(f.submit_move(ch_id,open_point(at+Vector2(50,0))),"Loaded Chinook accepts a normal flight order")
+	game._physics_process(1)
+	var loaded: Dictionary = Save.snapshot(game)
+	f._units[ch_id].cargo.clear()
+	f.research.blue.completed.erase("vehicle_airlift")
+	check(Save.restore(game,loaded) == "" and f.research.blue.has("vehicle_airlift") and f._units[ch_id].cargo[0].id == id and not f._units[ch_id].landed,"World save preserves the vehicle payload, flight and research")
+	game.select_unit(ch_id)
+	view.refresh()
+	view.unload_button.pressed.emit()
+	check(not f._units.has(id),"World unload button cannot drop vehicles while airborne")
+	view.land_button.pressed.emit()
+	view.refresh()
+	view.cargo_box.get_child(0).pressed.emit()
+	check(f._units.has(id) and f._units[ch_id].cargo.is_empty(),"Cargo card unloads the vehicle once the Chinook lands")
+	game._sync_units(0.0)
+	check(f._passable(f._units[id].position,"technical") and not game._hover_cargo.has(id) and not game.unit_nodes[id].has("rope"),"Unloaded vehicle stands on passable ground without infantry rope state")
+	if "render" in OS.get_cmdline_user_args():
+		look_at(f._units[ch_id].position,100)
+		game.set_fog(false)
+		for i in 8: await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/vehicle-airlift/unloaded.png")
+		f.submit_board(id,ch_id)
+		game.select_unit(ch_id)
+		view.refresh()
+		game._sync_units(0.0)
+		for i in 8: await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/vehicle-airlift/payload.png")
+		view.open_research()
+		panel.branches.current_tab = 1
+		panel.refresh()
+		for i in 8: await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/vehicle-airlift/research.png")
+	game.free()
+	current_scene = null
+	await process_frame
+
 func _run() -> void:
 	check(Balance.load_workbook(),"Workbook loads")
+	vehicle_airlift_rules()
+	await vehicle_airlift_world()
 	check(Data.PRODUCTS.chinook.capacity == 24 and Data.PRODUCTS.chinook.helicopter and not Data.PRODUCTS.f18.get("helicopter",false),"Chinook carries 24; only helicopters land in the field")
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(game)

@@ -14,6 +14,7 @@ const ProductionData = preload("res://campaign/production_data.gd")
 const Fuel = preload("res://campaign/fuel.gd")
 const Combat = preload("res://campaign/combat.gd")
 const ElectronicWarfare = preload("res://campaign/electronic_warfare.gd")
+const DroneTech = preload("res://campaign/drone_tech.gd")
 const AntiAir = preload("res://campaign/anti_air.gd")
 const Hauling = preload("res://campaign/hauling.gd")
 const Research = preload("res://campaign/research.gd")
@@ -55,7 +56,7 @@ func equipment_price(unit: Dictionary, item: String) -> float:
 	return Research.item_price(item)*(Combat.alive_members(unit) if item == "grenades" else 1)
 
 func equipment_error(id: String, item: String) -> String:
-	var unit: Dictionary = controlled_units().get(id,{})
+	var unit: Dictionary = _combatant(id)
 	if unit.get("variant","") != "infantry" or descending(unit): return "Select landed standard Infantry"
 	if item not in Research.ITEMS: return "Unknown equipment"
 	if not technology(unit,Research.ITEMS[item].node): return "Research "+Research.NODES[Research.ITEMS[item].node].name
@@ -101,7 +102,7 @@ func launch_carried_drone(carrier_id: String, role: String) -> String:
 func purchase_equipment(id: String, item: String) -> String:
 	var error := equipment_error(id,item)
 	if error != "": return error
-	var unit: Dictionary = controlled_units()[id]
+	var unit: Dictionary = _combatant(id)
 	_bank(unit,_enemies.has(id)).spend(equipment_price(unit,item))
 	if item == "sniper": _bank(unit,_enemies.has(id)).working_age -= 3.0
 	unit["equipment_order"] = {"item":item,"remaining":0.0 if item != "sniper" and unit.get("equipment_trained",{}).has(item) else 30.0}
@@ -304,6 +305,26 @@ func route_buildings(side := "") -> Dictionary:
 	return out
 
 var ew_reports := {} # Approximate launch areas; never visual contacts or attack targets.
+var radar_reports := {"blue":{},"red":{}} # Firing positions at shot time, never tracked contacts.
+
+func radar_range(unit: Dictionary) -> float:
+	if unit.get("variant","") != "mobile_radar" or float(unit.get("hp",0.0)) <= 0.0: return 0.0
+	return maxf(0.0,float(unit.sight)*float(ProductionData.SETTINGS.mobile_radar_sight_multiplier))
+
+func report_artillery_origin(battery: Dictionary) -> void:
+	var side := "blue" if _enemies.has(battery.id) else "red"
+	var observers: Dictionary = _units if side == "blue" else _enemies
+	for observer: Dictionary in observers.values():
+		var reach := radar_range(observer)
+		if reach <= 0.0 or observer.position.distance_to(battery.position) > reach: continue
+		radar_reports[side][battery.id] = {"position":battery.position,"radius":5.0/World.METRES_PER_UNIT,"remaining":maxf(0.1,float(ProductionData.SETTINGS.mobile_radar_report_seconds)),"radar":true}
+		return
+
+func step_radar_reports(delta: float) -> void:
+	for side: String in radar_reports:
+		for id: String in radar_reports[side].keys():
+			radar_reports[side][id].remaining -= delta
+			if radar_reports[side][id].remaining <= 0.0: radar_reports[side].erase(id)
 const BATTERIES := {"mortar":190.0,"105mm":300.0,"M777":460.0}
 # Trade trucks use half a Technical's live speed on each terrain.
 const UNIT_SPEED := {"rifle": 48.0, "technical": 92.0, "armored_car": 65.0, "large_drone":120.0, "mortar":35.0,"105mm":28.0,"M777":24.0}
@@ -613,6 +634,7 @@ func add_product(product: String, at: Vector2, crew_only := false) -> String:
 	unit.hp = spec.health
 	unit.max_hp = spec.health
 	unit["variant"] = product
+	if product == "mobile_radar": unit["unarmed"] = true
 	if product == "sniper_team": unit["equipment"] = ["sniper"]
 	unit["members"] = spec.members
 	unit["fuel_scale"] = float(spec.get("fuel_scale",1.0))
@@ -638,6 +660,9 @@ func add_product(product: String, at: Vector2, crew_only := false) -> String:
 		unit["helicopter"] = bool(spec.get("helicopter",false))
 		unit["ammo"] = spec.get("ammo",{}).duplicate()
 		unit["ammo_max"] = spec.get("ammo",{}).duplicate()
+		if product == "f18" and research["blue"].has("jet_payload"):
+			unit.ammo_max["bombs"] = int(unit.ammo_max.get("bombs",2))+2
+			unit.ammo["bombs"] = unit.ammo_max["bombs"]
 		unit["landed"] = true
 		unit["rearm"] = 0.0
 		unit["weapons"] = _aircraft_weapons(spec)
@@ -756,9 +781,15 @@ func _roster_of(id: String) -> Dictionary:
 func transport_capacity(apc: Dictionary) -> int:
 	return int(apc.get("capacity",ProductionData.PRODUCTS.get(apc.get("variant",""),{}).get("capacity",0)))
 
+const AIRLIFT_VEHICLES := ["technical","anti_armor","engineer_technical","ew_vehicle"]
+
+static func is_vehicle_payload(unit: Dictionary) -> bool:
+	return unit.get("variant","") in AIRLIFT_VEHICLES
+
 func transport_load(apc: Dictionary) -> int:
 	var used := 0
 	for passenger: Dictionary in apc.get("cargo",[]):
+		if is_vehicle_payload(passenger): return transport_capacity(apc)
 		used += Combat.alive_members(passenger)
 	return used
 
@@ -776,7 +807,11 @@ func boarding_error(passenger_id: String, apc_id: String) -> String:
 	if descending(passenger):
 		return "Still under canopy"
 	if passenger.kind != "rifle" and not passenger.get("variant","").begins_with("mortar_"):
-		return "Only infantry can board"
+		if apc.get("variant","") != "chinook": return "Only infantry can board"
+		if not technology(apc,"vehicle_airlift"): return "Research Chinook Vehicle Transport"
+		if not is_vehicle_payload(passenger): return "Chinook carries only light Technical formations"
+		if not passenger.get("cargo",[]).is_empty() or not Rail.clean_freight(passenger.get("freight",{})).is_empty(): return "Empty the vehicle before loading"
+		if not apc.get("cargo",[]).is_empty(): return "Chinook payload occupied: unload first"
 	# Drone Infantry rides too (user, 2026-11-28), once its UAVs are home.
 	if not passenger.drones.is_empty():
 		return "Recover its UAVs before boarding"
@@ -855,6 +890,10 @@ func unload(apc_id: String, passenger_id := "") -> String:
 	var apc: Dictionary = roster.get(apc_id,{})
 	if apc.is_empty() or apc.get("cargo",[]).is_empty():
 		return "Nothing to unload"
+	for passenger: Dictionary in apc.cargo:
+		if not is_vehicle_payload(passenger): continue
+		if not apc.get("landed",false): return "Land the Chinook before unloading vehicles"
+		if not vehicle_drop_position(passenger,apc.position).is_finite(): return "No passable vehicle drop point nearby"
 	if apc.get("aircraft",false) and not apc.get("landed",false):
 		var faction := "red" if is_same(roster,_enemies) else "blue"
 		if not research[faction].has("raider"):
@@ -876,17 +915,29 @@ func unload(apc_id: String, passenger_id := "") -> String:
 		apc["immobile"] = true # 120 mm carriers stay where their team dismounted (first version).
 	return ""
 
+func vehicle_drop_position(passenger: Dictionary, at: Vector2) -> Vector2:
+	var movement_kind: String = passenger.get("move_kind",passenger.kind)
+	for ring in [1.0,1.6,2.2,0.0]:
+		for spoke in (1 if ring == 0.0 else 8):
+			var candidate: Vector2 = at+Vector2.from_angle(TAU*spoke/8.0+0.7)*UNLOAD_RADIUS*ring
+			if _in_bounds(candidate) and _passable(candidate,movement_kind) and not field.wall_at(candidate): return candidate
+	return Vector2.INF
+
 func _place_cargo(cargo: Array, at: Vector2, remaining_strength: float, roster: Dictionary = _units) -> void:
 	var count := cargo.size()
 	for index in count:
 		var passenger: Dictionary = cargo[index]
 		var angle := TAU*float(index)/maxf(count,1)+0.7
 		var spot := at
-		for ring in [1.0,1.6,2.2]:
-			var candidate: Vector2 = at+Vector2.from_angle(angle)*UNLOAD_RADIUS*ring
-			if _in_bounds(candidate) and _passable(candidate,"rifle") and not field.wall_at(candidate):
-				spot = candidate
-				break
+		if is_vehicle_payload(passenger):
+			spot = vehicle_drop_position(passenger,at)
+			if not spot.is_finite(): continue # A crash with no nearby vehicle-passable ground loses its vehicle cargo.
+		else:
+			for ring in [1.0,1.6,2.2]:
+				var candidate: Vector2 = at+Vector2.from_angle(angle)*UNLOAD_RADIUS*ring
+				if _in_bounds(candidate) and _passable(candidate,"rifle") and not field.wall_at(candidate):
+					spot = candidate
+					break
 		passenger.position = spot
 		passenger.destination = null
 		passenger.route = PackedVector2Array()
@@ -1199,6 +1250,10 @@ func _step_aircraft(delta: float) -> void:
 			unit.rearm = float(unit.get("rearm",0.0))+delta
 			if unit.rearm >= float(ProductionData.SETTINGS.get("aircraft_rearm_seconds",AIR_REARM_SECONDS)):
 				unit.ammo = unit.ammo_max.duplicate()
+				if unit.get("variant","") == "f18" and technology(unit,"jet_payload"):
+					var base_bombs := int(ProductionData.PRODUCTS.f18.ammo.bombs)
+					unit.ammo_max["bombs"] = base_bombs+2
+					unit.ammo["bombs"] = base_bombs+2
 
 # Paradrop (V2 proposal, user 2026-12-06; placeholders in SETTINGS). A C-130 carrying infantry flies straight to the drop
 # point; there every company jumps, spread along the aircraft's track (alternate doors), and the aircraft flies home. Each
@@ -1333,6 +1388,11 @@ func add_enemy_product(product: String, at: Vector2) -> String:
 	_next_number += 1
 	unit.id = id
 	_enemies[id] = unit
+	if product == "f18":
+		var base_bombs := int(ProductionData.PRODUCTS.f18.ammo.bombs)
+		var total_bombs := base_bombs+(2 if research["red"].has("jet_payload") else 0)
+		unit.ammo_max["bombs"] = total_bombs
+		unit.ammo["bombs"] = total_bombs
 	for rider: Dictionary in unit.get("cargo",[]): # A 120 mm team spawns aboard its carrier.
 		rider.erase("training")
 		rider.id = ("%s_" % home_site_id if home_site_id != "" else "")+"E-%02d" % _next_number
@@ -1381,6 +1441,12 @@ func set_drone_economy(economy) -> void:
 	drone_economy = economy
 
 static func drone_spec(role: String, size := "small") -> Dictionary:
+	if role == "fiber":
+		var fiber := drone_spec("fpv",size)
+		if not fiber.is_empty():
+			fiber.name = "Fiber FPV"
+			fiber.range *= DroneTech.FIBER_RANGE
+		return fiber
 	if not DRONE_ROLES.has(role) or not DRONE_SIZE_SPECS.has(size):
 		return {}
 	var spec: Dictionary = DRONE_ROLES[role].duplicate(true)
@@ -1398,11 +1464,18 @@ static func drone_spec(role: String, size := "small") -> Dictionary:
 const DRONE_LAND_REACH := 3.0
 const STRIKE_REACH := 2.0
 const FPV_PENETRATION := 0.5 # Sheet: armor-piercing, 50.
+const SCOUT_DRONE_VEHICLES := ["bradley","abrams"]
+
+func can_operate_drones(unit: Dictionary) -> bool:
+	return unit.get("has_drone",false) or (unit.get("variant","") in SCOUT_DRONE_VEHICLES and technology(unit,"vehicle_scout"))
 
 # Empty string when the squad can launch `role` now, otherwise why not.
 func launch_error(id: String, role: String, size := "small") -> String:
 	var unit: Dictionary = _units.get(id,_enemies.get(id,{}))
-	if unit.is_empty() or not unit.get("has_drone",false):
+	if unit.get("variant","") in SCOUT_DRONE_VEHICLES:
+		if not technology(unit,"vehicle_scout"): return "Research Bradley/Abrams Scout Drone"
+		if role != "isr" or size != "small": return "Vehicles launch only small ISR UAVs"
+	if unit.is_empty() or not can_operate_drones(unit):
 		return "No drones"
 	var spec := drone_spec(role,size)
 	if spec.is_empty():
@@ -1411,8 +1484,12 @@ func launch_error(id: String, role: String, size := "small") -> String:
 		return "This team flies %s UAVs" % unit.drone_size.capitalize()
 	if not unit.has("drone_size") and size != "small":
 		return "Drone Infantry fly only small UAVs" # Medium and Long Range drones need a UAS Team.
-	if unit.drones.has(role):
-		return "%s already up" % DRONE_ROLES[role].name
+	var kind := "fpv" if role == "fiber" else role
+	if role == "fiber":
+		if size != "small": return "Fiber drones are small only"
+		if not technology(unit,"fiber_fpv"): return "Research Fiber-FPV"
+	if drone_slot(unit,kind) == "":
+		return "%s already up" % DRONE_ROLES[kind].name
 	if unit.destination != null:
 		return "Stop the squad to launch"
 	var bank = _bank(unit,not _units.has(id))
@@ -1420,31 +1497,54 @@ func launch_error(id: String, role: String, size := "small") -> String:
 		return "No %s in stock" % spec.name
 	return ""
 
-# Launches a drone from the squad; returns the drone's id, or "" (see launch_error).
+# A free Eyes Everywhere slot is "isr2"; every other drone uses its role as the slot.
+func drone_slot(unit: Dictionary, role: String) -> String:
+	if not unit.drones.has(role): return role
+	if role == "isr" and unit.get("has_drone",false) and technology(unit,"eyes") and not unit.drones.has("isr2"): return "isr2"
+	return ""
+
+# Launches a drone from the squad; returns the drone's id, or "" (see launch_error). Role "fiber" is a fiber FPV.
 func launch_drone(id: String, role: String, size := "small") -> String:
 	if launch_error(id,role,size) != "":
 		return ""
 	var spec := drone_spec(role,size)
+	var kind := "fpv" if role == "fiber" else role
 	var red := _enemies.has(id)
-	var bank = _bank(_enemies[id] if red else _units[id],red)
+	var squad: Dictionary = _enemies[id] if red else _units[id]
+	var bank = _bank(squad,red)
 	if bank != null and not bank.spend_stockpile({spec.stock:1}):
 		return ""
-	var squad: Dictionary = _enemies[id] if red else _units[id]
-	var drone_id := add_unit("scout",squad.position)
-	if drone_id == "" and bank != null:
-		bank.refund_stockpile({spec.stock:1})
+	var slot := drone_slot(squad,kind)
+	var drone_id := _spawn_drone(squad,kind,size,squad.position,squad.has("drone_size"))
+	if drone_id == "":
+		if bank != null: bank.refund_stockpile({spec.stock:1})
+		return ""
+	if role == "fiber":
+		var drone: Dictionary = _enemies[drone_id] if red else _units[drone_id]
+		drone["fiber"] = true
+		drone.mission_range *= DroneTech.FIBER_RANGE
+	(_enemies if red else _units)[drone_id]["slot"] = slot
+	squad.drones[slot] = drone_id
+	_update_observations()
+	return drone_id
+
+# Creates the flying unit only: stock, slot and observations belong to the caller.
+func _spawn_drone(squad: Dictionary, role: String, size: String, at: Vector2, team_weapon: bool) -> String:
+	var id: String = squad.id
+	var spec := drone_spec(role,size)
+	var drone_id := add_unit("scout",at)
 	if drone_id == "":
 		return ""
 	var drone: Dictionary = _units[drone_id]
 	if squad.has("home_site_id"): drone["home_site_id"] = squad.home_site_id
-	if red:
+	if _enemies.has(squad.id):
 		_units.erase(drone_id)
 		_enemies[drone_id] = drone
 	drone.drone_role = role
 	drone["drone_size"] = size
 	drone["drone_stock"] = spec.stock
 	drone["operator"] = id
-	drone["launch_origin"] = squad.position # Immutable even if the pilot later moves.
+	drone["launch_origin"] = at # Immutable even if the pilot later moves.
 	drone["time_left"] = spec.seconds
 	drone["mode"] = "out"
 	drone["unarmed"] = true
@@ -1452,7 +1552,7 @@ func launch_drone(id: String, role: String, size := "small") -> String:
 	drone.speed = spec.speed
 	drone["mission_range"] = spec.range
 	drone["damage_scale"] = spec.damage
-	if squad.has("drone_size"):
+	if team_weapon:
 		# A UAS Team's drones use the team's leash and, for the attack drone, the team's sheet weapon.
 		drone["mission_range"] = squad.fire_range
 		drone.speed = DRONE_ROLES[role].speed # Match Drone Infantry drones of the same role.
@@ -1463,8 +1563,8 @@ func launch_drone(id: String, role: String, size := "small") -> String:
 	var quality := 1.0+float(squad.get("training",0.0))
 	drone.mission_range *= quality
 	drone.damage_scale *= quality
-	squad.drones[role] = drone_id
-	_update_observations()
+	if role == "fpv" and size == "small" and technology(squad,"thermobaric"):
+		drone["thermobaric"] = true
 	return drone_id
 
 # ISR area search (user, 2026-11-26): the drone sweeps the dragged rectangle back and forth until recalled or its
@@ -1536,7 +1636,7 @@ func resume_search(squad_id: String) -> String:
 # search rectangle, or its whole operating range if there is none in range. Recalling the drone by hand turns it off.
 func set_auto_search(squad_id: String, on: bool) -> String:
 	var squad: Dictionary = _units.get(squad_id,_enemies.get(squad_id,{}))
-	if not squad.get("has_drone",false):
+	if not can_operate_drones(squad):
 		return "No drones"
 	if not on:
 		squad.erase("isr_auto")
@@ -1554,11 +1654,15 @@ func _auto_sweep(squad: Dictionary, drone_id: String, reach: float) -> void:
 
 func _step_auto_search() -> void:
 	for squad: Dictionary in _units.values()+_enemies.values():
-		if not squad.get("isr_auto",false) or squad.drones.has("isr"):
+		if not squad.get("isr_auto",false) or drone_slot(squad,"isr") == "":
 			continue
 		var drone_id := launch_drone(squad.id,"isr",squad.get("drone_size","small")) # "" while moving or out of stock.
 		if drone_id != "":
-			_auto_sweep(squad,drone_id,float((_units if _units.has(drone_id) else _enemies)[drone_id].mission_range))
+			var drone: Dictionary = (_units if _units.has(drone_id) else _enemies)[drone_id]
+			_auto_sweep(squad,drone_id,float(drone.mission_range))
+			if drone.slot == "isr2" and drone.has("search"):
+				drone.search.next = drone.search.points.size()-1
+				_assign_route(drone,drone.search.points[drone.search.next])
 
 # Next waypoint once the drone has arrived: to the far end and back again.
 func _step_search(drone: Dictionary) -> void:
@@ -1576,7 +1680,7 @@ func _step_search(drone: Dictionary) -> void:
 # Fly the drone back to its squad and land it.
 func recall_drone(id: String) -> bool:
 	var drone: Dictionary = _units.get(id,_enemies.get(id,{}))
-	if drone.get("drone_role","") == "":
+	if drone.get("drone_role","") in ["","jammer"]: # A dropped jammer stays until it dies.
 		return false
 	drone.mode = "returning"
 	drone.erase("target")
@@ -1589,7 +1693,7 @@ func _land(drone: Dictionary, returned := false) -> void:
 	var bank = _bank(drone,red)
 	var squad: Dictionary = drone_operator(drone.get("operator",""),roster)
 	if not squad.is_empty():
-		squad.drones.erase(drone.drone_role)
+		squad.drones.erase(drone.get("slot",drone.drone_role))
 		if returned and bank != null:
 			bank.add_stock(drone.get("drone_stock",""),1)
 	roster.erase(drone.id)
@@ -1607,12 +1711,18 @@ func _step_drones(delta: float) -> void:
 		if drone.drone_role == "":
 			continue
 		var red := _enemies.has(drone.id)
+		if drone.drone_role == "jammer":
+			drone.time_left -= delta
+			if drone.time_left <= 0.0:
+				(_enemies if red else _units).erase(drone.id)
+				_update_observations()
+			continue
 		var squad: Dictionary = drone_operator(drone.operator,_enemies if red else _units)
 		if squad.is_empty():
 			_land(drone)
 			continue
 		drone.time_left -= delta
-		if drone.mode == "out" and (drone.time_left <= 0.0 or drone.position.distance_to(squad.position) > float(drone.get("mission_range",squad.get("fire_range",300.0)))):
+		if drone.mode == "out" and (drone.time_left <= 0.0 or DroneTech.out_of_range(self,drone,squad,_enemies if red else _units)):
 			recall_drone(drone.id)
 		if drone.mode == "returning":
 			if drone.position.distance_to(squad.position) <= DRONE_LAND_REACH:
@@ -1637,6 +1747,7 @@ func _step_drones(delta: float) -> void:
 				_strike(drone,target)
 			else:
 				_assign_route(drone,target.position)
+	DroneTech.relieve(self)
 
 # The explosive drone detonates: sheet damage, armor-piercing, and the drone is lost.
 # A UAS Team's attack drone carries the team's own damage and penetration, and with a blast radius
@@ -1657,7 +1768,8 @@ func _strike(drone: Dictionary, target: Dictionary) -> void:
 	if target_fort != "" and combat_rng.randf() >= Combat.FORTIFIED_DRONE_HIT:
 		_land(drone)
 		return
-	var target_scale := Combat.FORTIFIED_AIR_DAMAGE_SCALE if target_fort != "" else 1.0
+	var charge: float = DroneTech.THERMOBARIC if drone.get("thermobaric",false) else 1.0
+	var target_scale := Combat.FORTIFIED_AIR_DAMAGE_SCALE*charge if target_fort != "" else 1.0
 	_strike_damage(target,base*armor_factor(armor_of(target),pen)*target_scale,operator)
 	_add_air_suppression(target,drone)
 	if blast > 0.0:
@@ -1668,7 +1780,7 @@ func _strike(drone: Dictionary, target: Dictionary) -> void:
 			var other_fort := _fortified_cover(other)
 			if other_fort != "" and combat_rng.randf() >= Combat.FORTIFIED_DRONE_HIT:
 				continue
-			var other_scale := Combat.FORTIFIED_AIR_DAMAGE_SCALE if other_fort != "" else 1.0
+			var other_scale := Combat.FORTIFIED_AIR_DAMAGE_SCALE*charge if other_fort != "" else 1.0
 			_strike_damage(other,base*(1.0-(1.0-HE_EDGE)*distance/blast)*armor_factor(armor_of(other),pen)*other_scale,operator)
 			_add_air_suppression(other,drone)
 		damage_rail_in_blast(at,blast,base)
@@ -1703,7 +1815,7 @@ func _shoot_down_drone(drone: Dictionary, roster: Dictionary, operators: Diction
 		_place_cargo(spilled,drone.position,0.5,roster) # A shot-down transport drops its riders wounded.
 	var operator: Dictionary = drone_operator(drone.get("operator",""),operators)
 	if not operator.is_empty():
-		operator.get("drones",{}).erase(drone.drone_role)
+		operator.get("drones",{}).erase(drone.get("slot",drone.drone_role))
 	roster.erase(drone.id)
 	_update_observations()
 
@@ -1713,7 +1825,8 @@ func _step_electronic_warfare(delta: float) -> void:
 		var shooters: Dictionary = _units if side == "blue" else _enemies
 		var targets: Dictionary = _enemies if side == "blue" else _units
 		for shooter: Dictionary in shooters.values():
-			if not shooter.get("electronic_warfare",false):
+			var dropped: bool = shooter.get("drone_role","") == "jammer"
+			if not shooter.get("electronic_warfare",false) and not dropped:
 				continue
 			var cooldown := maxf(0.0,float(shooter.get("ew_cooldown",0.0))-delta)
 			shooter["ew_cooldown"] = cooldown
@@ -1722,19 +1835,21 @@ func _step_electronic_warfare(delta: float) -> void:
 			var best: Dictionary = {}
 			var nearest := INF
 			for target: Dictionary in targets.values():
-				if target.get("drone_role","") == "" or target.get("drone_size","small") != "small":
+				if target.get("drone_role","") == "" or target.get("drone_size","small") != "small" or target.get("fiber",false):
 					continue
 				var distance: float = shooter.position.distance_to(target.position)
 				if distance > shooter.fire_range or distance >= nearest:
 					continue
 				var observed := _visible.has(target.id) if side == "blue" else red_sees(target)
-				if not observed:
+				if not observed and not dropped:
 					continue
 				best = target
 				nearest = distance
 			if best.is_empty():
 				continue
 			shooter["ew_cooldown"] = 1.0
+			if technology(best,"gps_hardened") and combat_rng.randf() < DroneTech.GPS_RESIST:
+				continue
 			best.hp = 0.0
 			_award_kill_xp(best,shooter.id)
 			_shoot_down_drone(best,targets,targets)
@@ -1844,9 +1959,12 @@ func _can_see(observer: Dictionary, subject: Dictionary, personal := false) -> b
 	if descending(subject): return true # Paratroopers under canopy show on radar (V2 proposal).
 	var point: Vector2 = subject.position
 	var distance := point.distance_squared_to(observer.position)
+	var noe_factor := 0.5 if subject.get("helicopter",false) and not subject.get("landed",false) and technology(subject,"nap_of_the_earth") else 1.0
+	var radar := radar_range(observer)*noe_factor
+	if radar > 0.0 and (subject.get("drone_role","") != "" or (subject.get("aircraft",false) and not subject.get("landed",false))) and distance <= radar*radar: return true
 	var airborne: bool = observer.kind == "large_drone" or observer.get("aircraft",false)
 	# Dictionary.get evaluates its fallback eagerly; produced units already carry sight.
-	var radius: float = observer.sight if observer.has("sight") else base_sight(observer.kind)
+	var radius: float = (observer.sight if observer.has("sight") else base_sight(observer.kind))*noe_factor
 	radius *= sniper_detection(subject)
 	if observer.get("kind","") == "antiair_battery" and float(observer.get("build_remaining",0.0)) <= 0.0:
 		radius = maxf(radius,AntiAir.sight(observer))
@@ -1884,11 +2002,12 @@ func _attached_sees(observer: Dictionary, subject: Dictionary, distance: float, 
 	var opposing := _units if _enemies.has(observer.get("id","")) else _enemies
 	var jam := jam_radius()
 	for jammer: Dictionary in opposing.values():
-		if jammer.get("jamming",false) and point.distance_to(jammer.position) <= jam:
+		if jammer.get("jamming",false) and not observer.get("fiber",false) and point.distance_to(jammer.position) <= jam:
 			return false
 	var sensor_range := radius if airborne else attached_sight()*sniper_detection(subject)
 	return distance <= sensor_range * sensor_range and (
-		subject.kind != "rifle" or _terrain(point) != "Woods" or _woods_fire_revealed(subject))
+		subject.kind != "rifle" or _terrain(point) != "Woods" or _woods_fire_revealed(subject)
+		or (observer.get("drone_role","") == "isr" and technology(observer,"thermals") and distance <= pow(sensor_range*DroneTech.THERMAL_SIGHT,2)))
 
 
 func _observed(subject: Dictionary) -> bool:
@@ -1987,6 +2106,7 @@ func _observation_grid(observers: Array) -> Dictionary:
 		if observer.kind == "antiair_battery" and float(observer.get("build_remaining",0.0)) <= 0.0:
 			radius = maxf(radius,AntiAir.sight(observer))
 		var maximum := absf(radius) if airborne else absf(radius)*maxf(1.0,HILL_SIGHT_BONUS)
+		maximum = maxf(maximum,radar_range(observer))
 		if not airborne and observer.get("drone_active",false):
 			maximum = maxf(maximum,absf(attached_sight()))
 		if not at.is_finite() or not is_finite(maximum) or maximum > OBSERVATION_CELL*8.0:
@@ -2882,7 +3002,8 @@ func submit_move(id: String, target: Vector2) -> bool:
 	if not controlled_units().has(id) or not _in_bounds(target):
 		return false
 	var unit: Dictionary = controlled_units()[id]
-	if not unit.drones.is_empty():
+	if unit.get("drone_role","") == "jammer": return false
+	if held_by_drones(unit):
 		return false # A squad with drones up holds its position until they land.
 	if not _assign_route(unit, target):
 		return false
@@ -2929,7 +3050,7 @@ func submit_waypoint(id: String, target: Vector2) -> bool:
 	if not controlled_units().has(id) or not _in_bounds(target):
 		return false
 	var unit: Dictionary = controlled_units()[id]
-	if not unit.drones.is_empty():
+	if held_by_drones(unit):
 		return false
 	if unit.destination == null or unit.route.is_empty():
 		return submit_move(id, target)
@@ -3769,7 +3890,7 @@ var _building_keys_hash := 0
 # Fuel (campaign/fuel.gd): weighted blue vehicle formation-seconds since the world last collection, and
 # whether the shared Fuel stockpile is empty, which slows blue vehicles to `empty_fuel_speed`.
 const FUEL_KINDS := ["technical","armored_car","105mm","M777"]
-const AIRCRAFT_PREFIX := {"chinook":"CH","apache":"AH","f18":"FA","c130":"HC"}
+const AIRCRAFT_PREFIX := {"chinook":"CH","apache":"AH","f18":"FA","c130":"HC","little_bird":"LB"}
 const LAND_REACH := 3.0 # Map units from its pad at which an aircraft lands.
 const AIR_REPAIR_SECONDS := 30.0 # Full repair time on the pad.
 const AIR_REARM_SECONDS := 10.0 # Landed time to refill every weapon.
@@ -4002,6 +4123,9 @@ func _logistics_move_scale(unit: Dictionary, ground: String, point: Vector2) -> 
 				scale *= BAY_CROWD_SCALE
 	return scale
 
+func held_by_drones(unit: Dictionary) -> bool:
+	return not unit.get("drones",{}).is_empty() and not (unit.get("has_drone",false) and technology(unit,"ground_control"))
+
 func _advance(unit: Dictionary, delta: float) -> void:
 	if descending(unit): return # Under canopy: a move order waits for the landing.
 	if unit.get("cargo",[]).any(func(p): return not p.get("drones",{}).is_empty()): return # Airborne operators need the helicopter to hover.
@@ -4017,7 +4141,7 @@ func _advance(unit: Dictionary, delta: float) -> void:
 		if delta <= 0.0: return
 	if unit.destination == null:
 		return
-	if not unit.get("drones",{}).is_empty():
+	if held_by_drones(unit):
 		return # Either faction's operator must stay stopped until its UAVs land.
 	var points: PackedVector2Array = unit.route
 	var remaining := delta
@@ -4038,6 +4162,7 @@ func _advance(unit: Dictionary, delta: float) -> void:
 			else:
 				speed *= factor
 		speed *= vehicle_move_scale(unit)
+		if not unit.get("drones",{}).is_empty(): speed *= DroneTech.MOVING_SPEED # Only reached with Mobile Ground Control.
 		if ground == "Woods" and not unit.get("aircraft",false) and unit.get("drone_role","") == "" and not unit.get("train",false) and not _neutrals.has(unit.id) and movement_kind in FUEL_KINDS and technology(unit,"woodland_mobility"):
 			speed *= 2.0
 		if ground == "Woods" and unit.get("variant","") == "infantry" and technology(unit,"raider"): speed *= 1.25
@@ -4551,6 +4676,7 @@ func _red_artillery_target(battery: Dictionary) -> Dictionary:
 
 
 func _shell(battery: Dictionary, target: Vector2, type: String, radius: float, life: float, effect := true) -> void:
+	report_artillery_origin(battery)
 	battery["active_fire_until"] = combat_clock+Combat.ACTIVE_SHOOTER_SECONDS
 	battery.reload = artillery_reload(battery)
 	battery["volleys"] = int(battery.get("volleys",0))+1
@@ -4781,7 +4907,7 @@ func demobilize(id: String, economy = null, production = null) -> int:
 	var unit: Dictionary = roster[id]
 	if unit.has("commander"):
 		leave_commander(id)
-	if unit.get("has_drone",false):
+	if not unit.get("drones",{}).is_empty():
 		for drone_id: String in unit.get("drones",{}).values().duplicate():
 			var drone: Dictionary = roster.get(drone_id,{})
 			if not drone.is_empty():

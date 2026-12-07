@@ -7,6 +7,7 @@ extends Node
 # building is selected. All rules live in campaign/production.gd; this script
 # only draws state and forwards clicks.
 const Hauling = preload("res://campaign/hauling.gd")
+const DroneTech = preload("res://campaign/drone_tech.gd")
 const SteelTheme = preload("res://world/steel_theme.gd")
 const ConstructionCard = preload("res://world/construction_card.gd")
 const Data = preload("res://campaign/production_data.gd")
@@ -476,10 +477,10 @@ func _first_where(test: Callable) -> Dictionary:
 	return lead
 
 func _is_squad(unit: Dictionary) -> bool:
-	return unit.get("has_drone",false) and unit.get("drone_role","") == ""
+	return world.forces.can_operate_drones(unit) and unit.get("drone_role","") == ""
 
-func _drone_lead() -> Dictionary:
-	return _first_where(_is_squad)
+func _drone_lead(role := "") -> Dictionary:
+	return _first_where(func(u): return _is_squad(u) and (role != "fpv" or u.get("variant","") not in world.forces.SCOUT_DRONE_VEHICLES))
 
 func _group_signature() -> String:
 	var parts := PackedStringArray()
@@ -950,9 +951,12 @@ func _update_transport(lead: Dictionary) -> void:
 	var used: int = world.forces.transport_load(lead)
 	var drop: bool = _paradrop(lead)
 	unload_button.text = "%s\n%d/%d carried" % ["Paradrop" if drop else "Unload",used,capacity]
+	if lead.get("cargo",[]).any(world.forces.is_vehicle_payload): unload_button.text = "Unload vehicle\n1/1 payload"
 	unload_button.disabled = used == 0
 	_sync_cargo_cards(lead)
 	unload_button.tooltip_text = "Right-click the transport with infantry selected to board. Passengers cannot fire or be hit; if it is destroyed they spill out wounded."
+	if lead.get("variant","") == "chinook" and world.forces.technology(lead,"vehicle_airlift"):
+		unload_button.tooltip_text += " Chinook Vehicle Transport: select an empty light Technical formation and right-click the landed Chinook. One formation replaces the entire troop payload; land to unload."
 	if _paradrop(lead):
 		unload_button.tooltip_text = "Paradrop: click, then left-click the drop zone. The C-130 takes off and flies there; every company jumps along its track and spends %ds under canopy, exposed and on enemy radar. Troops board only while it is parked." % int(Data.SETTINGS.get("paradrop_descent_seconds",15.0))
 
@@ -1028,6 +1032,9 @@ func _update_orders() -> void:
 	if lead.get("electronic_warfare",false):
 		detail.text = "Launch reports: %d" % world.forces.ew_reports.size()
 		detail.tooltip_text = "Pair: stopped, %d+ units apart. Both EW vehicles must be in range of the same observed UAV. Purple rings estimate its original launch area and do not reveal its pilot." % Data.SETTINGS.get("ew_pair_baseline",20)
+	elif lead.get("variant","") == "mobile_radar":
+		detail.text += "\nRadar: %d m / %d firing reports" % [roundi(world.forces.radar_range(lead)*world.World.METRES_PER_UNIT),world.forces.radar_reports[world.player_side()].size()]
+		detail.tooltip_text = "Detects airborne aircraft and UAVs through terrain and smoke. Purple radar markers show artillery/mortar firing positions for %d seconds, even after guns move. Unarmed." % roundi(Data.SETTINGS.mobile_radar_report_seconds)
 	else:
 		detail.tooltip_text = "Choose an order, then click. Right-click: move / attack."
 	_update_sa7(lead)
@@ -2502,7 +2509,7 @@ func mode() -> String:
 		return "cargo_truck"
 	if lead.get("drone_role","") != "":
 		return "drone_unit"
-	if lead.get("has_drone",false) or (not lead.is_empty() and _group().any(_is_squad)): # Drone Infantry and the UAS Teams, also inside a mixed selection.
+	if _is_squad(lead) or (not lead.is_empty() and _group().any(_is_squad)):
 		return "drone_squad"
 	if not lead.is_empty():
 		return "orders"
@@ -2728,6 +2735,9 @@ func _rebuild_bar() -> void:
 				_compact_cards("GroupGrid",7)
 		"drone_unit":
 			drone_buttons["return"] = _card("Return","drone_infantry",recall_drone)
+			for what: String in ["jammer","marsupial"]:
+				if _lead().get("drone_role","") == "isr" and _lead().get("drone_size","small") in (["medium","large"] if what == "jammer" else ["large"]) and world.forces.technology(_lead(),"air_jammer" if what == "jammer" else "marsupial"):
+					drone_buttons["drop_"+what] = _card("Drop_"+what,"drone_infantry",drop_payload.bind(what))
 			if _lead().get("drone_role","") == "isr":
 				drone_buttons["search"] = _card("SearchArea","order_search",world.begin_order.bind("search"))
 				drone_buttons["resume_search"] = _card("ResumeSearch","order_search",resume_search)
@@ -3458,15 +3468,19 @@ func _update_dozer() -> void:
 # the active ISR/Attack slot can be recalled from its corresponding card.
 func launch_drone(role: String, size := "small") -> void:
 	# Group command: every selected squad launches (or, if the card shows the drone up, recalls) its own.
-	var lead := _drone_lead()
+	var slot := "fpv" if role == "fiber" else role
+	var lead := _drone_lead(slot)
 	var spec: Dictionary = world.forces.drone_spec(role,size)
 	var squads: Array[Dictionary] = _group().filter(_is_squad)
-	if lead.get("drones",{}).has(role):
+	# Eyes Everywhere: the ISR card launches the second drone first, then recalls both.
+	if lead.get("drones",{}).has(slot) and not (slot == "isr" and world.forces.launch_error(lead.id,role,size) == ""):
 		var recalled: Array[String] = []
 		for squad: Dictionary in squads:
-			if squad.drones.has(role): _stop_auto_search(squad.drones[role])
-			if squad.drones.has(role) and world.forces.recall_drone(squad.drones[role]):
-				recalled.append(squad.drones[role])
+			for key: String in ([slot,"isr2"] if slot == "isr" else [slot]):
+				if not squad.drones.has(key): continue
+				var id: String = squad.drones[key]
+				_stop_auto_search(id)
+				if world.forces.recall_drone(id): recalled.append(id)
 		if not recalled.is_empty():
 			world.notify("%s returning" % ", ".join(recalled))
 		refresh()
@@ -3494,6 +3508,11 @@ func launch_drone(role: String, size := "small") -> void:
 		world.notify("%d %s launched: %s" % [launched.size(),spec.name,", ".join(launched)])
 	refresh()
 
+func drop_payload(what: String) -> void:
+	var error: String = DroneTech.drop(world.forces,world.selected_id,what)
+	world.notify(error if error != "" else ("Jammer dropped" if what == "jammer" else "Two attack drones released"))
+	refresh()
+
 func recall_drone() -> void:
 	var recalled := 0
 	for id: String in world.selected_units():
@@ -3509,11 +3528,16 @@ func _group_drone_sizes() -> Array:
 	return Data.UAV_SIZES.filter(func(size): return squads.any(func(u): return u.get("drone_size","small") == size))
 
 func _add_drone_cards(sizes: Array) -> void:
+	var attack: bool = _group().any(func(u): return _is_squad(u) and u.get("variant","") not in world.forces.SCOUT_DRONE_VEHICLES)
 	for size: String in sizes:
 		for role: String in ["isr","fpv"]:
+			if role == "fpv" and not attack: continue
 			var key := "%s_%s" % [role,size]
 			drone_buttons[key] = _card("Launch_"+key,"drone_infantry",launch_drone.bind(role,size))
+		if size == "small" and attack and world.forces.research[world.player_side()].has("fiber_fpv"):
+			drone_buttons["fiber_small"] = _card("Launch_fiber_small","drone_infantry",launch_drone.bind("fiber","small"))
 	for role: String in ["isr","fpv"]:
+		if role == "fpv" and not attack: continue
 		drone_buttons["goto"+role] = _card("GoTo_"+role,"drone_infantry",go_to_drone.bind(role))
 	drone_buttons["resume_search"] = _card("ResumeSearch","order_search",resume_search)
 	drone_buttons["auto_search"] = _card("AutoSearch","order_search",toggle_auto_search)
@@ -3523,12 +3547,16 @@ func _update_drone_squad() -> void:
 	title.text = "%s  (%s)" % [Data.PRODUCTS.get(lead.get("variant",""),{}).get("name","Drone Infantry"),lead.id]
 	var out: bool = not lead.drones.is_empty()
 	detail.text = "Drones up · holding" if out else ""
+	var mobile: bool = lead.get("has_drone",false) and world.forces.technology(lead,"ground_control")
+	if out and mobile: detail.text = "Drones up · half speed"
 	detail.tooltip_text = "Select a drone to fly it, or click its active card to recall it." if out \
-		else "Stop the squad, then launch from stock. It cannot move while a drone is up. One ISR and one Attack drone at a time."
+		else "Stop the squad, then launch from stock. %s up. %s ISR and one Attack drone at a time." % ["It moves at half speed with a drone" if mobile else "It cannot move with a drone","Two" if world.forces.technology(lead,"eyes") else "One"]
+	if lead.get("variant","") in world.forces.SCOUT_DRONE_VEHICLES:
+		detail.text = "Scout ISR up / holding" if out else "Scout ISR ready / launch from stock"
+		detail.tooltip_text = "One small ISR per formation. Stop to launch; the vehicle holds until the drone returns or is lost. Select the drone to scout ahead, or recall it with its active card."
 	_update_drone_cards()
 
 func _update_drone_cards() -> void:
-	var first := _drone_lead()
 	for key: String in drone_buttons:
 		if key == "auto_search":
 			_update_auto_search()
@@ -3542,30 +3570,33 @@ func _update_drone_cards() -> void:
 		if key.begins_with("goto"):
 			var role := key.trim_prefix("goto")
 			drone_buttons[key].text = "Go to %s UAV" % ("ISR" if role == "isr" else "Attack")
-			drone_buttons[key].disabled = not world.player_units().has(first.drones.get(role,""))
+			drone_buttons[key].disabled = not world.player_units().has(_drone_lead(role).get("drones",{}).get(role,""))
 			continue
 		var parts := key.split("_")
 		if parts.size() != 2:
 			continue
 		var role: String = parts[0]
 		var size: String = parts[1]
-		var slot := role
-		var lead := _first_where(func(u): return _is_squad(u) and u.get("drone_size","small") == size) # A squad that can fly it.
+		var slot := "fpv" if role == "fiber" else role
+		var lead := _first_where(func(u): return _is_squad(u) and u.get("drone_size","small") == size and (role == "isr" or u.get("variant","") not in world.forces.SCOUT_DRONE_VEHICLES))
 		if lead.is_empty(): continue
 		var spec: Dictionary = world.forces.drone_spec(role,size)
 		var button: Button = drone_buttons[key]
 		var required_level: int = spec.get("level",4)
-		if lead.drones.has(slot):
+		var second: bool = slot == "isr" and lead.drones.has("isr") and world.forces.launch_error(lead.id,role,size) == ""
+		if lead.drones.has(slot) and not second:
 			var drone: Dictionary = world.player_units().get(lead.drones[slot],{})
 			var returning: bool = drone.get("mode","") == "returning"
 			var current_size: String = drone.get("drone_size","small")
 			button.text = "%s %s\n%ds left" % [spec.name,"returning" if returning else "up · Recall",ceili(drone.get("time_left",0.0))] if current_size == size else "%s up\n%s UAV" % [role.capitalize(),current_size.capitalize()]
+			if lead.get("variant","") in world.forces.SCOUT_DRONE_VEHICLES:
+				button.text = "%s\n%ds left" % ["ISR returning" if returning else "Recall ISR",ceili(drone.get("time_left",0.0))]
 			button.disabled = returning or current_size != size
 		else:
 			var stock: int = world.economy.stockpiles.get(spec.stock,0)
 			var locked: bool = production.uav_level() < required_level
-			button.text = "%s %s\nStock %d%s" % [size.capitalize(),"ISR" if role == "isr" else "FPV",stock," · L%d" % required_level if locked else ""]
-			button.disabled = locked or stock < 1 or lead.destination != null
+			button.text = "%s %s\nStock %d%s" % [size.capitalize(),{"isr":"ISR","fpv":"FPV","fiber":"Fiber"}[role],stock," · 1 up" if second else (" · L%d" % required_level if locked else "")]
+			button.disabled = locked or world.forces.launch_error(lead.id,role,size) != ""
 		button.tooltip_text = "%s · %ds · stock %d" % [spec.name,spec.seconds,int(world.economy.stockpiles.get(spec.stock,0))]
 
 # Squads behind the selection (a selected drone stands for its squad).
@@ -3575,7 +3606,7 @@ func _selected_squads() -> Array:
 	for id: String in world.selected_units():
 		var unit: Dictionary = units.get(id,{})
 		if unit.get("drone_role","") != "": unit = units.get(unit.get("operator",""),{})
-		if unit.get("has_drone",false) and not squads.has(unit): squads.append(unit)
+		if _is_squad(unit) and not squads.has(unit): squads.append(unit)
 	return squads
 
 func _update_auto_search() -> void:
@@ -3638,7 +3669,7 @@ func resume_search() -> void:
 	refresh()
 
 func go_to_drone(role: String) -> void:
-	var drone: String = _drone_lead().get("drones",{}).get(role,"")
+	var drone: String = _drone_lead(role).get("drones",{}).get(role,"")
 	if not world.player_units().has(drone):
 		return
 	world.focus = World.to_metres(world.player_units()[drone].position)
@@ -4420,6 +4451,19 @@ func _update_train() -> void:
 
 func _update_drone_unit() -> void:
 	var lead := _lead()
+	for what: String in ["jammer","marsupial"]:
+		if not drone_buttons.has("drop_"+what): continue
+		var error: String = DroneTech.drop_error(world.forces,lead.id,what)
+		drone_buttons["drop_"+what].text = "Drop jammer" if what == "jammer" else "Drop 2 FPV"
+		drone_buttons["drop_"+what].disabled = error != ""
+		drone_buttons["drop_"+what].tooltip_text = error if error != "" else ("Shoots down enemy small drones for 30 s. Uses one small ISR drone." if what == "jammer" else "Releases two small attack drones from stock.")
+	if lead.drone_role == "jammer":
+		title.text = "Jammer drone  (%s)" % lead.id
+		detail.text = "Jamming · %ds left" % ceili(lead.time_left)
+		detail.tooltip_text = "Hovers in place and shoots down enemy small drones."
+		drone_buttons["return"].text = "Return"
+		drone_buttons["return"].disabled = true
+		return
 	var spec: Dictionary = world.forces.drone_spec(lead.drone_role,lead.get("drone_size","small"))
 	title.text = "%s  (%s)" % [spec.name,lead.id]
 	detail.text = "%s · %ds flight left" % ["Returning" if lead.mode == "returning" else ("Searching" if lead.has("search") else "Out"),ceili(lead.time_left)]

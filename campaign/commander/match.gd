@@ -61,7 +61,7 @@ const RED_SITES := [{"id":"north_wall","position":Vector2(870,250),"works":["wal
 # Chain provided by the "air_base" option (offsets from RED_HOME): Iron Mine -> Steel Mill, Oil Well -> Refinery.
 # Every building a commander may construct with a Bulldozer (build_structure); one of each per side.
 const STRUCTURE_KINDS := ["barracks","gold_mine","vehicle_factory","embassy","uav_factory","artillery_factory","iron_mine","steel_mill",
-	"rare_earth_mine","chip_factory","oil_well","refinery","munitions_foundry","antiair_battery","helo_factory","air_factory"]
+	"rare_earth_mine","chip_factory","oil_well","refinery","munitions_foundry","antiair_battery","helo_factory","air_factory","research_facility"]
 # Matched experiment starting conditions (user, 2026-11-19), applied identically to both sides. Every side also has its
 # Construction Center; "current" is the normal new-game start (starting_gold setting, one infantry, one Bulldozer).
 const CONDITIONS := {
@@ -619,6 +619,32 @@ func _red_economy_view(side := "red") -> Dictionary:
 		vehicle_factories.append({"id":building.id,"level":level,"operational":producer.operational(building.id),
 			"upgrade_error":producer.logistics_upgrade_error(building.id,bank),"upgrade_cost":Production.logistics_upgrade_spec(level).gold,"upgrade_seconds":Production.logistics_upgrade_spec(level).seconds,
 			"materials":{"steel":Production.logistics_upgrade_spec(level).steel,"semiconductor_chips":Production.logistics_upgrade_spec(level).semiconductor_chips}})
+	var res_state = forces.research.get(side)
+	var research_info := {}
+	if res_state != null:
+		var projects := []
+		for pid: String in res_state.NODES:
+			var node: Dictionary = res_state.NODES[pid]
+			projects.append({"id":pid,"name":node.name,"branch":node.get("branch","Infantry"),"tier":int(node.tier),
+				"requires":str(node.requires),"cost":res_state.cost(pid),"progress":float(res_state.progress.get(pid,0.0)),
+				"completed":res_state.has(pid),"error":res_state.project_error(pid)})
+		var roster: Dictionary = forces._enemies if side == "red" else forces._units
+		var equip_offers := []
+		var free_snipers := []
+		for uid: String in roster:
+			var u: Dictionary = roster[uid]
+			if u.get("variant","") == "sniper_team" and str(u.get("sniper_host","")) == "":
+				free_snipers.append(uid)
+			if u.get("kind","") != "rifle": continue
+			var items := []
+			for item: String in res_state.ITEMS:
+				if forces.equipment_error(uid,item) == "":
+					items.append({"item":item,"price":forces.equipment_price(u,item)})
+			if not items.is_empty():
+				equip_offers.append({"unit":uid,"items":items,"equipped":forces.equipment_items(u)})
+		research_info = {"operational":not forces.research_buildings(side).is_empty(),"active":res_state.active,
+			"combat_score":res_state.combat_score,"completed":res_state.completed.keys(),
+			"projects":projects,"equipment":equip_offers,"free_snipers":free_snipers}
 	return {"gold":bank.gold,"baseline_per_second":mining.baseline_rate(producer),"base_income_per_second":bank.income_per_minute/60.0,
 		"mining":{"miner_load_per_second":Mining.LOAD_RATE,"miner_ore_per_second":Mining.ORE_RATE,"miner_trip_capacity":Mining.CAPACITY,
 			"full_rate_miners_per_deposit":Mining.FULL_MINERS,"extra_miner_loss":Mining.CROWD_LOSS,
@@ -630,7 +656,7 @@ func _red_economy_view(side := "red") -> Dictionary:
 			"staffed":producer.staffed_workers(),"available":producer.available_population(bank),
 			"subsidize_remaining":bank.subsidize_remaining,"subsidize_cost":bank.subsidize_cost(),
 			"subsidize_seconds":bank.subsidize_duration(),"subsidize_error":bank.subsidize_error(producer)},
-		"uav_factories":factories,"vehicle_factories":vehicle_factories,
+		"uav_factories":factories,"vehicle_factories":vehicle_factories,"research":research_info,
 		"catalogue":catalogue,"structures":structures,"deposits":deposits,"stockpiles":bank.stockpiles.duplicate(),
 		"trade":{"embassy":embassy,"suppliers":suppliers,"trucks":trucks.size(),
 			"idle_trucks":trucks.filter(func(t): return t.delivery_state == "idle").size()}}
@@ -655,6 +681,7 @@ static func structure_facts(kind: String) -> Dictionary:
 			int(Data.SETTINGS.get("munitions_chips",1)),int(Data.SETTINGS.get("munitions_fuel",1)),int(Data.SETTINGS.get("munitions_seconds",30.0))]
 		"antiair_battery": effect = "Fixed anti-air defence; placing it uses 1 Advanced Munitions"
 		"embassy": effect = "Enables trade negotiation with suppliers"
+		"research_facility": effect = "Generates 1 research point/s while staffed; unlocks technology research"
 	if spec.get("includes","") != "":
 		effect += ("; " if effect != "" else "")+"includes one %s" % Data.PRODUCTS[spec.includes].name
 	if effect != "":

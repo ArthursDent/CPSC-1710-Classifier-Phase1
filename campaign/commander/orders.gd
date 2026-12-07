@@ -44,9 +44,11 @@ const World = preload("res://shared/world.gd")
 const Breaching = preload("res://campaign/breaching.gd")
 const Production = preload("res://campaign/production.gd")
 const Formations = preload("res://campaign/formations.gd")
+const Research = preload("res://campaign/research.gd")
 
 const TYPES := ["scout_area","attack_objective","defend_position","withdraw","hold","build_unit","build_work","trade","launch_uav","return_to_base","land","board","unload","build_structure",
-	"subsidize_birthrate","allocate_uav","upgrade_uav_factory","upgrade_vehicle_factory","lay_guns","recover_guns","fire_mission","breach","build_pipeline","paradrop","flank"]
+	"subsidize_birthrate","allocate_uav","upgrade_uav_factory","upgrade_vehicle_factory","lay_guns","recover_guns","fire_mission","breach","build_pipeline","paradrop","flank",
+	"select_research","equip_unit","attach_sniper"]
 const MOVES := ["scout_area","attack_objective","defend_position","withdraw","hold"]
 const UNAVAILABLE := {} # Order types the faction cannot use at all.
 const RED_WORKS := ["wall","bunker","trench"]
@@ -238,6 +240,18 @@ static func available(observation: Dictionary) -> Dictionary:
 				deals.append({"action":"negotiate_export","supplier":supplier.supplier,"cost":{"gold":float(supplier.get("export_fee",0.0))},"resource":supplier.resource})
 		legal.append({"type":"trade","actions":deals,"constraints":"Import needs an agreement and a delivery truck; paid cargo is lost if blue destroys the truck"})
 	# Economy policy: Subsidize Birthrate and UAV manufacturing.
+	var research: Dictionary = economy.get("research",{})
+	if not research.is_empty():
+		if research.get("operational",false):
+			var open_projects: Array = research.get("projects",[]).filter(func(p): return p.error == "")
+			if not open_projects.is_empty():
+				legal.append({"type":"select_research","projects":open_projects})
+		var equip_offers: Array = research.get("equipment",[])
+		if not equip_offers.is_empty():
+			legal.append({"type":"equip_unit","offers":equip_offers})
+		var free_snipers: Array = research.get("free_snipers",[])
+		if not free_snipers.is_empty():
+			legal.append({"type":"attach_sniper","units":free_snipers})
 	var population: Dictionary = economy.get("population",{})
 	if not population.is_empty():
 		var sub_err: String = population.get("subsidize_error","")
@@ -474,6 +488,35 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 					return "%s is not an offered %s site" % [site,item.kind]
 				return item.error
 		return "Cannot build %s" % order.get("kind","")
+	if type == "select_research":
+		var res: Dictionary = observation.own.economy.get("research",{})
+		if res.is_empty() or not res.get("operational",false):
+			return "Needs an operational Research Facility"
+		var project: String = str(order.get("project",""))
+		if project == "":
+			return ""
+		for p: Dictionary in res.get("projects",[]):
+			if p.id == project:
+				return p.error
+		return "Unknown technology %s" % project
+	if type == "equip_unit":
+		var given: Array = order.get("units",[]) if order.get("units",[]) is Array else []
+		if given.size() != 1:
+			return "equip_unit needs exactly one unit"
+		var item: String = str(order.get("item",""))
+		if not Research.ITEMS.has(item):
+			return "Unknown equipment %s" % item
+		for offer: Dictionary in observation.own.economy.get("research",{}).get("equipment",[]):
+			if offer.unit == given[0] and offer.items.any(func(e): return e.item == item):
+				return ""
+		return "Cannot equip %s on %s" % [item,given[0]]
+	if type == "attach_sniper":
+		var given: Array = order.get("units",[]) if order.get("units",[]) is Array else []
+		if given.size() != 1:
+			return "attach_sniper needs exactly one sniper team"
+		if given[0] in observation.own.economy.get("research",{}).get("free_snipers",[]):
+			return ""
+		return "%s is not an unattached sniper team" % given[0]
 	if type == "subsidize_birthrate":
 		var pop: Dictionary = observation.own.economy.get("population",{})
 		if pop.is_empty():
@@ -646,6 +689,12 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 				error = _pipeline(id,order,side,forces,time)
 			"build_structure":
 				error = _structure(id,order,observation,side,forces,time)
+			"select_research":
+				error = forces.select_research(faction,str(order.get("project","")))
+			"equip_unit":
+				error = forces.purchase_equipment(order.units[0],str(order.get("item","")))
+			"attach_sniper":
+				error = forces.attach_nearest_sniper_squad(order.units[0])
 			"subsidize_birthrate":
 				if side.get("economy") == null or not side.economy.subsidize_birthrate(side.get("production")):
 					error = side.economy.subsidize_error(side.get("production")) if side.get("economy") != null else "No economy"

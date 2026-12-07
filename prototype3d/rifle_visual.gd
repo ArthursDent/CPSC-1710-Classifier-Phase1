@@ -28,6 +28,7 @@ var clip_time := 0.0
 var fire_remaining := 0.0
 var last_shot_count := 0
 var operator_role := false
+var controlling := false # An operator with a drone up: walks head-down over the controller.
 var canopy: Node3D # The parachute while the company is under canopy.
 var landing_remaining := 0.0 # Seconds left of the para_land clip after touchdown.
 
@@ -73,7 +74,7 @@ func _clip_name(moving: bool, firing: bool) -> String:
 		if firing: return "fire_heavy"
 		return "run_heavy" if moving else "idle_heavy"
 	if operator_role:
-		return "run" if moving else "idle"
+		return ("walk_control" if controlling else "run") if moving else "idle"
 	if firing:
 		return "fire_rifle"
 	return "run_rifle" if moving else "idle_rifle"

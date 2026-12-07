@@ -1,5 +1,6 @@
 """Tech-tree clips for the rifleman rig: prone_deploy / prone_aim / prone_fire / prone_up (machine gun and sniper
-rifle; grip ends 0.26 m above ground, matching their bipods) and rope_slide (fast-rope, rope 0.28 m in front).
+rifle; grip ends 0.26 m above ground, matching their bipods) rope_slide (fast-rope, rope 0.28 m in front)
+and walk_control (walking while flying a drone).
 
 Exec'd by rifleman_setup.py after paratrooper_clips_build.py, in the same namespace: reuses its aim / leg_ik / pose /
 key_idle / new_action helpers. Armature space = world: front -Y, up +Z.
@@ -116,6 +117,31 @@ for frame, sway in ((0, 0.0), (12, 1.0), (24, 0.0)):
         aim(f"UpperLeg_{tag}", thigh)
         aim(f"LowerLeg_{tag}", shin)
         aim(f"Foot_{tag}", (-side * 0.5, -0.8, -0.3))
+    key_pose(frame)
+
+# walk_control (Mobile Ground Control Station): a slow walk, controller held in both hands, eyes on the screen.
+new_action("walk_control")
+PREV.clear()
+for frame in range(0, 33, 4):
+    t = 2 * math.pi * frame / 32
+    rest_pose()
+    rig.pose.bones["Hips"].location = (0, -0.045 + 0.015 * math.cos(2 * t), 0)
+    aim("Spine", (0, -0.06, 1))
+    aim("Chest", (0, -0.12, 1))
+    aim("Neck", (0, -0.45, 1))
+    aim("Head", (0, -0.55, 0.85))
+    for tag, side in LEGS.items():
+        phase = t + (0 if tag == "R" else math.pi)
+        bpy.context.view_layer.update()
+        hip = rig.pose.bones[f"UpperLeg_{tag}"].head.copy()
+        ankle = Vector((side * 0.11, 0.19 * math.cos(phase), 0.09 + 0.09 * max(0.0, -math.sin(phase))))
+        thigh, shin = leg_ik(tag, hip, ankle)
+        aim(f"UpperLeg_{tag}", thigh)
+        aim(f"LowerLeg_{tag}", shin)
+        aim(f"Foot_{tag}", (0, -1, -0.45))
+    grip = Vector((-0.1, -0.3, 1.16))
+    arm_ik("R", grip - SOCKET_OFFSET, AIM["R"].to_3x3(), (-1, 0.5, -0.8))
+    arm_ik("L", grip - SOCKET_OFFSET + Vector((0.2, 0, 0)), AIM["L"].to_3x3(), (1, 0.5, -0.8))
     key_pose(frame)
 
 ad.action = bpy.data.actions["idle_rifle"]

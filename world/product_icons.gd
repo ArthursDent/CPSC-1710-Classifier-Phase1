@@ -317,13 +317,17 @@ static func _draw(product: String) -> Image:
 			_rect(image,Rect2i(9,9,27,4),METAL)
 			_rect(image,Rect2i(32,8,5,6),SIGNAL)
 			_rect(image,Rect2i(17,13,3,5),Color("#819362"))
-		"ew_vehicle":
+		"ew_vehicle", "mobile_radar":
 			_rect(image,Rect2i(4,21,32,8),Color("#657165"))
 			_rect(image,Rect2i(23,14,10,8),Color("#737e71"))
 			_circle(image,Vector2(11,30),4,Color("#15181a"))
 			_circle(image,Vector2(29,30),4,Color("#15181a"))
 			_rect(image,Rect2i(13,11,2,10),Color("#c9d6d9"))
 			_rect(image,Rect2i(8,8,12,2),Color("#c9d6d9"))
+			if product == "mobile_radar":
+				_circle(image,Vector2(14,10),8,SIGNAL)
+				_circle(image,Vector2(14,10),5,BG)
+				_rect(image,Rect2i(13,9,9,2),METAL)
 		# Engineer works (engineer build bar).
 		"trench":
 			_rect(image,Rect2i(3,11,34,20),Color("#796747"))

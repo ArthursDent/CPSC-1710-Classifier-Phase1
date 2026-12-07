@@ -34,7 +34,7 @@ GLBs reference the six existing PNGs through relative external image URIs. Embed
 
 The completed scenery integration preserves the existing seeded instance positions, density, near/far cutoffs, chunking, visibility, shadows and Terrain3D height/picking. Normalize both LODs with the same near-mesh height/extent so switching distance does not rescale the asset. Share material resources by role across variants. Bounds, roads, passability and collision remain simulation-owned. Cliff/ridge placement must keep the entire silhouette within mountain ground.
 
-The normal-world integration passed 14 focused suites and the six-view rendered performance gate. See `planning/terrain-scenery-handoff.md` for measured results and limits. River and bridge placement remain deferred by the user.
+The normal-world integration passed 14 focused suites and the six-view rendered performance gate. See `planning/archive/terrain-scenery-handoff.md` for measured results and limits. River and bridge placement remain deferred by the user.
 
 **River addition:** five compatible near/far river modules are staged in `../river_kit/`; see its `SOURCE.md`. The combined library now contains 29 models / 58 meshes, totals 1,078,084 GLB bytes and shares seven existing PNGs. Combined isolated import checks pass with zero failures; the runtime material cache must enable vertex tint on 58 imported surfaces. The original twenty scenery assets described above are unchanged.
 

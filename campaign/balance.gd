@@ -24,13 +24,14 @@ const PATH := "res://balance/RTS Buildout.xlsx"
 
 # Block titles and row names, normalised by key(), mapped to game ids.
 const UNIT_TITLES := {
+	"mobileradar":"mobile_radar",
 	"sniperteam":"sniper_team",
 	"infantry":"infantry", "commander":"commander", "droneinfantry":"drone_infantry", "engineerinfantry":"engineer",
 	"technical":"technical", "technicalvehicle":"technical", "unarmoredtechnical":"technical",
 	"engineertechnical":"engineer_technical", "engineertechnicalvehicle":"engineer_technical",
 	"antiarmortechnical":"anti_armor", "antiarmortechnicals":"anti_armor",
 	"bmp2":"bmp2", "armoredpersonnelcarrier":"apc", "chinookcargohelicopter":"chinook", "chinook":"chinook",
-	"c130transportaircraft":"c130", "c130":"c130", "apacheattackhelicopter":"apache", "apache":"apache", "fa18strikefighter":"f18", "fa18hornet":"f18", "f18":"f18", "apc":"apc", "bradley":"bradley", "bradleyfightingvehicle":"bradley",
+	"c130transportaircraft":"c130", "c130":"c130", "mh6littlebird":"little_bird", "littlebird":"little_bird", "apacheattackhelicopter":"apache", "apache":"apache", "fa18strikefighter":"f18", "fa18hornet":"f18", "f18":"f18", "apc":"apc", "bradley":"bradley", "bradleyfightingvehicle":"bradley",
 	"abrams":"abrams", "abramstank":"abrams",
 	"bulldozer":"bulldozer", "constructionbulldozer":"bulldozer",
 	"miner":"miner", "minervehicle":"miner", "miningunit1":"miner",
@@ -56,7 +57,14 @@ const BUILDING_NAMES := {"barracks":"barracks", "vehiclefactory":"vehicle_factor
 const SETTING_TABS := ["gameplaceholders","globalsettings"]
 static var setting_rows := {} # setting id -> "Tab!A<row>" where the last load read it
 const SETTING_LABELS := {
+	"mobileradarresearchrp":"research_mobile_radar_cost", "mobileradarsightmultiplier":"mobile_radar_sight_multiplier", "mobileradarreportdurations":"mobile_radar_report_seconds",
+	"littlebirdresearchrp":"research_little_bird_cost","helicopterewresearchrp":"research_helicopter_ew_cost","napoftheearthflightresearchrp":"research_nap_of_the_earth_cost","jetpayloadresearchrp":"research_jet_payload_cost","jetsurvivabilityresearchrp":"research_jet_survivability_cost",
 	"woodlandmobilityresearchrp":"research_woodland_mobility_cost",
+	"vehiclescoutdroneresearchrp":"research_vehicle_scout_cost",
+	"chinookvehicletransportresearchrp":"research_vehicle_airlift_cost",
+	"activedronedefenseresearchrp":"research_drone_defense_cost",
+	"yoyoopsresearchrp":"research_yoyo_cost","eyeseverywhereresearchrp":"research_eyes_cost","gpshardeneddronesresearchrp":"research_gps_hardened_cost","mobilegroundcontrolstationresearchrp":"research_ground_control_cost","improvedthermalsresearchrp":"research_thermals_cost","radiorelayisrresearchrp":"research_radio_relay_cost","thermobaricchargesresearchrp":"research_thermobaric_cost","airbornejammerresearchrp":"research_air_jammer_cost","fiberfpvresearchrp":"research_fiber_fpv_cost","marsupialresearchrp":"research_marsupial_cost",
+	"vehicledronedefenserangem":"vehicle_drone_defense_range_m","vehicledronedefenseintervals":"vehicle_drone_defense_seconds","vehicledronedefensehitchance":"vehicle_drone_defense_hit_pct",
 	"sniperteamcostg":"equipment_sniper_cost",
 	"researchoutputrps":"research_output",
 	"machinegunresearchrp":"research_machine_gun_cost","shocktroopresearchrp":"research_shock_cost","raiderresearchrp":"research_raider_cost",
@@ -137,6 +145,7 @@ const SETTING_LABELS := {
 	"aircraftrepairtimes":"aircraft_repair_seconds", "aircraftrearmtimes":"aircraft_rearm_seconds",
 	"chinookinfantrycapacity":"chinook_capacity", "apcinfantrycapacity":"apc_capacity",
 	"c130fuelmultiplier":"air_c130_fuel", "c130infantrycapacity":"c130_capacity",
+	"littlebirdfuelmultiplier":"air_little_bird_fuel", "littlebirdinfantrycapacity":"little_bird_capacity",
 	"paradropdescenttimes":"paradrop_descent_seconds", "paradropcompanyspacingm":"paradrop_spacing_m",
 	"startingpopulation":"population_start", "startingworkingagepopulation":"population_working_start",
 	"populationgrowthpermin":"population_growth", "buildingstaffrequired":"building_staff",

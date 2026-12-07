@@ -1,6 +1,6 @@
 # Milestone backlog
 
-Preserved from the 2026-11-25 handoff. Historical status notes and completed items remain for reference; they do not select current work. Later approved decisions supersede older requests (including ranges, buildings and formations). Start with [the active handoff](M1.md); consult the [dated history](M1-history-20261125.md) before reviving an old item. Do not treat an old pending check as a new priority.
+Preserved from the 2026-11-25 handoff. Historical status notes and completed items remain for reference; they do not select current work. Later approved decisions supersede older requests (including ranges, buildings and formations). Start with [the active handoff](M1.md); consult the [dated history](archive/M1-history-20261125.md) before reviving an old item. Do not treat an old pending check as a new priority.
 
 ## Backlog
 

@@ -13,6 +13,7 @@ static func receivers(forces, drone: Dictionary) -> Array:
 	return result
 
 static func step(delta: float, forces) -> void:
+	forces.step_radar_reports(delta)
 	for id: String in forces.ew_reports.keys():
 		forces.ew_reports[id].remaining -= delta
 		if forces.ew_reports[id].remaining <= 0:

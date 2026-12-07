@@ -183,6 +183,7 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 	var orders := _policy(observation,budget,notes)
 	orders.append_array(_trade(observation,budget,notes))
 	orders.append_array(_structures(observation,budget,notes))
+	orders.append_array(_research(observation,budget,notes))
 	orders.append_array(_works(observation,budget,notes))
 	var vehicle_level := 1
 	for product: String in personality.mix:
@@ -437,6 +438,77 @@ func _drones(observation: Dictionary, notes: Array) -> Array:
 	return out
 
 # Trigger Subsidize Birthrate when working-age population runs low and surplus Gold allows.
+func _research(observation: Dictionary, budget: Array, notes: Array) -> Array:
+	var out := []
+	var econ: Dictionary = observation.own.economy
+	var res: Dictionary = econ.get("research",{})
+	if res.is_empty():
+		return out
+	# 1. Build a Research Facility once basic production is online and budget comfortably covers it.
+	var buildings: Array = econ.get("buildings",[])
+	var has_facility := buildings.any(func(b): return b.kind == "research_facility")
+	var has_prod := buildings.any(func(b): return b.kind in ["barracks","vehicle_factory","uav_factory"] and float(b.get("build_remaining",0.0)) <= 0.0)
+	if not has_facility and has_prod:
+		var builders: Array = observation.own.units.filter(func(u): return u.role == "builder" and not u.moving and u.order.get("type","") != "build_structure")
+		if not builders.is_empty():
+			for s: Dictionary in econ.get("structures",[]):
+				if s.kind == "research_facility" and s.error == "" and budget[0] >= float(s.cost) + 120.0:
+					out.append({"type":"build_structure","units":[builders[0].id],"kind":"research_facility"})
+					budget[0] -= float(s.cost)
+					notes.append("Build Research Facility.")
+					break
+	# 2. Keep research active across the whole tree, prioritizing the personality's branch then cheapest open node.
+	if res.get("operational",false) and str(res.get("active","")) == "":
+		var open_by_id := {}
+		for p: Dictionary in res.get("projects",[]):
+			if p.error == "":
+				open_by_id[p.id] = p
+		if not open_by_id.is_empty():
+			var focus: String = str(personality.get("focus",""))
+			var pref: Array = []
+			if focus == "drones":
+				pref = ["yoyo","eyes","gps_hardened","thermals","radio_relay","thermobaric","ground_control","fiber_fpv","air_jammer","marsupial"]
+			elif focus == "armor" or personality.name == "turtle":
+				pref = ["woodland_mobility","drone_defense","vehicle_scout","mobile_radar","vehicle_airlift","machine_gun","shock","specialist","capacity"]
+			elif personality.get("air",false) or personality.get("transport",false):
+				pref = ["little_bird","jet_payload","helicopter_ew","nap_of_the_earth","jet_survivability","machine_gun","raider","fast_rope","airborne_drones","sniper","woodland_mobility","vehicle_scout","vehicle_airlift"]
+			else:
+				pref = ["machine_gun","shock","raider","grenades","cqb","specialist","capacity","sniper","woodland_mobility","drone_defense"]
+			var pick := ""
+			for pid: String in pref:
+				if open_by_id.has(pid):
+					pick = pid
+					break
+			if pick == "":
+				var best_cost := INF
+				for pid: String in open_by_id:
+					var c: float = float(open_by_id[pid].cost)
+					if c < best_cost:
+						best_cost = c
+						pick = pid
+			if pick != "":
+				out.append({"type":"select_research","project":pick})
+				notes.append("Research %s." % open_by_id[pick].name)
+	# 3. Equip eligible stopped infantry squads near a depot with unlocked items (machine gun, armour, grenades, javelin, stinger, sniper).
+	var item_order := ["machine_gun","body_armour","grenades","javelin","stinger","sniper"]
+	var equipped_count := 0
+	for offer: Dictionary in res.get("equipment",[]):
+		if equipped_count >= 2: break
+		var by_item := {}
+		for e: Dictionary in offer.items:
+			by_item[e.item] = float(e.price)
+		for item: String in item_order:
+			if by_item.has(item) and budget[0] >= by_item[item] + 80.0:
+				out.append({"type":"equip_unit","units":[offer.unit],"item":item})
+				budget[0] -= by_item[item]
+				equipped_count += 1
+				notes.append("Equip %s with %s." % [offer.unit,item])
+				break
+	# 4. Attach any unattached sniper teams to nearby infantry squads.
+	for tid: String in res.get("free_snipers",[]):
+		out.append({"type":"attach_sniper","units":[tid]})
+	return out
+
 func _policy(observation: Dictionary, budget: Array, notes: Array) -> Array:
 	var population: Dictionary = observation.own.economy.get("population",{})
 	if population.is_empty() or population.get("subsidize_error","") != "":

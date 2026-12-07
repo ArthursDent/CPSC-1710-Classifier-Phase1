@@ -4,6 +4,7 @@ extends SceneTree
 # one ISR and one explosive drone, and the explosive drone is consumed on impact.
 const Forces = preload("res://campaign/forces.gd")
 const Production = preload("res://campaign/production.gd")
+const Economy = preload("res://campaign/economy.gd")
 var failures := 0
 
 func check(ok: bool, message: String) -> void:
@@ -21,6 +22,8 @@ func run(f: Forces, seconds: float) -> void:
 		t += 0.25
 
 func _run() -> void:
+	vehicle_scout_rules()
+	drone_research_rules()
 	var f := Forces.new()
 	f.theatre = true
 	var at := Vector2(300,262)
@@ -126,3 +129,165 @@ func _run() -> void:
 	if failures == 0:
 		print("PASS: Drone Infantry launch, hold, one ISR and one explosive drone, strike and landing")
 	quit(1 if failures > 0 else 0)
+
+func vehicle_scout_rules() -> void:
+	var Research = preload("res://campaign/research.gd")
+	var research = Research.new()
+	check(research.select("vehicle_scout").contains("Woodland"),"Vehicle scout needs Woodland Mobility")
+	research.completed.woodland_mobility = true
+	check(research.select("vehicle_scout").contains("500 combat"),"Vehicle scout needs tier-two combat score")
+	research.combat_score = 500
+	check(research.select("vehicle_scout") == "","Vehicle scout starts after both gates")
+	research.step(90,1)
+	check(research.has("vehicle_scout"),"Vehicle scout completes at 90 RP")
+	for product: String in ["bradley","abrams"]:
+		for side: String in ["blue","red"]:
+			var f := Forces.new()
+			f.theatre = true
+			f.controlled_side = side
+			var bank := Economy.new()
+			bank.stockpiles.uas_small_isr = 1
+			if side == "blue": f.drone_economy = bank
+			else: f.red_drone_economy = bank
+			var at := Vector2(400,260)
+			var id: String = f.add_product(product,at) if side == "blue" else f.add_enemy_product(product,at)
+			var roster: Dictionary = f._units if side == "blue" else f._enemies
+			var vehicle: Dictionary = roster[id]
+			check(not f.can_operate_drones(vehicle) and f.launch_error(id,"isr").begins_with("Research"),"Unresearched "+side+" "+product+" cannot launch")
+			f.research[side].completed.vehicle_scout = true
+			check(f.can_operate_drones(vehicle) and not vehicle.get("unarmed",false),"Research enables existing armed "+product)
+			check(f.launch_drone(id,"fpv") == "" and f.launch_drone(id,"isr","medium") == "","Vehicle scout is small ISR only")
+			vehicle.destination = at+Vector2(10,0)
+			check(f.launch_error(id,"isr") == "Stop the squad to launch","Moving scout vehicle cannot launch")
+			vehicle.destination = null
+			var drone: String = f.launch_drone(id,"isr")
+			check(drone != "" and bank.stockpiles.uas_small_isr == 0 and roster[drone].operator == id,"Vehicle scout launch spends stock and links its operator")
+			check(roster[drone].mission_range == f.drone_spec("isr").range and roster[drone].time_left == f.drone_spec("isr").seconds,"Vehicle scout reuses small ISR range/endurance")
+			check(f.launch_drone(id,"isr") == "" and not f.submit_move(id,at+Vector2(10,0)),"One scout per formation; operating vehicle holds")
+			check(f.submit_move(drone,at+Vector2(20,0)),"Vehicle ISR accepts its own scout movement order")
+			f.step(1)
+			check(roster[drone].position.distance_to(at) > 0 and vehicle.position == at,"ISR flies ahead while its vehicle holds")
+			f.submit_move(drone,at+Vector2(200,0))
+			run(f,35)
+			var contact: String = f.add_enemy_product("technical",at+Vector2(202,0)) if side == "blue" else f.add_product("technical",at+Vector2(202,0))
+			var foes: Dictionary = f._enemies if side == "blue" else f._units
+			check(not f._can_see(vehicle,foes[contact]) and (f._visible.has(contact) if side == "blue" else f.red_sees(foes[contact])),"Vehicle scout shares contacts beyond its vehicle's own sight")
+			foes.erase(contact)
+			check(f.recall_drone(drone),"Vehicle ISR accepts recall")
+			run(f,40)
+			check(not roster.has(drone) and vehicle.drones.is_empty() and bank.stockpiles.uas_small_isr == 1,"Vehicle scout recovery clears link and returns stock")
+			check(f.submit_move(id,at+Vector2(10,0)),"Vehicle resumes movement after recovery")
+			vehicle.destination = null
+			vehicle.route = PackedVector2Array()
+			drone = f.launch_drone(id,"isr")
+			f._shoot_down_drone(roster[drone],roster,roster)
+			check(vehicle.drones.is_empty() and bank.stockpiles.uas_small_isr == 0,"Lost vehicle ISR clears link without refund")
+			check(f.launch_error(id,"isr").begins_with("No Small"),"Lost scout needs replacement stock")
+			bank.stockpiles.uas_small_isr = 1
+			drone = f.launch_drone(id,"isr")
+			roster[drone].time_left = 0
+			f._step_drones(0.1)
+			f._step_drones(0.1)
+			check(not roster.has(drone) and bank.stockpiles.uas_small_isr == 1,"Battery timeout returns the scout at its vehicle")
+			var unsupported: String = f.add_product("bmp2",at+Vector2(20,0)) if side == "blue" else f.add_enemy_product("bmp2",at+Vector2(20,0))
+			check(not f.can_operate_drones(roster[unsupported]) and f.launch_drone(unsupported,"isr") == "","Scout upgrade excludes other vehicle classes")
+
+# Drone research branch (planning/drone-research-decisions.md).
+func drone_research_rules() -> void:
+	var f := Forces.new()
+	f.theatre = true
+	var at := Vector2(300,262)
+	var squad := f.add_product("drone_infantry",at)
+	var second := f.add_product("drone_infantry",at+Vector2(30,0))
+	var done: Dictionary = f.research.blue.completed
+
+	check(f.launch_drone(squad,"fiber") == "","Fiber FPV needs its research")
+	for id: String in ["yoyo","eyes","ground_control","fiber_fpv","thermobaric","radio_relay"]: done[id] = true
+	var one := f.launch_drone(squad,"isr")
+	var two := f.launch_drone(squad,"isr")
+	check(one != "" and two != "" and f.launch_drone(squad,"isr") == "","Eyes Everywhere keeps exactly two ISR drones up")
+	var fiber := f.launch_drone(squad,"fiber")
+	check(fiber != "" and f._units[fiber].fiber and is_equal_approx(f._units[fiber].mission_range,300.0*0.75),"Fiber FPV launches with shorter range")
+	check(f._units[fiber].thermobaric,"Small attack drones carry the thermobaric charge")
+
+	check(f.submit_move(squad,at+Vector2(0,60)),"Ground Control lets the operator move with drones up")
+	var from: Vector2 = f._units[squad].position
+	f._advance(f._units[squad],1.0)
+	var slow: float = f._units[squad].position.distance_to(from)
+	var drones: Dictionary = f._units[squad].drones
+	f._units[squad].drones = {}
+	from = f._units[squad].position
+	f._advance(f._units[squad],1.0)
+	check(slow > 0.0 and absf(slow*2.0-f._units[squad].position.distance_to(from)) < 0.5,"It moves at half speed")
+	f._units[squad].drones = drones
+	f._units[squad].destination = null
+
+	# Radio relay: past normal range an attack drone stays out only near a friendly ISR drone.
+	var fpv := f.launch_drone(second,"fpv")
+	f._units[fpv].position = f._units[second].position+Vector2(400,0)
+	check(Forces.DroneTech.out_of_range(f,f._units[fpv],f._units[second],f._units),"Beyond range without a relay")
+	f._units[one].position = f._units[fpv].position
+	check(not Forces.DroneTech.out_of_range(f,f._units[fpv],f._units[second],f._units),"An ISR drone relays it")
+	f.lose_drone(fpv)
+	f.lose_drone(one)
+	check(not f._units[squad].drones.has("isr") and f._units[squad].drones.has("isr2"),"Losing a drone frees only its own slot")
+
+	# Yo-Yo: a searching ISR drone nearly out of time is relieved by the other squad.
+	check(f.start_search(two,Rect2(at-Vector2(40,40),Vector2(80,80))) == "","Second ISR searches")
+	f._units[two].time_left = 10.0
+	Forces.DroneTech.relieve(f)
+	var relief: String = f._units[second].drones.get("isr","")
+	check(relief != "" and f._units[relief].has("search"),"Another stopped drone unit takes over the area")
+
+	# Airborne jammer and marsupial from a large UAS Team's ISR drone.
+	var team := f.add_product("uas_team_large",at+Vector2(60,0))
+	var carrier := f.launch_drone(team,"isr","large")
+	check(Forces.DroneTech.drop(f,carrier,"jammer") == "Research Airborne Jammer","Jammer needs research")
+	done["air_jammer"] = true
+	done["marsupial"] = true
+	var before: int = f._units.size()
+	check(Forces.DroneTech.drop(f,carrier,"marsupial") == "" and f._units.size() == before+2 and f._units[team].drones.size() == 3,"Marsupial releases two attack drones")
+	check(Forces.DroneTech.drop(f,carrier,"marsupial") != "","Once per flight")
+	check(Forces.DroneTech.drop(f,carrier,"jammer") == "","Jammer drops")
+	var jammers: Array = f._units.values().filter(func(u): return u.drone_role == "jammer")
+	check(jammers.size() == 1 and not f.submit_move(jammers[0].id,at) and not f.recall_drone(jammers[0].id),"The jammer hovers where dropped")
+
+	# The jammer shoots down hostile small drones, except fiber ones; GPS hardening resists a quarter of shots.
+	var jammer: Dictionary = jammers[0]
+	var foe := f.add_product("drone_infantry",at+Vector2(70,0))
+	f._enemies[foe] = f._units[foe]
+	f._units.erase(foe)
+	f.research.red.completed["fiber_fpv"] = true
+	var wire := f.launch_drone(foe,"fiber")
+	f._enemies[wire].position = jammer.position
+	f._step_electronic_warfare(2.0)
+	check(f._enemies.has(wire),"Fiber drones ignore electronic warfare")
+	f.lose_drone(wire)
+	f.research.red.completed["gps_hardened"] = true
+	var survived := 0
+	for i in 200:
+		var target := f.launch_drone(foe,"fpv")
+		f._enemies[target].position = jammer.position
+		f._step_electronic_warfare(2.0)
+		if f._enemies.has(target):
+			survived += 1
+			f.lose_drone(target)
+	check(survived > 25 and survived < 75,"GPS hardening resists about a quarter of shots (%d/200)" % survived)
+	f._step_drones(31.0)
+	check(not f._units.has(jammer.id),"The jammer expires after 30 seconds")
+
+	# Thermals: infantry in woodland, seen by an ISR drone within half its sight.
+	var woods := Vector2.INF
+	for x in range(0,2000,5):
+		for y in range(0,2000,20):
+			if f._terrain(Vector2(x,y)) == "Woods":
+				woods = Vector2(x,y)
+				break
+		if woods != Vector2.INF: break
+	var eye: Dictionary = f._units[two]
+	eye.position = woods+Vector2(eye.sight*0.3,0)
+	var hidden := {"id":"T","kind":"rifle","position":woods}
+	var far_off: float = pow(eye.sight*0.3,2)
+	check(woods != Vector2.INF and not f._attached_sees(eye,hidden,far_off,true,eye.sight),"Woods hide infantry from ISR")
+	done["thermals"] = true
+	check(f._attached_sees(eye,hidden,far_off,true,eye.sight) and not f._attached_sees(eye,hidden,pow(eye.sight*0.7,2),true,eye.sight),"Thermals see them inside half sight")

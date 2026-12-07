@@ -6,8 +6,8 @@ extends Node3D
 const FPS := 24.0
 const STRIDE := 20 # floats per instance: transform 12, colour 4 (team tint), custom 4 (texture row)
 const CLIPS := ["idle_rifle","run_rifle","fire_rifle","idle_heavy","run_heavy","fire_heavy","idle","run","para_descent","para_land",
-	"throw_rifle","prone_deploy","prone_aim","prone_fire","prone_up","rope_slide"]
-const LOOPS := ["idle_rifle","run_rifle","idle_heavy","run_heavy","idle","run","para_descent","prone_aim","rope_slide"]
+	"throw_rifle","prone_deploy","prone_aim","prone_fire","prone_up","rope_slide","walk_control"]
+const LOOPS := ["idle_rifle","run_rifle","idle_heavy","run_heavy","idle","run","para_descent","prone_aim","rope_slide","walk_control"]
 const DIR := "res://assets/models/infantry/"
 const SOCKETS := ["Socket_Hand_R","Socket_Back"]
 

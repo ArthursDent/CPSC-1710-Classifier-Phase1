@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 126 # Vehicle woodland research; no migration.
+const VERSION := 131 # Mobile radar vehicles and faction firing-position reports; no migration.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces
@@ -37,6 +37,7 @@ static func snapshot(game) -> Dictionary:
 		"commander_best_kills": forces.commander_best_kills,
 		"trained_formations": game.trained_formations.duplicate(true),
 		"ew_reports": forces.ew_reports.duplicate(true),
+		"radar_reports": forces.radar_reports.duplicate(true),
 		"combat_rng": forces.combat_rng.state,
 		"work_sites": forces.work_sites.duplicate(true),
 		"retro_drills": forces.retro_drills.duplicate(true),
@@ -114,6 +115,7 @@ static func restore(game, data: Variant) -> String:
 	forces.commander_best_kills = int(data.get("commander_best_kills",0))
 	game.trained_formations = data.get("trained_formations",[]).duplicate(true)
 	forces.ew_reports = data.get("ew_reports",{}).duplicate(true)
+	forces.radar_reports = data.get("radar_reports",{"blue":{},"red":{}}).duplicate(true)
 	forces.combat_rng.state = data.combat_rng
 	forces.work_sites = data.work_sites.duplicate(true)
 	forces.retro_drills = data.get("retro_drills",[]).duplicate(true)

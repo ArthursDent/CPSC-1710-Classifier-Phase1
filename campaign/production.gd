@@ -534,7 +534,8 @@ func queue_error(id: String, product: String, gold: float, stockpiles: Dictionar
 		return "Unknown"
 	var building: Dictionary = buildings[id]
 	var spec: Dictionary = Data.PRODUCTS[product]
-	if spec.has("research") and research != null and not research.has(spec.research): return "Research Sniper Equipment"
+	if spec.has("research") and (research == null or not research.has(spec.research)):
+		return "Research Mobile Radar" if spec.research == "mobile_radar" else "Research Sniper Equipment"
 	if building.build_remaining > EPSILON:
 		return "Under construction"
 	if building.kind not in spec.get("buildings",[spec.building]):

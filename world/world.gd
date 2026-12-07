@@ -1107,6 +1107,10 @@ func hover_text(unit: Dictionary) -> String:
 		lines.append("Uphill ground fire: up to -%d%% hit chance" % roundi(Combat.ELEVATION_PROTECTION*100))
 	if unit.get("aircraft",false):
 		lines.append(aircraft_status(unit))
+	if Forces.AntiAir.drone_defense_enabled(unit,forces):
+		var cooldown: float = unit.get("drone_defense_cooldown",0.0)
+		lines.append("Active Drone Defense: "+("ready" if cooldown <= 0.0 else "%.1f s" % cooldown))
+	if unit.get("variant","") == "mobile_radar": lines.append("Radar range: %d m" % roundi(forces.radar_range(unit)*World.METRES_PER_UNIT))
 	return "\n".join(lines)
 
 # What a unit is doing, for the hover flag. An enemy shows only what can be seen: moving or not.
@@ -1359,7 +1363,9 @@ func _make_member(kind: String, index: int, hostile := false, variant := "") -> 
 			visual.phase_offset = index*0.073
 			member.add_child(visual)
 		"technical", "armored_car":
-			if VehicleModels.VARIANTS.has(variant) or (hostile and kind == "armored_car"):
+			if variant == "mobile_radar":
+				member.add_child(VehicleModels.build("ew_vehicle",hostile)) # Existing radar-dish vehicle art.
+			elif VehicleModels.VARIANTS.has(variant) or (hostile and kind == "armored_car"):
 				member.add_child(VehicleModels.build(variant,hostile))
 			else:
 				member.add_child(TechnicalVisual.new(variant if variant != "" else "technical",hostile))
@@ -1428,6 +1434,7 @@ func _create_view(unit: Dictionary, hostile := false, neutral := false) -> Dicti
 			var drone = member.get_child(0)
 			drone.size_class = unit.get("drone_size","small")
 			drone.role = unit.get("drone_role","isr")
+			drone.addons = _drone_addons(unit)
 		group.add_child(member)
 		members.append(member)
 	var ring := MeshInstance3D.new()
@@ -1572,6 +1579,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 	var at := World.to_metres(unit.position)
 	if unit.get("helicopter",false):
 		for passenger: Dictionary in unit.get("cargo",[]):
+			if Forces.is_vehicle_payload(passenger): continue
 			if unit.get("landed",false): _hover_cargo.erase(passenger.id)
 			else: _hover_cargo[passenger.id] = unit.id
 	var flying: bool = unit.kind == "large_drone" and not unit.get("landed",false)
@@ -1699,6 +1707,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			if not rope.is_empty(): walking = _rope_member(member,visual,rope,i,group_to,yaw) or moving
 			visual.set_prone(visual.role in PRONE_ROLES and not walking and not inside and not para and rope.is_empty(),
 				maxf(1.0,3.0-float(unit.get("training",0.0))*10.0))
+			visual.controlling = not unit.get("drones",{}).is_empty()
 			visual.update_motion(walking,member.visible,0 if unit.kind == "mortar" else volleys,delta)
 		elif visual is TechnicalVisual and visual.player != null:
 			visual.update_motion(at+offset,member.visible,volleys,aim,delta)
@@ -1708,9 +1717,13 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			visual.update_motion(at+offset,member.visible,volleys,aim,delta)
 		elif visual is DroneVisual:
 			member.position.y += DRONE_HEIGHT
+			if unit.get("jammer_dropped",false): visual.release("jammer_mount")
+			if unit.get("marsupial_dropped",false): visual.release("marsupial_mount")
 			visual.animate(delta,true)
+			if unit.get("fiber",false): visual.trail(ground(unit.launch_origin,1.5))
 		elif visual is AircraftVisual:
 			if flying: member.position.y += DRONE_HEIGHT
+			visual.set_upgrades(forces.technology(unit,"jet_payload"),forces.technology(unit,"jet_survivability"),forces.technology(unit,"helicopter_ew"))
 			visual.animate(delta,flying)
 	view.ring.position.y = DRONE_HEIGHT if flying else 0.15
 	var meter := float(unit.get("suppression",0.0))
@@ -1720,6 +1733,20 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		if marker.visible:
 			var next_text := "▼ SUPPRESSED %d%%" % maxi(1,roundi(meter/5.0)*5)
 			if marker.text != next_text: marker.text = next_text
+
+# Drone research shown on the airframe (planning/tech-tree-art.md #11-15).
+func _drone_addons(unit: Dictionary) -> Array:
+	var size: String = unit.get("drone_size","small")
+	var result := []
+	if unit.get("drone_role","") == "isr":
+		if forces.technology(unit,"gps_hardened"): result.append("gps_hardened_"+size)
+		if forces.technology(unit,"radio_relay"): result.append("radio_relay_"+size)
+		if size != "small" and forces.technology(unit,"air_jammer") and not unit.get("jammer_dropped",false): result.append("jammer_mount_"+size)
+		if size == "large" and forces.technology(unit,"marsupial") and not unit.get("marsupial_dropped",false): result.append("marsupial_mount")
+	elif unit.get("drone_role","") == "fpv" and size == "small":
+		if unit.get("fiber",false): result.append("fiber_spool")
+		if unit.get("thermobaric",false): result.append("thermobaric_charge")
+	return result
 
 # Infantry equipment, shown on particular soldiers. Rules treat each item as squad-wide.
 const PRONE_ROLES := ["machine_gun","sniper","spotter","guard"]
@@ -2058,11 +2085,11 @@ func select_unit(id: String) -> void:
 # independent of camera or visibility. Drone operators intentionally also belong to their ground class.
 const CATEGORY_KEYS := {KEY_I:"infantry",KEY_C:"armor",KEY_D:"drones",KEY_R:"artillery",KEY_H:"aviation",KEY_B:"dozers"}
 
-static func unit_in_category(unit: Dictionary, category: String) -> bool:
+func unit_in_category(unit: Dictionary, category: String) -> bool:
 	match category:
 		"infantry": return unit.get("kind","") == "rifle"
 		"armor": return float(unit.get("armor",0.0)) > 0.0 and not unit.get("aircraft",false) and unit.get("drone_role","") == "" and not unit.has("artillery") and not unit.get("builder",false) and not unit.get("breacher",false) and not unit.get("miner",false) and not unit.get("cargo_truck",false) and unit.get("kind","") != "rifle" and not unit.get("structure",false)
-		"drones": return unit.get("has_drone",false) or unit.get("drone_role","") != ""
+		"drones": return forces.can_operate_drones(unit) or unit.get("drone_role","") != ""
 		"artillery": return unit.has("artillery")
 		"aviation": return unit.get("aircraft",false)
 		"dozers": return unit.get("builder",false)

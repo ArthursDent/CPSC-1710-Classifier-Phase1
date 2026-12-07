@@ -200,7 +200,7 @@ func _draw() -> void:
 	for contact: Dictionary in visible_enemy_positions():
 		if World.BOUNDS.has_point(contact.position):
 			_draw_enemy(theatre_to_local(contact.position))
-	for report: Dictionary in world.forces.ew_reports.values():
+	for report: Dictionary in world.forces.ew_reports.values()+world.forces.radar_reports[world.player_side()].values():
 		var radius: float = float(report.radius)/World.BOUNDS.size.x*rect.size.x
 		draw_arc(theatre_to_local(report.position),maxf(3,radius),0,TAU,32,Color("#dfabed"),1.5)
 	if Map.enabled and "capture_points" in world and world.capture_points != null:

@@ -1,6 +1,43 @@
 extends RefCounted
 
 const Data = preload("res://campaign/production_data.gd")
+const World = preload("res://shared/world.gd")
+
+static func drone_defense_enabled(unit: Dictionary, forces) -> bool:
+	if unit.get("helicopter",false) and not unit.get("landed",false) and forces.technology(unit,"helicopter_ew"):
+		return true
+	return unit.get("move_kind",unit.get("kind","")) in forces.FUEL_KINDS and not unit.get("aircraft",false) and unit.get("drone_role","") == "" and not unit.get("train",false) and not forces._neutrals.has(unit.get("id","")) and forces.technology(unit,"drone_defense")
+
+static func step_drone_defense(delta: float, forces) -> void:
+	var reach := maxf(0.0,float(Data.SETTINGS.vehicle_drone_defense_range_m))/World.METRES_PER_UNIT
+	var heli_reach := 120.0/World.METRES_PER_UNIT
+	for side: String in ["blue","red"]:
+		if not forces.research[side].has("drone_defense") and not forces.research[side].has("helicopter_ew"): continue
+		var shooters: Dictionary = forces._units if side == "blue" else forces._enemies
+		var targets: Dictionary = forces._enemies if side == "blue" else forces._units
+		for shooter: Dictionary in shooters.values():
+			if not drone_defense_enabled(shooter,forces) or shooter.hp <= 0.0: continue
+			var shooter_reach := heli_reach if shooter.get("helicopter",false) else reach
+			shooter["drone_defense_cooldown"] = maxf(0.0,float(shooter.get("drone_defense_cooldown",0.0))-delta)
+			if shooter.drone_defense_cooldown > 0.0 or shooter.get("disengage",false): continue
+			var best: Dictionary = {}
+			var nearest := INF
+			for target: Dictionary in targets.values():
+				if target.hp <= 0.0 or target.get("drone_role","") == "" or target.get("drone_size","small") != "small" or target.get("aircraft",false): continue
+				var distance: float = shooter.position.distance_to(target.position)
+				if distance > shooter_reach or distance >= nearest or not forces._can_see(shooter,target,true): continue
+				best = target
+				nearest = distance
+			if best.is_empty(): continue
+			shooter.drone_defense_cooldown = maxf(0.001,float(Data.SETTINGS.vehicle_drone_defense_seconds))
+			var hit: bool = forces.combat_rng.randf() < clampf(float(Data.SETTINGS.vehicle_drone_defense_hit_pct)/100.0,0.0,1.0)
+			forces.shots.append({"id":shooter.id,"from":shooter.position,"to":best.position,"side":side,"remaining":0.35,
+				"anti_air":true,"drone_defense":true,"hit":hit,"observed":side == "blue" or forces._visible.has(shooter.id)})
+			if not hit: continue
+			forces.credit_research_damage(best,float(best.hp),shooter.id)
+			best.hp = 0.0
+			forces._award_kill_xp(best,shooter.id,side == "blue")
+			forces._shoot_down_drone(best,targets,targets)
 
 static func sheet(unit: Dictionary) -> Dictionary:
 	if unit.get("sa7",false): return Data.SA7_UPGRADE.sheet
@@ -11,7 +48,7 @@ static func sheet(unit: Dictionary) -> Dictionary:
 # Manned aircraft (planning/air-units.md): the S300 and Anti-Air Battery engage every aircraft, the SA-7 helicopters only.
 static func can_hit(shooter: Dictionary, target: Dictionary) -> bool:
 	if target.get("aircraft",false):
-		return not shooter.get("sa7",false) or shooter.has("stinger_ammo") or target.get("variant","") in ["chinook","apache"]
+		return not shooter.get("sa7",false) or shooter.has("stinger_ammo") or target.get("variant","") in ["chinook","apache","little_bird"]
 	return target.get("drone_role","") != ""
 
 static func sight(unit: Dictionary) -> float:
@@ -22,6 +59,7 @@ static func sight(unit: Dictionary) -> float:
 # battery. Only airborne hostile UAVs are eligible, largest first then nearest.
 static func step(delta: float, forces) -> void:
 	if delta <= 0.0 or not is_finite(delta): return
+	step_drone_defense(delta,forces)
 	for side: String in ["blue","red"]:
 		var shooters: Array = forces._units.values() if side == "blue" else forces._enemies.values()
 		if side == "blue": shooters.append_array(forces._world_buildings.values())
@@ -55,11 +93,13 @@ static func step(delta: float, forces) -> void:
 			var launchers := 1 if shooter.get("sa7",false) else 4
 			var strength := clampf(float(shooter.hp)/maxf(0.001,float(shooter.max_hp)),0.0,1.0)
 			var amount := float(spec.attack)*launchers*strength*training
-			forces.credit_research_damage(best,amount,shooter.id)
-			best.hp -= amount
+			var evaded: bool = best.get("variant","") == "f18" and forces.technology(best,"jet_survivability") and forces.combat_rng.randf() < 0.5
 			if shooter.has("stinger_ammo"): shooter.stinger_ammo = maxi(0,int(shooter.stinger_ammo)-1)
 			forces.shots.append({"id":shooter.id,"from":shooter.position,"to":best.position,"side":side,"remaining":0.35,
-				"anti_air":true,"observed":side == "blue" or forces._visible.has(shooter.id)})
+				"anti_air":true,"evaded":evaded,"observed":side == "blue" or forces._visible.has(shooter.id)})
+			if evaded: continue
+			forces.credit_research_damage(best,amount,shooter.id)
+			best.hp -= amount
 			if best.hp <= 0.0:
 				forces._award_kill_xp(best,shooter.id,side == "blue")
 				forces._shoot_down_drone(best,targets,targets)

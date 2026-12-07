@@ -1,6 +1,6 @@
 # Terrain scenery integration record
 
-**Historical handoff, 2026-11-22.** This records that scenery integration slice only; its verification and save version **47** are not the current project state. The latest terrain/scenery changes and current review are tracked in [M1.md](M1.md). River and bridge remain staged for a future map, per the user's instruction. The parallel agent finished the formations deck and committed it through `f5dea97`; this integration preserved those rules and UI. Terrain3D, current river polygons/passability, roads, units, economy, and workbook data were unchanged in that slice.
+**Historical handoff, 2026-11-22.** This records that scenery integration slice only; its verification and save version **47** are not the current project state. The latest terrain/scenery changes and current review are tracked in [M1.md](../M1.md). River and bridge remain staged for a future map, per the user's instruction. The parallel agent finished the formations deck and committed it through `f5dea97`; this integration preserved those rules and UI. Terrain3D, current river polygons/passability, roads, units, economy, and workbook data were unchanged in that slice.
 
 ## Integrated into the normal world
 
@@ -41,4 +41,4 @@ The user first chose a fixed usable bridge crossing, then explicitly cancelled p
 
 The five river modules and bridge remain editable/exported assets only. River port checks pass for 22 LOD ports; bridge clearance checks pass in both LODs, including two Abrams at 1.65x fitting on a 14.4 m roadway with 1.86 m total margin. Source notes, manifests and preview renders live in their asset folders and `planning/media/terrain/library`. Future map integration needs separate crossing/routing/height/save decisions; do not place them here on a general continue request.
 
-**Original next action at the time:** player review of that scenery's appearance and FPS in normal play. The current review is tracked in [M1.md](M1.md). Keep river and bridge held for a future map; the formation playtest/tuning backlog is also tracked there.
+**Original next action at the time:** player review of that scenery's appearance and FPS in normal play. The current review is tracked in [M1.md](../M1.md). Keep river and bridge held for a future map; the formation playtest/tuning backlog is also tracked there.

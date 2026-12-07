@@ -136,7 +136,7 @@ For slice 1, enumerate catalogue entries and exceptions by product/capability, n
 
 ## Decision status before dependent work
 
-The interview preserved in the [2026-11-25 handoff history](M1-history-20261125.md) is authoritative. Read [M1.md](M1.md) for current implementation status and selected work. These decisions are already approved and must not be reopened as missing prerequisites:
+The interview preserved in the [2026-11-25 handoff history](archive/M1-history-20261125.md) is authoritative. Read [M1.md](M1.md) for current implementation status and selected work. These decisions are already approved and must not be reopened as missing prerequisites:
 
 - Permanent home sites; builder-home payment/asset credit; capture-completing unit determines mixed-group credit; boundary overlays and home labels.
 - Per-site population/working-age pools and birthrate subsidies, with no transfer ([population.md](population.md)); gold/materials, production and research remain local.

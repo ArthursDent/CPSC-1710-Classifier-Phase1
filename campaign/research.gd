@@ -3,7 +3,21 @@ extends RefCounted
 # Match-wide research: output goes straight into one project, never into a bank.
 const Data = preload("res://campaign/production_data.gd")
 const NODES := {
+	"mobile_radar":{"name":"Mobile Radar","branch":"Vehicles","tier":3,"requires":"drone_defense","cost":120,"effect":"Unlocks an unarmed radar vehicle at Vehicle Factory Level 2. Detects airborne aircraft and UAVs at 2.5 times normal sight, through terrain and smoke. Reports enemy artillery and mortar firing positions within radar range for 30 seconds; markers do not track guns."},
+	"yoyo":{"name":"Yo-Yo Ops","branch":"Drones","tier":1,"requires":"","cost":60,"effect":"A searching ISR drone nearly out of flight time is relieved by another stopped drone unit in range."},
+	"eyes":{"name":"Eyes Everywhere","branch":"Drones","tier":2,"requires":"yoyo","cost":90,"effect":"Drone units can keep two ISR drones up. Each uses one from stock."},
+	"gps_hardened":{"name":"GPS-Hardened Drones","branch":"Drones","tier":2,"requires":"yoyo","cost":90,"effect":"Each Electronic Warfare shot at your drone has a 25% chance to do nothing."},
+	"ground_control":{"name":"Mobile Ground Control Station","branch":"Drones","tier":3,"requires":"eyes","cost":120,"effect":"Drone units can move at half speed while their drones are up. They still stop to launch."},
+	"thermals":{"name":"Improved Thermals","branch":"Drones","tier":3,"requires":"eyes","cost":120,"effect":"ISR drones see infantry in woodland within half their sight radius."},
+	"radio_relay":{"name":"Radio Relay ISR","branch":"Drones","tier":3,"requires":"gps_hardened","cost":120,"effect":"An attack drone within 150 of a friendly ISR drone gets 50% more range."},
+	"thermobaric":{"name":"Thermobaric Charges","branch":"Drones","tier":3,"requires":"gps_hardened","cost":120,"effect":"Small attack drones deal 50% more damage to troops in trenches and bunkers."},
+	"air_jammer":{"name":"Airborne Jammer","branch":"Drones","tier":4,"requires":"radio_relay","cost":180,"effect":"Medium and large ISR drones drop a jammer that shoots down enemy small drones for 30 seconds. Uses one small ISR drone."},
+	"fiber_fpv":{"name":"Fiber-FPV","branch":"Drones","tier":4,"requires":"radio_relay","cost":180,"effect":"New small attack launch: immune to Electronic Warfare and Jammers, 25% shorter range."},
+	"marsupial":{"name":"Marsupial","branch":"Drones","tier":4,"requires":"thermobaric","cost":180,"effect":"A large ISR drone drops two small attack drones from stock, once per flight."},
 	"woodland_mobility":{"name":"Woodland Mobility","branch":"Vehicles","tier":1,"requires":"","cost":60,"effect":"Ground vehicles move twice as fast in woodland. Road and open-ground speeds are unchanged."},
+	"vehicle_scout":{"name":"Bradley/Abrams Scout Drone","branch":"Vehicles","tier":2,"requires":"woodland_mobility","cost":90,"effect":"Bradley and Abrams formations can launch one small ISR drone from stock. Stop to launch and remain stopped until it returns. Uses normal small ISR endurance, sight and range."},
+	"vehicle_airlift":{"name":"Chinook Vehicle Transport","branch":"Vehicles","tier":3,"requires":"vehicle_scout","cost":120,"effect":"A landed Chinook can carry one empty Technical, Anti-Armor Technical, Engineer Technical or EW Vehicle formation instead of troops. Land to unload; no heavy vehicles or nested cargo."},
+	"drone_defense":{"name":"Active Drone Defense","branch":"Vehicles","tier":2,"requires":"woodland_mobility","cost":90,"effect":"Ground vehicles automatically attempt to destroy one visible hostile small drone within 100 m every 2 seconds, with a 50% hit chance. No ammunition cost."},
 	"machine_gun":{"name":"Machine-Gun Attachment","tier":1,"requires":"","cost":60,"effect":"Purchase machine guns: +50% personnel damage after deploying."},
 	"shock":{"name":"Shock Troop Equipment","tier":2,"requires":"machine_gun","cost":90,"effect":"Purchase body armour: 10% less incoming infantry damage."},
 	"raider":{"name":"Raider Training","tier":2,"requires":"machine_gun","cost":90,"effect":"Infantry move 25% faster in woodland and can assault from helicopters."},
@@ -14,6 +28,11 @@ const NODES := {
 	"airborne_drones":{"name":"Airborne Drone Operations","tier":3,"requires":"raider","cost":180,"effect":"Drone Infantry can launch and recover small drones while aboard a hovering helicopter."},
 	"capacity":{"name":"Expanded Equipment Capacity","tier":4,"requires":"specialist","cost":240,"effect":"Each soldier can carry two different equipment items."},
 	"sniper":{"name":"Sniper Teams","tier":4,"requires":"airborne_drones","cost":240,"effect":"Recruit attachable three-person sniper teams: double rifle range and reduced detection until firing."},
+	"little_bird":{"name":"Little Bird","branch":"Aircraft","tier":1,"requires":"","cost":60,"effect":"Unlocks the fast Little Bird light helicopter at Helo Factory: carries 6 personnel."},
+	"helicopter_ew":{"name":"Helicopter EW","branch":"Aircraft","tier":2,"requires":"little_bird","cost":90,"effect":"Airborne helicopters automatically jam hostile small drones within 120 m every 2 seconds (50% hit chance)."},
+	"nap_of_the_earth":{"name":"Nap-of-the-Earth Flight","branch":"Aircraft","tier":2,"requires":"little_bird","cost":90,"effect":"Airborne helicopters cut enemy radar and sight detection distance in half."},
+	"jet_payload":{"name":"Jet Payload","branch":"Aircraft","tier":1,"requires":"","cost":60,"effect":"F/A-18 jets carry 2 additional bombs on underwing pylons."},
+	"jet_survivability":{"name":"Jet Survivability","branch":"Aircraft","tier":2,"requires":"jet_payload","cost":90,"effect":"F/A-18 jets carry ECM pods with a 50% chance to evade each surface-to-air shot."},
 }
 const GATES := [0,0,500,1500,3000]
 const ITEMS := {
