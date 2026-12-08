@@ -388,7 +388,7 @@ func _ready() -> void:
 	fog.pixels_per_meter = FOG_PIXELS_PER_METRE
 	fog.origin_m = World.to_metres(World.BOUNDS.position)
 	fog.size_px = Vector2i((World.to_metres(World.BOUNDS.size)*FOG_PIXELS_PER_METRE).ceil())
-	fog.max_alpha = 0.6
+	fog.max_alpha = 0.45 # ACES darkens shadows; keep known ground readable.
 	fog.fog_outside = false
 	add_child(fog)
 	if map_site_id == "": focus = World.to_metres(Vector2(240,280))
@@ -594,26 +594,29 @@ func _build_environment() -> void:
 	sky.sky_material = sky_material
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#c3cdd0")
-	environment.ambient_light_energy = 0.4
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY # Cool sky fill in the shadows.
+	environment.ambient_light_energy = 1.1
 	environment.fog_enabled = true
 	environment.fog_light_color = Color("#b7c9d3")
 	environment.fog_sun_scatter = 0.25
 	environment.fog_density = FOG_DENSITY
 	environment.fog_sky_affect = 0.0
-	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	environment.tonemap_exposure = 1.0
+	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+	environment.tonemap_exposure = 0.9
+	environment.tonemap_white = 6.0
+	environment.glow_enabled = true
+	environment.glow_hdr_threshold = 1.0 # Only flashes, fire and sun glints bloom.
+	environment.glow_intensity = 0.5
+	environment.glow_bloom = 0.0
 	environment.adjustment_enabled = true
-	environment.adjustment_contrast = 1.05
-	environment.adjustment_saturation = 1.1
+	environment.adjustment_saturation = 0.9 # ACES already deepens colour.
 	scene_environment = environment
 	world.environment = environment
 	add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-46,-28,0)
 	sun.light_color = Color("#ffe9c4")
-	sun.light_energy = 0.9
+	sun.light_energy = 1.0
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.shadow_blur = 1.6
@@ -2876,7 +2879,7 @@ func _rebuild_fog() -> void:
 	fog.pixels_per_meter = FOG_PIXELS_PER_METRE
 	fog.origin_m = World.to_metres(World.BOUNDS.position)
 	fog.size_px = Vector2i((World.to_metres(World.BOUNDS.size)*FOG_PIXELS_PER_METRE).ceil())
-	fog.max_alpha = 0.6
+	fog.max_alpha = 0.45 # ACES darkens shadows; keep known ground readable.
 	fog.fog_outside = false
 	add_child(fog)
 	set_fog(enabled)
