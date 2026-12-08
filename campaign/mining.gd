@@ -251,6 +251,13 @@ func order_capture(unit: Dictionary, deposit: Dictionary, forces) -> String:
 	unit["capture"] = deposit.id
 	return ""
 
+# A cancelled, decommissioned or destroyed building gives back the deposit it claimed (Gold Mines too).
+func release(building: Dictionary) -> void:
+	var deposit := deposit_by_id(str(building.get("claimed_deposit","")))
+	if not deposit.is_empty():
+		deposit.owner = ""
+		deposit.capture = 0.0
+
 # The unclaimed deposit of `resource` within `reach` of `at`, or {}.
 func free_deposit(resource: String, at: Vector2, reach := DEPOSIT_REACH) -> Dictionary:
 	for deposit: Dictionary in deposits:
@@ -359,6 +366,8 @@ static func output_factor(_economy) -> float:
 func step(delta: float, forces, production, economy, side := "blue", home := "", first := true) -> void:
 	if delta <= 0.0 or not is_finite(delta):
 		return
+	for lost: Dictionary in forces.lost_claims: release(lost)
+	forces.lost_claims.clear()
 	var earned := baseline_rate(production)*delta
 	economy.gold += earned
 	if side == "blue":

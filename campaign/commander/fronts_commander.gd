@@ -54,11 +54,6 @@ var fronts_name := ""
 # economy and production. Its factories are the Blue hub's; Blue learns only through its own sight.
 var blue_name := ""
 var start_preset := ""
-var _blue_last_decision := -100000
-var _blue_last_look := -100000
-var blue_request := {}
-var _blue_retry_after := 0
-var blue_annotation := ""
 var rejected := {"red":{},"blue":{}} # side -> reason -> count, for batches (tools/fronts_match.gd); not saved.
 
 static func names() -> Array:
@@ -296,9 +291,6 @@ func _defensive_sites(side: String, view: Dictionary) -> Array:
 			previous = site
 	return out
 
-func blue_observation() -> Dictionary:
-	return observation("blue",blue_knowledge,blue_orders)
-
 func _set_rallies(side := "red") -> void:
 	var point := staging(side)
 	var producer = red_production if side == "red" else production
@@ -331,83 +323,10 @@ func _start_blue(scripted) -> void:
 	_blue_ids = _red_units("blue").keys()
 	_set_rallies("blue")
 
-# The world steps Blue's economy, production and combat; this gives the scripted Blue its sight, order tracking and
-# decisions (match._blue_turn's work on the live clock, which advances several ticks a call).
-func advance(delta: float, world) -> void:
-	super(delta,world)
-	if blue_provider == null or result != "": return
-	if blue_provider is External:
-		_poll_blue_external(world)
-		if "budget limit:" in provider.last_error or "budget limit:" in blue_provider.last_error:
-			world.duel_paused = true
-			world.notify("Model budget limit reached. Battle paused; no further model requests.")
-			return
-	if tick-_blue_last_look >= KNOWLEDGE_TICKS:
-		_blue_last_look = tick
-		for id: String in blue_knowledge.update(forces,time()):
-			_blue_events.append({"kind":"first_contact","id":id,"time":time()})
-	blue_orders.track(forces,time())
-	for event: Dictionary in blue_orders.drain_events():
-		_blue_events.append({"kind":"order_"+event.status,"order":event.order,"type":event.type,"time":event.time})
-	for id: String in _blue_ids:
-		if not forces._units.has(id): _blue_events.append({"kind":"unit_lost","id":id,"time":time()})
-	_blue_ids = _red_units("blue").keys()
-	for id: String in blue_orders.queued.keys():
-		if not production.buildings.has(id):
-			blue_orders.building_lost(id,time())
-			_blue_events.append({"kind":"building_lost","id":id,"time":time()})
-	_blue_builders()
-	var scheduled := tick-_blue_last_decision >= DECISION_TICKS
-	var by_event := not _blue_events.is_empty() and tick-_blue_last_decision >= EVENT_GAP_TICKS
-	if blue_provider is External:
-		if blue_request.is_empty() and Time.get_ticks_msec() >= _blue_retry_after and (scheduled or by_event) and not targets("blue").is_empty():
-			_set_rallies("blue")
-			var seen := blue_observation()
-			var actions := Orders.available(seen,forces)
-			var context := {"match_id":match_id+"/blue","side":"blue","time":time(),"tick":tick,"decision":blue_decision,
-				"trigger":"tick" if scheduled else "event","events":_blue_events.duplicate(true)}
-			blue_request = {"observation":seen,"actions":actions,"context":context}
-			blue_provider.begin_decision(seen,actions,context)
-			_blue_last_decision = tick
-			_blue_events.clear()
-	elif (scheduled or by_event) and not targets("blue").is_empty():
-		_set_rallies("blue")
-		_decide_blue()
-		_blue_last_decision = tick
-
-func _poll_blue_external(world) -> void:
-	if blue_request.is_empty(): return
-	var choice: Dictionary = blue_provider.poll_decision()
-	if choice.is_empty(): return
-	blue_knowledge.update(forces,time())
-	var current := blue_observation()
-	var issued: Array = choice.get("orders",[])
-	var executions := []
-	for order: Dictionary in issued:
-		var done: Dictionary = blue_orders.execute(order,current,forces,time(),
-			{"production":production,"economy":game.economy,"diplomacy":blue_diplomacy,"mining":mining,"decision_observation":blue_request.observation})
-		executions.append(done)
-		if done.status == "rejected": _tally("blue","%s: %s" % [order.get("type",""),done.reason])
-	blue_provider.report(issued,executions)
-	blue_annotation = choice.get("annotation","")
-	if choice.get("meta",{}).has("error"):
-		world.notify("BLUE: "+blue_annotation)
-		_blue_retry_after = Time.get_ticks_msec()+10000
-	blue_decision += 1
-	blue_request.clear()
-
-func poll_pending(world) -> void:
-	_poll_external(world)
-	if blue_provider is External:
-		_poll_blue_external(world)
-
-# A Blue Bulldozer sent to build by an order works through the world's build queue (world.builder_workers).
-func _blue_builders() -> void:
-	_builders("blue") # Ends finished or lost projects (clears build_project).
-	for unit: Dictionary in forces._units.values():
-		var project: String = unit.get("build_project","")
-		if project != "" and unit.get("build_queue",[]).is_empty():
-			unit["build_queue"] = [project]
+func _prepare_blue() -> bool:
+	if targets("blue").is_empty(): return false
+	_set_rallies("blue")
+	return true
 
 func _decide_blue() -> void:
 	var seen := blue_observation()
@@ -421,21 +340,14 @@ func _decide_blue() -> void:
 	blue_decision += 1
 	_blue_events.clear()
 
-# The world reports units its Blue factories finish (world._commander_unit_built).
-func blue_unit_built(building: String, id: String) -> void:
-	if blue_provider == null: return
-	blue_orders.unit_built(building,id,time())
-	_built.blue += 1
-	_blue_events.append({"kind":"unit_built","id":id,"time":time()})
-
 func _tally(side: String, reason: String) -> void:
 	rejected[side][reason] = int(rejected[side].get(reason,0))+1
 
 func _record(key: String, row: Dictionary) -> void:
-	if key == "decisions" and row.get("side","red") == "red":
+	if key == "decisions":
 		var issued: Array = row.decision.orders
 		for i in issued.size():
-			if row.decision.executions[i].status == "rejected": _tally("red","%s: %s" % [issued[i].get("type",""),row.decision.executions[i].reason])
+			if row.decision.executions[i].status == "rejected": _tally(row.get("side","red"),"%s: %s" % [issued[i].get("type",""),row.decision.executions[i].reason])
 	super(key,row)
 
 func _step_economy(delta: float) -> void:
@@ -506,13 +418,8 @@ func restore_live(data: Dictionary) -> void:
 	scripted.restore_tactics(saved.tactics)
 	_start_blue(scripted)
 	blue_decision = saved.decision
-	blue_knowledge.reports = saved.knowledge.reports.duplicate(true)
-	blue_knowledge.visible.clear()
-	for id: String in saved.knowledge.visible: blue_knowledge.visible[id] = true
-	blue_orders.next_id = saved.orders.next_id
-	blue_orders.orders = saved.orders.orders.duplicate(true)
-	blue_orders.assigned = saved.orders.assigned.duplicate()
-	blue_orders.queued = saved.orders.queued.duplicate(true)
+	restore_knowledge(blue_knowledge,saved.knowledge)
+	restore_orders(blue_orders,saved.orders,[])
 	_blue_events = saved.events.duplicate(true)
 	_blue_ids = saved.ids.duplicate()
 	_blue_last_decision = saved.last_decision

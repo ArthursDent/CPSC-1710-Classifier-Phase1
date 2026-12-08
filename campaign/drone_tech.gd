@@ -14,10 +14,11 @@ const YOYO_SECONDS := 20.0 # Flight time left when another unit is asked to take
 
 static func out_of_range(forces, drone: Dictionary, squad: Dictionary, roster: Dictionary) -> bool:
 	var reach := float(drone.get("mission_range",squad.get("fire_range",300.0)))
-	if drone.drone_role == "fpv" and not drone.get("fiber",false) and forces.technology(drone,"radio_relay") \
-			and roster.values().any(func(u): return u.get("drone_role","") == "isr" and u.position.distance_to(drone.position) <= RELAY_REACH):
-		reach *= RELAY_RANGE
-	return drone.position.distance_to(drone.get("anchor",squad.position)) > reach
+	var distance: float = drone.position.distance_to(drone.get("anchor",squad.position))
+	if distance <= reach: return false
+	# Only a drone a relay could still save pays for the roster search.
+	if distance > reach*RELAY_RANGE or drone.drone_role != "fpv" or drone.get("fiber",false) or not forces.technology(drone,"radio_relay"): return true
+	return not roster.values().any(func(u): return u.get("drone_role","") == "isr" and u.position.distance_to(drone.position) <= RELAY_REACH)
 
 # Yo-Yo Ops: a searching ISR drone nearly out of flight time is relieved by the nearest other stopped drone unit.
 static func relieve(forces) -> void:

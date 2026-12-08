@@ -371,7 +371,7 @@ func decommission_selected() -> void:
 	var building: Dictionary = production.buildings[selected]
 	var kind: String = building.kind
 	var workers := int(building.get("workers",Production.staff_required()))
-	if not production.decommission(selected,world.economy):
+	if not production.decommission(selected,world.economy,world.mining):
 		return
 	if world.player_side() == "red":
 		world.forces._enemies.erase(selected)
@@ -1096,7 +1096,7 @@ func cancel_site() -> void:
 	if selected == "" or production.operational(selected) or not production.buildings.has(selected):
 		return
 	var kind: String = production.buildings[selected].kind
-	if not production.cancel_site(selected,world.economy):
+	if not production.cancel_site(selected,world.economy,world.mining):
 		return
 	world.forces.set_world_buildings(world.all_buildings())
 	if kind == "rail_station" and "rail_view" in world:

@@ -776,10 +776,12 @@ func _mine_site(kind: String, producer, deposit: Vector2) -> Vector2:
 	return Vector2.INF
 
 func _open_near(producer, anchor: Vector2) -> Vector2:
+	var buildings: Array = producer.buildings.values()
 	for ring in 12:
 		for k in 8:
 			var at := anchor+Vector2.from_angle(TAU*k/8.0)*ring*6.0
-			if World.terrain_at(at) == "Open" and World.passable(at,"technical") 					and producer.buildings.values().all(func(b): return b.position.distance_to(at) >= 30.0):
+			# Distance first: it is far cheaper than the terrain tests.
+			if buildings.all(func(b): return b.position.distance_to(at) >= 30.0) and World.terrain_at(at) == "Open" and World.passable(at,"technical"):
 				return at
 	return anchor
 
@@ -929,6 +931,7 @@ func _place(side: String, kind: String, at: Vector2) -> String:
 		var deposit: Dictionary = mining.free_deposit(resource,at,30.0 if kind == "iron_mine" else 6.0)
 		if not deposit.is_empty():
 			deposit.owner = side
+			building["claimed_deposit"] = deposit.id
 	if red:
 		forces.add_enemy_structure(building)
 	return id

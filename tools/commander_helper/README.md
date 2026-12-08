@@ -48,7 +48,8 @@ Before sending each capped request, the helper reserves a conservative cost usin
 UTF-8 body size plus token overhead, a 2x completion allowance, verified maximum
 prompt/completion/cache-write prices and a 25% margin. It also sends provider price
 ceilings. A successful reported cost replaces that reservation; missing usage and
-network failures retain it. Capped HTTP requests are not retried invisibly. JSON
+network failures retain it. Every retry is a separately counted request, and one
+decision stops retrying after 2 x the request timeout + 20 s. JSON
 repair attempts are separately counted and charged. Unexpected pricing stops new
 requests. Reservations and attempts are written before sending and restored if a
 helper restarts with the same ledger. This is a local conservative guard, not an

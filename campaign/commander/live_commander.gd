@@ -1,6 +1,6 @@
 extends "res://campaign/commander/match.gd"
 
-# Runs red only; the normal world owns blue, combat and rendering.
+# Runs red, and Blue when it has a Blue provider; the normal world owns blue's economy, combat and rendering.
 const Scripted = preload("res://campaign/commander/scripted_commander.gd")
 const External = preload("res://campaign/commander/external_provider.gd")
 const Fuel = preload("res://campaign/fuel.gd")
@@ -11,6 +11,11 @@ var _last_checkpoint := -600
 var _request: Dictionary = {}
 var _retry_after := 0
 var annotation := "" # The model's last explanation, for the spectator's commander square.
+var blue_request: Dictionary = {}
+var blue_annotation := ""
+var _blue_last_decision := -100000
+var _blue_last_look := -100000
+var _blue_retry_after := 0
 
 func _recording() -> bool:
 	return recorder != null
@@ -42,7 +47,7 @@ func _poll_external(game) -> void:
 	var issued: Array = choice.get("orders",[])
 	var executions := []
 	for order: Dictionary in issued:
-		executions.append(orders.execute(order,current,forces,time(),{"production":red_production,"economy":red_economy,"diplomacy":red_diplomacy,"decision_observation":_request.observation}))
+		executions.append(orders.execute(order,current,forces,time(),{"production":red_production,"economy":red_economy,"diplomacy":red_diplomacy,"mining":mining,"decision_observation":_request.observation}))
 	provider.report(issued,executions)
 	for execution: Dictionary in executions: _record("execution",execution)
 	_record("decisions",{"context":_request.context,"applied_tick":tick,"state_hash":_request.state_hash,
@@ -78,6 +83,98 @@ func advance(delta: float, game) -> void:
 		result = ended if ended != "" else "Time limit — draw"
 		_outcome(true)
 		game.notify(result+" — use Restart test to play again")
+	if blue_provider != null and result == "": _live_blue(game)
+
+func blue_observation() -> Dictionary:
+	return observation("blue",blue_knowledge,blue_orders)
+
+# The world steps Blue's economy, production and combat; this gives a Blue commander its sight, order tracking and
+# decisions (match._blue_turn's work on the live clock, which advances several ticks a call).
+func _live_blue(game) -> void:
+	if blue_provider is External:
+		_poll_blue(game)
+		if "budget limit:" in provider.last_error or "budget limit:" in blue_provider.last_error:
+			game.duel_paused = true
+			game.notify("Model budget limit reached. Battle paused; no further model requests.")
+			return
+	if tick-_blue_last_look >= KNOWLEDGE_TICKS:
+		_blue_last_look = tick
+		for id: String in blue_knowledge.update(forces,time()):
+			_blue_events.append({"kind":"first_contact","id":id,"time":time()})
+	blue_orders.track(forces,time())
+	for event: Dictionary in blue_orders.drain_events():
+		_record("execution",event.merged({"side":"blue"}))
+		_blue_events.append({"kind":"order_"+event.status,"order":event.order,"type":event.type,"time":event.time})
+	for id: String in _blue_ids:
+		if not forces._units.has(id): _blue_events.append({"kind":"unit_lost","id":id,"time":time()})
+	_blue_ids = _red_units("blue").keys()
+	for id: String in blue_orders.queued.keys():
+		if not production.buildings.has(id):
+			blue_orders.building_lost(id,time())
+			_blue_events.append({"kind":"building_lost","id":id,"time":time()})
+	_blue_builders()
+	var scheduled := tick-_blue_last_decision >= DECISION_TICKS
+	var by_event := not _blue_events.is_empty() and tick-_blue_last_decision >= EVENT_GAP_TICKS
+	if not (scheduled or by_event): return
+	if blue_provider is External:
+		if not blue_request.is_empty() or Time.get_ticks_msec() < _blue_retry_after or not _prepare_blue(): return
+		var seen := blue_observation()
+		var actions := Orders.available(seen,forces)
+		var context := {"match_id":match_id+"/blue","side":"blue","time":time(),"tick":tick,"decision":blue_decision,
+			"trigger":"tick" if scheduled else "event","events":_blue_events.duplicate(true)}
+		blue_request = {"observation":seen,"actions":actions,"context":context}
+		blue_provider.begin_decision(seen,actions,context)
+		_blue_events.clear()
+	else:
+		if not _prepare_blue(): return
+		_decide_blue()
+	_blue_last_decision = tick
+
+# False when Blue has nothing to decide; the fronts start also moves Blue's rally points here.
+func _prepare_blue() -> bool:
+	return true
+
+func _poll_blue(game) -> void:
+	if blue_request.is_empty(): return
+	var choice: Dictionary = blue_provider.poll_decision()
+	if choice.is_empty(): return
+	blue_knowledge.update(forces,time())
+	var current := blue_observation()
+	var issued: Array = choice.get("orders",[])
+	var executions := []
+	for order: Dictionary in issued:
+		executions.append(blue_orders.execute(order,current,forces,time(),{"production":production,"economy":game.economy,"diplomacy":blue_diplomacy,"mining":mining,"decision_observation":blue_request.observation}))
+	blue_provider.report(issued,executions)
+	for execution: Dictionary in executions: _record("execution",execution.merged({"side":"blue"}))
+	_record("decisions",{"side":"blue","context":blue_request.context,"applied_tick":tick,"observation":blue_request.observation,
+		"available_actions":blue_request.actions,"decision":{"orders":issued,"executions":executions},
+		"annotation":choice.get("annotation",""),"provider":choice.get("meta",{})})
+	_record("inputs",{"tick":tick,"side":"blue","decision":blue_decision,"orders":issued})
+	blue_annotation = choice.get("annotation","")
+	if choice.get("meta",{}).has("error"):
+		game.notify("BLUE: "+blue_annotation)
+		_blue_retry_after = Time.get_ticks_msec()+10000
+	blue_decision += 1
+	blue_request.clear()
+
+# A Blue Bulldozer sent to build by an order works through the world's build queue (world.builder_workers).
+func _blue_builders() -> void:
+	_builders("blue") # Ends finished or lost projects (clears build_project).
+	for unit: Dictionary in forces._units.values():
+		var project: String = unit.get("build_project","")
+		if project != "" and unit.get("build_queue",[]).is_empty():
+			unit["build_queue"] = [project]
+
+func poll_pending(game) -> void:
+	_poll_external(game)
+	if blue_provider is External: _poll_blue(game)
+
+# The world reports units its Blue factories finish (world._commander_unit_built).
+func blue_unit_built(building: String, id: String) -> void:
+	if blue_provider == null: return
+	blue_orders.unit_built(building,id,time())
+	_built.blue += 1
+	_blue_events.append({"kind":"unit_built","id":id,"time":time()})
 
 # The commander test ends on a Construction Center kill; the fronts start overrides this (the world's outpost rule decides).
 func _end_result() -> String:
@@ -89,27 +186,53 @@ func record_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton or event is InputEventKey:
 		_record("inputs",{"tick":tick,"time":time(),"side":"blue","ui_event":var_to_str(event)})
 
+static func provider_state(p) -> Dictionary:
+	return {"host":p.host,"port":p.port,"personality":p.personality,"focus":p.focus,"mission":p.mission,"rules":p.rules,
+		"helper":p.helper.duplicate(true),"spent":p.spent,"errors":p.errors,"last_error":p.last_error,"results":p._results.duplicate(true)}
+
+static func restore_provider(state: Dictionary):
+	var p = External.new(state.merged({"non_blocking":true}))
+	p.helper = state.helper.duplicate(true)
+	p.spent = state.spent
+	p.errors = state.errors
+	p.last_error = state.last_error
+	p._results = state.results.duplicate(true)
+	return p
+
+static func restore_knowledge(target, saved: Dictionary) -> void:
+	target.reports = saved.reports.duplicate(true)
+	target.visible.clear()
+	for id: String in saved.visible: target.visible[id] = true
+
+static func restore_orders(target, saved: Dictionary, events: Array) -> void:
+	target.next_id = saved.next_id
+	target.orders = saved.orders.duplicate(true)
+	target.assigned = saved.assigned.duplicate()
+	target.queued = saved.queued.duplicate(true)
+	target.events.assign(events.duplicate(true))
+
 func export_live() -> Dictionary:
 	var external: bool = provider is External
 	var settings: Dictionary = {"name":provider.personality,"focus":provider.focus} if external else provider.personality.duplicate(true)
-	var provider_state: Dictionary = {"helper":provider.helper.duplicate(true),"spent":provider.spent,"errors":provider.errors,"results":provider._results.duplicate(true),"host":provider.host,"port":provider.port} if external else {"phase":provider.phase,"scout":provider.scout,
+	var state: Dictionary = provider_state(provider) if external else {"phase":provider.phase,"scout":provider.scout,
 		"wave":provider.wave.duplicate(),"initial":provider._initial_strength,"wave_strength":provider._wave_strength,"wave_target":provider._wave_target}
-	return {"settings":settings,"external":external,"provider_state":provider_state,
+	var data := {"settings":settings,"external":external,"provider_state":state,
 		"tick":tick,"time_limit_ticks":time_limit_ticks,"decision":decision,"result":result,"knowledge":knowledge.export_state(),"orders":orders.export_state(),
 		"order_events":orders.events.duplicate(true),"red_vehicle_seconds":forces.red_vehicle_fuel_seconds,
 		"red_production":red_production.export_state(),"red_economy":Registry.economy_state(red_economy),
 		"red_diplomacy":red_diplomacy.export_state(),"red_fuel":red_fuel.export_state(),"red_fuel_empty":forces.red_fuel_empty,
 		"last_decision":_last_decision_tick,"pending_events":_pending_events.duplicate(true),"red_ids":_red_ids.duplicate(),
 		"start_counts":_start_counts.duplicate(),"built":_built.duplicate()}
+	if blue_provider is External:
+		data["duel"] = {"match_id":match_id,"provider":provider_state(blue_provider),"decision":blue_decision,
+			"knowledge":blue_knowledge.export_state(),"orders":blue_orders.export_state(),"events":blue_orders.events.duplicate(true),
+			"pending_events":_blue_events.duplicate(true),"ids":_blue_ids.duplicate(),"last_decision":_blue_last_decision,
+			"last_look":_blue_last_look,"annotation":blue_annotation}
+	return data
 
 func restore_live(data: Dictionary) -> void:
 	if data.get("external",false):
-		provider = External.new({"personality":data.settings.name,"focus":data.settings.focus,"non_blocking":true,
-			"host":data.provider_state.host,"port":data.provider_state.port})
-		provider.helper = data.provider_state.helper.duplicate(true)
-		provider.spent = data.provider_state.spent
-		provider.errors = data.provider_state.errors
-		provider._results = data.provider_state.results.duplicate(true)
+		provider = restore_provider(data.provider_state)
 		provider.match_id = match_id
 	else:
 		provider = Scripted.new(data.settings)
@@ -123,14 +246,8 @@ func restore_live(data: Dictionary) -> void:
 	time_limit_ticks = data.get("time_limit_ticks",1200*TICKS_PER_SECOND)
 	decision = data.decision
 	result = data.result
-	knowledge.reports = data.knowledge.reports.duplicate(true)
-	knowledge.visible.clear()
-	for id: String in data.knowledge.visible: knowledge.visible[id] = true
-	orders.next_id = data.orders.next_id
-	orders.orders = data.orders.orders.duplicate(true)
-	orders.assigned = data.orders.assigned.duplicate()
-	orders.queued = data.orders.queued.duplicate(true)
-	orders.events.assign(data.get("order_events",[]).duplicate(true))
+	restore_knowledge(knowledge,data.knowledge)
+	restore_orders(orders,data.orders,data.get("order_events",[]))
 	red_production.import_state(data.red_production)
 	# Damage and production must reference the same restored building dictionaries.
 	for id: String in red_production.buildings:
@@ -149,10 +266,31 @@ func restore_live(data: Dictionary) -> void:
 	_built = data.built.duplicate()
 	_last_outcome = tick
 	_last_checkpoint = tick
+	if data.has("duel"): _restore_duel(data.duel)
+
+func _restore_duel(saved: Dictionary) -> void:
+	match_id = saved.match_id
+	provider.match_id = match_id+"/red"
+	if blue_provider != null: blue_provider.cancel_pending()
+	blue_provider = restore_provider(saved.provider)
+	blue_provider.match_id = match_id+"/blue"
+	blue_orders.faction = "blue"
+	blue_knowledge.side = "blue"
+	blue_decision = saved.decision
+	restore_knowledge(blue_knowledge,saved.knowledge)
+	restore_orders(blue_orders,saved.orders,saved.events)
+	_blue_events = saved.pending_events.duplicate(true)
+	_blue_ids = saved.ids.duplicate()
+	_blue_last_decision = saved.last_decision
+	_blue_last_look = saved.last_look
+	blue_annotation = saved.annotation
+	blue_request.clear()
 
 func close() -> void:
 	if provider is External: provider.cancel_pending()
 	_request.clear()
+	if blue_provider is External: blue_provider.cancel_pending()
+	blue_request.clear()
 	if recorder != null:
 		recorder.close()
 		recorder = null

@@ -136,6 +136,7 @@ static func _place_building(controller, side: String, kind: String, home: Vector
 		var dep: Dictionary = controller.mining.free_deposit(deposit_res,at)
 		if not dep.is_empty() and dep.position.distance_to(at) <= 20.0:
 			dep.owner = side
+			building["claimed_deposit"] = dep.id
 	if red:
 		forces.add_enemy_structure(building)
 	if game != null and game.get("registry") != null:

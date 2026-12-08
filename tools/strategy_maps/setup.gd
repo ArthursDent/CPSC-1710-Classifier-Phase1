@@ -6,7 +6,7 @@ const DifficultyStrategy = preload("res://campaign/commander/difficulty_strategy
 const Data = preload("res://campaign/production_data.gd")
 const Field = preload("res://campaign/battlefield.gd")
 const World = preload("res://shared/world.gd")
-const NAMES := ["infantry_rush","armor","air","helicopter_flank","turtle","drone_raid"]
+const NAMES := ["infantry_rush","armor","air","helicopter_flank","turtle","drone_raid","balanced","infantry_technical"]
 const DIFFICULTIES := ["easy","medium","hard"]
 
 static func provider(name: String, tier := "easy", flag_spec = {}):

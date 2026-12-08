@@ -1094,6 +1094,7 @@ func _structure(id: String, order: Dictionary, observation: Dictionary, side: Di
 			var deposit: Dictionary = mining.free_deposit(claimed,at,30.0 if order.kind in ["gold_mine","iron_mine"] else 6.0)
 			if not deposit.is_empty():
 				deposit.owner = faction
+				building["claimed_deposit"] = deposit.id
 		if faction == "red":
 			forces.add_enemy_structure(building) # Blue buildings are the world's buildings already.
 	_release(unit.id,time)

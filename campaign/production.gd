@@ -308,9 +308,11 @@ func place(kind: String, at: Vector2, economy, mining = null, side := "blue", ax
 		return ""
 	if economy != null and economy.has_method("working_age_count"):
 		economy.working_age -= float(staff_required())
+	var claimed := "" # The deposit this building took from neutral; freed again if the building goes.
 	if Data.BUILDINGS[kind].get("deposit","") != "":
 		var deposit: Dictionary = mining.free_deposit(Data.BUILDINGS[kind].deposit,at,30.0 if kind == "iron_mine" else 6.0)
 		deposit.owner = side
+		claimed = deposit.id
 		if Map.enabled: deposit["credited_site_id"] = home_site_id
 		if kind != "iron_mine": at = deposit.position
 		if Data.BUILDINGS[kind].get("mountain",false):
@@ -319,14 +321,16 @@ func place(kind: String, at: Vector2, economy, mining = null, side := "blue", ax
 		var gold: Dictionary = mining.free_deposit("gold",at,30.0)
 		if not gold.is_empty():
 			gold.owner = side
+			claimed = gold.id
 			if Map.enabled: gold["credited_site_id"] = home_site_id
 	if kind == "oil_well": at = oil.site_at(at,true).position
 	if kind == "antiair_battery": economy.spend_stockpile({"advanced_munitions":1})
 	var id := add_building(kind,at,false,axis)
 	buildings[id]["gold_cost"] = float(Data.BUILDINGS[kind].cost)
+	if claimed != "": buildings[id]["claimed_deposit"] = claimed
 	return id
 
-func cancel_site(id: String, economy) -> bool:
+func cancel_site(id: String, economy, mining = null) -> bool:
 	if not buildings.has(id) or operational(id):
 		return false
 	var building: Dictionary = buildings[id]
@@ -334,6 +338,7 @@ func cancel_site(id: String, economy) -> bool:
 	if kind == "antiair_battery": economy.refund_stockpile({"advanced_munitions":1})
 	var workers := int(building.get("workers",staff_required()))
 	buildings.erase(id)
+	if mining != null: mining.release(building)
 	economy.gold += paid_cost(building)
 	if economy.has_method("refund_working_age"):
 		economy.refund_working_age(workers,self)
@@ -350,7 +355,7 @@ func decommission_error(id: String) -> String:
 		return "Cannot decommission a Construction Center"
 	return ""
 
-func decommission(id: String, economy) -> bool:
+func decommission(id: String, economy, mining = null) -> bool:
 	if decommission_error(id) != "":
 		return false
 	while not buildings[id].queue.is_empty():
@@ -362,6 +367,7 @@ func decommission(id: String, economy) -> bool:
 		economy.refund_stockpile(buildings[id].get("held",{}))
 		if Hauling.output(buildings[id]) > 0:
 			economy.refund_stockpile({Hauling.PRODUCERS[buildings[id].kind]:Hauling.output(buildings[id])})
+	if mining != null: mining.release(buildings[id])
 	buildings.erase(id)
 	if economy != null and economy.has_method("refund_working_age"):
 		economy.refund_working_age(workers,self)

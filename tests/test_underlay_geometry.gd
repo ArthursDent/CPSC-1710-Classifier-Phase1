@@ -22,7 +22,7 @@ func geometry(node: MeshInstance3D, at: Vector2, radius: float, base: float) -> 
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	check(vertices.size() == 161 and indices.size() == 840,"Disc shares ring vertices without degenerate centre triangles")
+	check(vertices.size() == 49 and indices.size() == 240,"Disc shares ring vertices without degenerate centre triangles")
 	var valid := true
 	for i in vertices.size():
 		var offset := Vector2(vertices[i].x,vertices[i].z)
@@ -52,7 +52,7 @@ func _initialize() -> void:
 	base = surface_height(at)
 	Underlay.sync(node,at,18.0,base,height)
 	geometry(node,at,18.0,base)
-	check(samples-sampled == 161 and node.mesh.get_instance_id() == mesh_id,"Moving disc samples each shared vertex once and reuses its mesh resource")
+	check(samples-sampled == 49 and node.mesh.get_instance_id() == mesh_id,"Moving disc samples each shared vertex once and reuses its mesh resource")
 	Underlay.sync(node,at,24.0,base,height)
 	geometry(node,at,24.0,base)
 	Underlay.sync(node,at,24.0,base+2.0,height)

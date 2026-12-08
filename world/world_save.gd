@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 136 # Combined Arms forward staging & start preset saved.
+const VERSION := 137 # Fronts model duels save Blue's commander; mines remember the deposit they claimed.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces

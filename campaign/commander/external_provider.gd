@@ -13,7 +13,7 @@ extends RefCounted
 const Recorder = preload("res://campaign/commander/recorder.gd")
 const ID := "external-commander"
 const VERSION := "0.1"
-# The helper's worst case for one decision at its default 180 s request timeout: two requests plus rate-limit waits.
+# Longer than the helper's own limit for one decision (380 s at its default 180 s request timeout; helper.DECIDE_MARGIN).
 const TIMEOUT_MS := 395000
 
 # Optional style briefs; "free" leaves the strategy to the model.

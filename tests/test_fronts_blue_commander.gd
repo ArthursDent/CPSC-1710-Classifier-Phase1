@@ -96,6 +96,22 @@ func _run() -> void:
 		var decisions: int = loaded.blue_decision
 		run(30.0,func(): return false)
 		check(loaded.blue_decision > decisions,"The reloaded Blue commander keeps deciding")
+	# A model duel on fronts keeps Blue, the mission, the rules and watch mode. No simulation step, so no requests.
+	game.start_fronts_duel({"red_port":8821,"blue_port":8822,"brief":"Hold the line"})
+	var duel = game.commander
+	duel.blue_decision = 3
+	duel.blue_annotation = "waiting"
+	check(Save.save(game,path),"Fronts model duel saves")
+	game.spectator_mode = false
+	error = Save.load_into(game,path)
+	loaded = game.commander
+	check(error == "" and game.spectator_mode and loaded.blue_provider != null,"...and loads in watch mode: %s" % error)
+	if error == "" and loaded.blue_provider != null:
+		for pair: Array in [[loaded.provider,8821,"/red"],[loaded.blue_provider,8822,"/blue"]]:
+			check(pair[0].port == pair[1] and pair[0].mission == "Hold the line" and "outposts" in pair[0].rules and pair[0].match_id == "fronts"+pair[2],
+				"Helper %s keeps its port, mission, rules and identity" % pair[2])
+		check(loaded.blue_decision == 3 and loaded.blue_annotation == "waiting" and loaded.blue_orders.faction == "blue" and loaded.blue_knowledge.side == "blue",
+			"Blue keeps its decision count and side")
 	DirAccess.remove_absolute(path)
 	print("PASS test_fronts_blue_commander" if failures == 0 else "FAILED test_fronts_blue_commander (%d)" % failures)
 	quit(0 if failures == 0 else 1)

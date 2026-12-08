@@ -1,8 +1,8 @@
 extends RefCounted
 
 const SHADER = preload("res://world/unit_underlay.gdshader")
-const SEGMENTS := 40
-const RINGS := 4
+const SEGMENTS := 16 # 49 height samples per rebuild: moving formations rebuild every view sync.
+const RINGS := 3
 static var _points := PackedVector2Array()
 static var _uvs := PackedVector2Array()
 static var _indices := PackedInt32Array()

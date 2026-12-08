@@ -52,6 +52,10 @@ EFFORT = os.environ.get("COMMANDER_EFFORT", "medium")
 MAX_TOKENS = 16000
 # Seconds to wait for one OpenRouter reply before the connection counts as dropped.
 REQUEST_TIMEOUT = 180.0
+# One decide(), retries and waits included, ends within 2 * REQUEST_TIMEOUT + this: 380 s by default, before the game
+# gives up at 395 s (and before the experiment runner's 2 * timeout + 35 s).
+DECIDE_MARGIN = 20.0
+MIN_ATTEMPT = 5.0  # No retry with less than this left.
 # Seconds to wait after a host says it is rate-limited (HTTP 429) before retrying.
 RATE_LIMIT_BACKOFF = (5.0, 10.0, 20.0, 40.0, 60.0)  # 429 only: ~135 s total, inside the game's decision timeout
 # Seconds to back off before each retry of a transient network/DNS/timeout error in decide()/probe().
@@ -241,6 +245,7 @@ class OpenRouter:
         self.key = key
         self.model = OPENROUTER_MODEL
         self.limits = {}
+        self.timeout = None  # Set per request by Commander._ask.
 
     def payload(self, system, user):
         # Anthropic models on OpenRouter require explicit cache_control on the static system prompt.
@@ -294,41 +299,32 @@ class OpenRouter:
             headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json",
                      "X-Title": "Commander helper"},
             method="POST")
-        attempts = 1 if self.limits else 3
-        for attempt in range(attempts):
-            try:
-                with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-                    data = json.loads(response.read().decode("utf-8"))
-                break
-            except urllib.error.HTTPError as error:
-                error_body = error.read().decode("utf-8", "replace")
-                detail = error_body[:300]
-                key_limit = False
-                if error.code == 403:
-                    try:
-                        metadata = json.loads(error_body).get("error", {}).get("metadata", {})
-                        key_limit = metadata.get("limit_source") == "openrouter_key_limit"
-                    except (ValueError, AttributeError):
-                        pass
-                if error.code == 402 or key_limit:
-                    raise CreditsExhausted("OpenRouter credits used up: " + detail)
-                if error.code in (408, 429, 500, 502, 503, 504) and attempt + 1 < attempts:
-                    time.sleep(2 ** attempt * 2)
-                    continue
-                if error.code == 429:
-                    # Upstream rate limits pass in seconds: decide()/probe() back off and ask again.
-                    raise RateLimited("OpenRouter HTTP 429: %s" % detail)
-                raise ProviderError("OpenRouter HTTP %d: %s" % (error.code, detail))
-            except urllib.error.URLError as error:
-                if attempt + 1 < attempts:
-                    time.sleep(2 ** attempt * 2)
-                    continue
-                raise TransientError("OpenRouter unreachable: %s" % error.reason)
-            except (ConnectionError, TimeoutError, http.client.HTTPException, OSError, json.JSONDecodeError) as error:
-                if attempt + 1 < attempts:
-                    time.sleep(2 ** attempt * 2)
-                    continue
-                raise TransientError("OpenRouter connection dropped: %s: %s" % (type(error).__name__, error))
+        # One attempt: decide()/probe() own every retry, so their time limit covers all of them.
+        try:
+            # shortcut: the timeout is per socket read, so a reply that trickles in can outlast it.
+            with urllib.request.urlopen(request, timeout=self.timeout or REQUEST_TIMEOUT) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            error_body = error.read().decode("utf-8", "replace")
+            detail = error_body[:300]
+            key_limit = False
+            if error.code == 403:
+                try:
+                    metadata = json.loads(error_body).get("error", {}).get("metadata", {})
+                    key_limit = metadata.get("limit_source") == "openrouter_key_limit"
+                except (ValueError, AttributeError):
+                    pass
+            if error.code == 402 or key_limit:
+                raise CreditsExhausted("OpenRouter credits used up: " + detail)
+            if error.code == 429:
+                # Upstream rate limits pass in seconds: decide()/probe() back off and ask again.
+                raise RateLimited("OpenRouter HTTP 429: %s" % detail)
+            kind = TransientError if error.code in (408, 500, 502, 503, 504) else ProviderError
+            raise kind("OpenRouter HTTP %d: %s" % (error.code, detail))
+        except urllib.error.URLError as error:
+            raise TransientError("OpenRouter unreachable: %s" % error.reason)
+        except (ConnectionError, TimeoutError, http.client.HTTPException, OSError, json.JSONDecodeError) as error:
+            raise TransientError("OpenRouter connection dropped: %s: %s" % (type(error).__name__, error))
         if "error" in data:
             raise ProviderError("OpenRouter: %s" % data["error"])
         choice = data["choices"][0]
@@ -353,6 +349,7 @@ class Anthropic:
         self.sdk = anthropic
         self.client = anthropic.Anthropic()  # Reads ANTHROPIC_API_KEY from the environment.
         self.model = ANTHROPIC_MODEL
+        self.timeout = None
 
     # Haiku 5.5 list prices per million tokens; cache reads are cheaper, so this is an upper bound.
     PRICE = {"input": 0.10, "output": 0.50}
@@ -360,7 +357,8 @@ class Anthropic:
     def ask(self, system, user):
         sdk = self.sdk
         try:
-            response = self.client.messages.create(
+            client = self.client.with_options(timeout=self.timeout or REQUEST_TIMEOUT, max_retries=0)
+            response = client.messages.create(
                 model=self.model,
                 max_tokens=MAX_TOKENS,
                 cache_control={"type": "ephemeral"},
@@ -371,11 +369,12 @@ class Anthropic:
         except sdk.AuthenticationError:
             raise ProviderError("Anthropic: invalid API key")
         except sdk.RateLimitError as error:
-            raise ProviderError("Anthropic: rate limited (%s)" % error.message)
+            raise RateLimited("Anthropic: rate limited (%s)" % error.message)
         except sdk.APIStatusError as error:
-            raise ProviderError("Anthropic HTTP %d: %s" % (error.status_code, error.message))
+            kind = TransientError if error.status_code >= 500 else ProviderError
+            raise kind("Anthropic HTTP %d: %s" % (error.status_code, error.message))
         except sdk.APIConnectionError:
-            raise ProviderError("Anthropic unreachable")
+            raise TransientError("Anthropic unreachable")
         if response.stop_reason == "refusal":
             raise ProviderError("Anthropic declined: %s" % (response.stop_details.category if response.stop_details else ""))
         if response.stop_reason == "max_tokens":
@@ -985,9 +984,10 @@ class Commander:
         except ProviderError as error:
             return {"backend": "", "model": "", "version": VERSION, "error": str(error)}
 
-    def _ask(self, system, user):
+    def _ask(self, system, user, deadline=None):
         while True:
             backend = self.backend()
+            backend.timeout = REQUEST_TIMEOUT if deadline is None else max(1.0, min(REQUEST_TIMEOUT, deadline - time.monotonic()))
             held = None
             if self.budget:
                 try:
@@ -1060,14 +1060,15 @@ class Commander:
         rate_retries = 0
         json_retries = 0
         ask_user = user
+        deadline = time.monotonic() + 2 * REQUEST_TIMEOUT + DECIDE_MARGIN
         while True:
             try:
-                text, usage, backend = self._ask(system, ask_user)
+                text, usage, backend = self._ask(system, ask_user, deadline)
             except TransientError as error:
                 limited = isinstance(error, RateLimited)
                 schedule = RATE_LIMIT_BACKOFF if limited else TRANSIENT_BACKOFF
                 tries = rate_retries if limited else transient_retries
-                if tries < len(schedule):
+                if tries < len(schedule) and time.monotonic() + schedule[tries] + MIN_ATTEMPT < deadline:
                     wait = schedule[tries]
                     if limited:
                         rate_retries += 1
@@ -1090,7 +1091,7 @@ class Commander:
             except json.JSONDecodeError:
                 print("[helper] reply was not JSON (%s, %d chars); %s" % (
                     usage.get("finish", ""), len(text), "asking again" if json_retries < 2 else "giving up"), flush=True)
-                if json_retries < 2:
+                if json_retries < 2 and time.monotonic() + MIN_ATTEMPT < deadline:
                     json_retries += 1
                     if usage.get("finish", "") == "length":
                         ask_user = user + "\n[RETRY: Previous reply hit the token limit before closing JSON. Keep reasoning brief and emit at most 4 orders.]"

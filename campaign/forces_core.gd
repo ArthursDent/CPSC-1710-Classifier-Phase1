@@ -412,6 +412,7 @@ var _remembered: Dictionary = {}
 var _world_buildings: Dictionary = {}
 var destroyed_buildings: Array[String] = []
 var destroyed_building_events: Array[Dictionary] = []
+var lost_claims: Array[Dictionary] = [] # Destroyed mines; Mining.step frees their deposits.
 var _next_number := 1
 var hostile_buildings := {}
 const SABOTAGE_SECONDS := 6.0
@@ -2571,6 +2572,7 @@ func _remove_unit(id: String) -> void:
 func _remove_enemy_unit(id: String) -> void:
 	var unit: Dictionary = _enemies.get(id,{})
 	_enemies.erase(id)
+	if unit.has("claimed_deposit"): lost_claims.append(unit)
 	_hand_on_flank(id,unit.get("orphan_script",{}),"red")
 
 # A flank order outlives whoever holds it: a surviving member of the group takes it on (`orphan_script`).
@@ -4957,6 +4959,7 @@ func _remove_world_building(id: String) -> void:
 	destroyed_building_events.append({"id":id,"kind":building.get("kind","building"),"side":building.get("side","blue"),
 		"workers":int(building.get("workers",ProductionData.SETTINGS.get("building_staff",20.0))),"home_site_id":building.get("home_site_id","")})
 	_world_buildings.erase(id)
+	if building.has("claimed_deposit"): lost_claims.append(building)
 	for site: Dictionary in linked_buildings: site.erase(id)
 	_visible_buildings.erase(id)
 	if building.get("kind","") == "rail_station": rail.sync_stations(route_buildings())

@@ -315,6 +315,25 @@ class DroppedConnections(unittest.TestCase):
                 commander.decide(self._request())
         self.assertEqual(commander.backends[0].calls, len(helper.TRANSIENT_BACKOFF) + 1)
 
+    def test_no_retry_past_the_decision_time_limit(self):
+        commander = self._commander([helper.TransientError("dropped")] * 3)
+        with patch.object(helper, "REQUEST_TIMEOUT", 0), patch.object(helper, "TRANSIENT_BACKOFF", (60, 60)), \
+             patch.object(helper.time, "sleep") as sleeper:
+            with self.assertRaises(helper.TransientError):
+                commander.decide(self._request())
+        self.assertEqual(commander.backends[0].calls, 1)
+        sleeper.assert_not_called()
+
+    def test_openrouter_sends_once_per_ask_within_the_remaining_time(self):
+        backend = helper.OpenRouter("fake")
+        backend.timeout = 7.0
+        error = urllib.error.HTTPError("u", 503, "busy", {}, io.BytesIO(b'{}'))
+        with patch.object(helper.urllib.request, "urlopen", side_effect=error) as send:
+            with self.assertRaises(helper.TransientError):
+                backend.ask("s", "u")
+        self.assertEqual(send.call_count, 1)
+        self.assertEqual(send.call_args.kwargs["timeout"], 7.0)
+
     def test_rate_limit_backoff_five_429s_recover_six_give_up(self):
         ok = json.dumps({"orders": [], "annotation": "fine", "notes": ""})
         limited = helper.RateLimited("OpenRouter HTTP 429: upstream")
@@ -429,7 +448,7 @@ class StandardPrompt(unittest.TestCase):
             result = commander.decide(request)
             self.assertEqual(result["orders"], [])
             self.assertEqual(result["usage"]["prompt"]["schema"], helper.SCHEMA)
-        system, user = ask.call_args.args
+        system, user = ask.call_args.args[:2]
         self.assertEqual(system, helper.build_system(request))
         self.assertIn(request["mission"], system)
         self.assertIn(request["rules"], system)
