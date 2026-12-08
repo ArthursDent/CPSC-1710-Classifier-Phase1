@@ -17,10 +17,16 @@ func height(point: Vector2) -> float:
 func surface_height(point: Vector2) -> float:
 	return point.x*0.25-point.y*0.1+sin(point.x*0.05)*2.0
 
+# The headless renderer ignores in-place vertex updates, so there the draping is checked directly.
+# Run without --headless to check the uploaded mesh after a move.
+func uploaded(node: MeshInstance3D, at: Vector2, radius: float, base: float, surface: Callable) -> PackedVector3Array:
+	if DisplayServer.get_name() == "headless": return Underlay.drape(at,radius,base,surface)
+	return node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+
 func geometry(node: MeshInstance3D, at: Vector2, radius: float, base: float) -> void:
 	check(node.mesh.get_surface_count() == 1,"One disc surface after every move")
 	var arrays: Array = node.mesh.surface_get_arrays(0)
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var vertices := uploaded(node,at,radius,base,surface_height)
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	check(vertices.size() == 49 and indices.size() == 240,"Disc shares ring vertices without degenerate centre triangles")
@@ -45,6 +51,7 @@ func _initialize() -> void:
 	var base := surface_height(at)
 	Underlay.sync(node,at,18.0,base,height)
 	geometry(node,at,18.0,base)
+	check(node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] == Underlay.drape(at,18.0,base,surface_height),"First build uploads the draped vertices")
 	var sampled := samples
 	Underlay.sync(node,at,18.0,base,height)
 	check(samples == sampled,"Stationary disc reuses its terrain mesh without sampling")
@@ -63,7 +70,7 @@ func _initialize() -> void:
 	for spot: Vector2 in [Vector2(3000,2000),Vector2(5210.5,1333.25),Vector2(800,3100)]:
 		var ground := Map.height_at(spot)
 		Underlay.sync(node,spot,18.0,ground,Callable())
-		var vertices: PackedVector3Array = node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var vertices := uploaded(node,spot,18.0,ground,Callable())
 		var expected := PackedVector3Array()
 		for point: Vector2 in Underlay._points:
 			var offset := point*18.0

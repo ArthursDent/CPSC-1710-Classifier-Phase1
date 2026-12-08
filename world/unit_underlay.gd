@@ -42,6 +42,16 @@ static func create(hostile: bool, neutral: bool) -> MeshInstance3D:
 	node.material_override = material
 	return node
 
+static func drape(at: Vector2, radius: float, base: float, height: Callable) -> PackedVector3Array:
+	_prepare()
+	if Map.enabled: return Map.drape(at,_points,radius,base) # Same surface as `height`, in C# without 49 script calls.
+	var vertices := PackedVector3Array()
+	vertices.resize(_points.size())
+	for i in _points.size():
+		var offset := _points[i]*radius
+		vertices[i] = Vector3(offset.x,float(height.call(at+offset))-base+0.35,offset.y)
+	return vertices
+
 # Cache by centre: stationary formations do not rebuild their draped mesh.
 static func sync(node: MeshInstance3D, at: Vector2, radius: float, base: float, height: Callable) -> void:
 	if node.get_meta("at",Vector2.INF) == at and node.get_meta("radius",-1.0) == radius and node.get_meta("base",INF) == base:
@@ -51,18 +61,15 @@ static func sync(node: MeshInstance3D, at: Vector2, radius: float, base: float, 
 	node.set_meta("base",base)
 	_prepare()
 	var mesh: ArrayMesh = node.mesh
-	var vertices: PackedVector3Array
-	if Map.enabled: # Same surface as `height`, sampled in C# without 49 script calls.
-		vertices = Map.drape(at,_points,radius,base)
-	else:
-		vertices.resize(_points.size())
-		for i in _points.size():
-			var offset := _points[i]*radius
-			vertices[i] = Vector3(offset.x,float(height.call(at+offset))-base+0.35,offset.y)
+	var vertices := drape(at,radius,base,height)
+	# An in-place update keeps the old bounds, so give them here: tall enough for any slope under a disc.
+	mesh.custom_aabb = AABB(Vector3(-radius,-200,-radius),Vector3(radius*2,400,radius*2))
+	if mesh.get_surface_count() > 0: # Same topology every time: overwriting positions is half the cost of a new surface.
+		mesh.surface_update_vertex_region(0,0,vertices.to_byte_array())
+		return
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_TEX_UV] = _uvs
 	arrays[Mesh.ARRAY_INDEX] = _indices
-	mesh.clear_surfaces()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE)
