@@ -43,7 +43,7 @@ func effects() -> void:
 			check(quick[i].from == delayed[i].from and quick[i].to == delayed[i].to,"Same path and scatter: "+shot.id)
 			check(is_equal_approx(delayed[i].life,quick[i].life*2.0) and delayed[i].age == quick[i].age,"Double travel duration, same stagger: "+shot.id)
 		for fx in [fast,slow]: fx.update([shot],func(_s): return true,ground,null,0.03)
-		check(delayed[0].node.position.is_equal_approx(delayed[0].from.lerp(delayed[0].to,0.03/delayed[0].life)),"Half-speed position: "+shot.id)
+		check(delayed[0].pos.is_equal_approx(delayed[0].from.lerp(delayed[0].to,0.03/delayed[0].life)),"Half-speed position: "+shot.id)
 		check(slow.spawned_volleys == 1,"Repeated event does not duplicate: "+shot.id)
 		if shot.id in ["heavy","aa"]:
 			var trails: Array = slow.effects.filter(func(e): return e.kind == "trail")

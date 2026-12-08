@@ -68,7 +68,7 @@ func _run() -> void:
 	check(game._shot_on_screen({"from":STONE,"to":STONE+Vector2(30,0)}),"A volley in view is drawn")
 	check(not game._shot_on_screen({"from":STONE+Vector2(900,900),"to":STONE+Vector2(930,900)}),"A volley far outside the view spawns no effects")
 	check(game._shot_on_screen({"from":STONE+Vector2(900,900),"to":STONE}),"A volley landing in view is drawn")
-	for texture in [fx.MUZZLE,fx.TRACE,fx.DIRT,fx.SMOKE]:
+	for texture in [fx.MUZZLE,fx.DIRT,fx.SMOKE]:
 		check(texture.resource_path.begins_with("res://assets/third_party/kenney_particle_pack/"),"Kenney sprite in use: %s" % texture.resource_path)
 	advance(game,1.0/60)
 	var opening := volleys(game)
@@ -80,11 +80,14 @@ func _run() -> void:
 	check(fx.count("flash") == opening and fx.count("tracer") == fired and fired > 0,"Each volley shows a muzzle flash and one tracer per projectile: %d of %d" % [fx.count("tracer"),fired])
 	check(fx.count("dirt") == 0,"No impact before the tracer arrives")
 	var lead: Dictionary = fx.effects.filter(func(e): return e.kind == "tracer")[0]
-	var start: Vector3 = lead.node.position
+	advance(game,1.0/60)
+	var start: Vector3 = lead.pos
 	advance(game,2.0/60)
-	check(lead.node.position.distance_to(lead.to) < start.distance_to(lead.to),"Tracer flies toward the target")
-	var basis_y: Vector3 = lead.node.transform.basis.y.normalized()
-	check(basis_y.dot((lead.to-lead.from).normalized()) > 0.99,"Tracer streak is aligned with its flight path")
+	check(lead.pos.distance_to(lead.to) < start.distance_to(lead.to),"Tracer flies toward the target")
+	check(lead.along.dot((lead.to-lead.from).normalized()) > 0.99,"Tracer streak is aligned with its flight path")
+	var batches: Array = fx.get_children().filter(func(n): return n is MultiMeshInstance3D)
+	check(batches.size() == 2 and batches[0].multimesh.visible_instance_count > 0,"Streaks and flashes draw in two batches")
+	check(not fx.effects.any(func(e): return e.kind in fx.BATCHED and e.node != null),"Batched effects own no node")
 	var dirt := 0
 	var smoke := 0
 	for i in 54: # 0.9 s: every opening round lands within its flight time.
