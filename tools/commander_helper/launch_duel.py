@@ -19,14 +19,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def find_godot():
-    found = shutil.which("godot.exe")
-    if found:
-        return found
-    packages = Path(os.environ["LOCALAPPDATA"]) / "Microsoft/WinGet/Packages"
-    candidates = sorted(packages.glob("GodotEngine.GodotEngine_*/Godot*_win64.exe"))
-    if not candidates:
-        raise RuntimeError("Godot not found; open project.godot with Godot 4.7.2.")
-    return str(candidates[-1])
+    """Build the C# assembly and return the Godot .NET executable."""
+    godot = Path(os.environ["LOCALAPPDATA"]) / "Programs/GodotMono/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64.exe"
+    if not godot.exists():
+        raise RuntimeError(f"Godot 4.7.2 .NET not found at {godot}")
+    subprocess.run(["dotnet", "build", str(ROOT / "Modern Drone RTS.csproj"), "-nologo", "-v", "q"], check=True)
+    return str(godot)
 
 
 def main():

@@ -21,7 +21,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
-from run_regression import GODOT  # noqa: E402
+from run_regression import GODOT, build_csharp  # noqa: E402
 
 PERSONALITIES = ['balanced', 'infantry_technical', 'armor', 'air', 'turtle', 'infantry_rush', 'helicopter_flank', 'drone_raid']
 STRATEGIES = ['infantry_rush', 'armor', 'air', 'helicopter_flank', 'turtle', 'drone_raid']
@@ -90,6 +90,7 @@ def main():
     args = parser.parse_args()
     folder = Path(args.out) if args.out else ROOT / 'outputs' / 'fronts-batch' / time.strftime('%Y%m%d-%H%M%S')
     folder.mkdir(parents=True, exist_ok=True)
+    build_csharp()
     pairs = [(r, b) for r in args.red for b in args.blue]
     print(f'{len(pairs)} matches, {args.jobs} at a time, limit {args.limit:.0f} s -> {folder}', flush=True)
     rows = []

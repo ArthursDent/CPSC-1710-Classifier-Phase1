@@ -3,7 +3,7 @@ config_version=5
 [application]
 config/name="Modern Drone RTS"
 run/main_scene="res://world/world.tscn"
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
 
 [display]
 window/size/viewport_width=1184
@@ -13,6 +13,9 @@ window/stretch/aspect="keep"
 
 [physics]
 common/physics_ticks_per_second=60
+
+[dotnet]
+project/assembly_name="Modern Drone RTS"
 
 [editor_plugins]
 

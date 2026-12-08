@@ -23,7 +23,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 GODOT = os.environ.get('GODOT') or str(Path(os.environ.get('LOCALAPPDATA', ''))
-    / 'Microsoft/WinGet/Packages/GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe/Godot_v4.7.2-stable_win64_console.exe')
+    / 'Programs/GodotMono/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_console.exe')
 
 SMOKE = '''
     balance_sheet commander_parity commander_replay
@@ -279,6 +279,11 @@ def _has_fatal_marker(content):
     return any(marker in content for marker in FATAL_MARKERS)
 
 
+def build_csharp():
+    """Godot does not compile C# when run with --path, so build before launching it."""
+    subprocess.run(['dotnet', 'build', str(ROOT / 'Modern Drone RTS.csproj'), '-nologo', '-v', 'q'], check=True)
+
+
 def _has_fail_marker(content):
     return 'FAIL:' in content
 
@@ -427,6 +432,7 @@ def main(argv=None):
         print(f'{len(wanted)} suites, {args.workers} workers, {args.timeout}s timeout')
         return 0
 
+    build_csharp()
     out_dir = ROOT / 'outputs/regression' / ('smoke' if args.smoke else 'soak' if args.soak else 'selected' if args.suites else 'full')
     out_dir.mkdir(parents=True, exist_ok=True)
     durations = _load_known_durations(out_dir, ROOT)

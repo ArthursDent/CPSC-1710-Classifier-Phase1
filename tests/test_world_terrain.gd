@@ -35,6 +35,9 @@ func blend_at(point: Vector2) -> int:
 	return Terrain3DUtil.get_blend(game.terrain.data.get_control(World.to_world3(point)))
 
 func _run() -> void:
+	# Toolchain: GDScript calls the built C# assembly (needs Godot .NET and `dotnet build`).
+	var csharp = load("res://csharp/RuntimeCheck.cs")
+	check(csharp != null and csharp.can_instantiate() and csharp.new().Add(2,3) == 5,"C# assembly callable from GDScript")
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(game)
 	current_scene = game

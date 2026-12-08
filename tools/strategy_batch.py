@@ -15,7 +15,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
-from run_regression import GODOT, _has_fatal_marker, _terminate_tree
+from run_regression import GODOT, _has_fatal_marker, _terminate_tree, build_csharp
 
 STRATEGIES = ['infantry_rush', 'armor', 'air', 'helicopter_flank', 'turtle', 'drone_raid']
 MAPS = ['original', 'two_site', 'fronts']
@@ -280,6 +280,7 @@ def main(argv=None):
              if not args.mirrors_only or r == b]
     if not pairs:
         parser.error('No matching strategy pairs selected')
+    build_csharp()
     folder = Path(args.out).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     manifest = dict(maps=args.maps, red=args.red, blue=args.blue, difficulties=args.difficulties,

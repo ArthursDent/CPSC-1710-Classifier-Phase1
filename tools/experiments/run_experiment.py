@@ -22,12 +22,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "tools" / "commander_helper" / "helper.py"
-WINGET_GODOT = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/WinGet/Packages/GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe/Godot_v4.7.2-stable_win64_console.exe"
+DOTNET_GODOT = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/GodotMono/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_console.exe"
 
 
 def godot_path():
-    for candidate in (os.environ.get("GODOT"), shutil.which("godot"), shutil.which("godot.exe"), str(WINGET_GODOT)):
+    for candidate in (os.environ.get("GODOT"), str(DOTNET_GODOT)):
         if candidate and Path(candidate).exists():
+            subprocess.run(["dotnet", "build", str(ROOT / "Modern Drone RTS.csproj"), "-nologo", "-v", "q"], check=True)
             return candidate
     raise SystemExit("Godot 4.7.2 console executable not found; set GODOT")
 
