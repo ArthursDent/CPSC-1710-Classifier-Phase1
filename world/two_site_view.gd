@@ -518,18 +518,20 @@ func _build_trees(layout: Dictionary) -> void:
 			var size := rng.randf_range(13,22)
 			transforms.append(Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*size),_position(m)))
 	# Tiles, so off-screen woods are culled; from far off one tree in four is drawn, larger.
-	var tiles := {}
-	for placed: Transform3D in transforms:
-		var key := Vector2i((Vector2(placed.origin.x,placed.origin.z)/TREE_TILE).floor())
+	var tiles := {} # [tile, species] -> transforms
+	for index in transforms.size():
+		var placed := transforms[index]
+		var key := [Vector2i((Vector2(placed.origin.x,placed.origin.z)/TREE_TILE).floor()),index%Assets.POLYHAVEN_TREES.size()]
 		if not tiles.has(key): tiles[key] = []
 		tiles[key].append(placed)
-	var mesh: Mesh = Assets.tree(4).far
-	for key: Vector2i in tiles:
+	for key: Array in tiles:
 		var distant := []
 		for i in range(0,tiles[key].size(),4):
 			distant.append(Transform3D(tiles[key][i].basis.scaled(Vector3.ONE*1.8),tiles[key][i].origin))
-		var full := Scenery.layer(self,"ApprovedWoodlandTrees_%d_%d" % [key.x,key.y],mesh,tiles[key],TREE_FULL_RANGE)
-		var far := Scenery.layer(self,"ApprovedWoodlandTrees_%d_%d_distant" % [key.x,key.y],mesh,distant,0.0)
+		var mesh: Mesh = Assets.tree(key[1]).far
+		var name_ := "ApprovedWoodlandTrees_%d_%d_%d" % [key[0].x,key[0].y,key[1]]
+		var full := Scenery.layer(self,name_,mesh,tiles[key],TREE_FULL_RANGE)
+		var far := Scenery.layer(self,name_+"_distant",mesh,distant,0.0)
 		far.visibility_range_begin = TREE_FULL_RANGE
 		# No tree shadows: tens of thousands of them, redrawn per shadow cascade, were most of the frame (playtest 2026-11-28).
 		full.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

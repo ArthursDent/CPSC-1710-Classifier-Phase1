@@ -39,7 +39,7 @@ From `planning/M1.md` (GTX 1650, `gl_compatibility`, Combined Arms):
 | **3A** | Smooth VAT infantry shader (blending + 2-bone + PBR atlas) | `pending` | `world/infantry_crowd.gd`, `world/infantry_crowd.gdshader` | Smooth clip cross-fades, zero snapping; GPU cost delta measured |
 | **3B** | Mocap animation set + realistic PBR soldier models | `pending` | `assets/models/infantry/`, `prototype3d/rifle_visual.gd`, `world/infantry_crowd.gd` | Retargeted mocap clips (jog/sprint/crouch/prone/fire/death) + PBR soldiers inspected close-up |
 | **3C** | Organic squad movement, cover kneel & fallen casualties | `pending` | `prototype3d/rifle_visual.gd`, `world/world.gd` | Speed-matched stride (no foot slide), per-soldier jitter, brief fallen bodies |
-| **4A** | Octahedral Impostor tree LODs + multi-species + AO discs | `pending` | `world/two_site_view.gd`, `world/scenery.gd`, `world/foliage.gdshader`, `addons/` | Woodland triangles 9.8M → < 200k at strategic zoom; 3–4 species + hemispherical normals |
+| **4A** | Four tree species in Fronts woods | `done` (look awaits user review): impostors, plugin and tree pack dropped (user, 2026-12-08), woodland was already 0.63M tris / 1.6 ms GPU; strategic +232 draws, +1.2 ms frame; `outputs/slice4a-20261208/` | `world/two_site_view.gd` | Four species in Fronts woods; inspected screenshots |
 | **4B** | Triplanar mountain/ground shader + macro noise + decals | `pending` | `world/two_site_view.gd`, `world/rock.gdshader`, `world/terrain/surfaces.tres` | No slope UV stretching, no strategic tiling, crater decals, aerial haze; inspected screenshots |
 | **4C** | *(Optional)* Fronts/Two-Site Terrain3D unification | `pending` | `world/two_site_view.gd`, `world/world.gd`, `tools/bake_world_terrain.gd` | Eliminates 20 m static grid facets; picking/height parity tests pass |
 
@@ -116,6 +116,7 @@ Slices 1A-1D are done or closed as partial: see the tracker, commits `65600b3`..
 ### Phase 4 — Ground, Trees & Mountains
 
 #### Slice 4A: Octahedral Impostor Trees, Multi-Species & Grounding
+*Superseded 2026-12-08: only the species mix was done; see Section 3. The impostor steps below are dropped.*
 - **Goal:** Cut `ApprovedWoodlandTrees` from **9.8M triangles (~11 ms)** to **< 200k triangles (< 2 ms)** while making forests look denser and more realistic.
 - **Steps:**
   1. Install free Godot 4 **Octahedral Impostor LOD** plugin (`hdrsniped/octahedral-impostor-lod-godot`) and bake impostor cards for 4 cohesive tree species (2–3 conifers + 1–2 broadleafs from Poly Haven CC0 / purchased tree pack).

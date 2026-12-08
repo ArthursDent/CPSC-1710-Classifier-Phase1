@@ -288,6 +288,10 @@ func view_case() -> void:
 				var delta: Vector2 = (tree-at)/Vector2(patch.radii[0],patch.radii[1])
 				if delta.length_squared() <= 1: patches[str(patch.center)] = true
 	check(tree_ok and patches.size() == 16,"Trees stay inside every wood, all 16 round patches planted")
+	var species := {}
+	for layer: MultiMeshInstance3D in view.find_children("ApprovedWoodlandTrees*","MultiMeshInstance3D",false,false):
+		species[layer.multimesh.mesh] = true
+	check(species.size() == 4,"Woods mix all four tree species: %d" % species.size())
 	var rocks_ok := true
 	for rock in view.rock_positions:
 		rocks_ok = rocks_ok and Map.terrain_at(rock/Map.METRES_PER_UNIT) == "Mountain"
