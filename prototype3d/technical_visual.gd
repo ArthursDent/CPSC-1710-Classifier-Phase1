@@ -125,4 +125,4 @@ func update_motion(at: Vector2, alive: bool, shot_count: int, aim_world: Variant
 	last_shot_count = shot_count
 	if muzzle != null:
 		muzzle.visible = alive and fire_remaining > 0
-		MuzzleFlash.fade(muzzle,fire_remaining/0.14)
+		if muzzle.visible: MuzzleFlash.fade(muzzle,fire_remaining/0.14) # Hidden flashes were the costliest part of a vehicle update.
