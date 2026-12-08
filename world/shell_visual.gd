@@ -3,7 +3,7 @@ const EffectOpacity = preload("res://prototype3d/effect_opacity.gd")
 
 # Presentation only. The simulation still owns each cloud's radius and lifetime.
 const DIR := "res://assets/third_party/kenney_particle_pack/"
-const SMOKE = preload(DIR+"smoke_04.png")
+const ProjectileVisuals = preload("res://prototype3d/projectile_visuals.gd")
 const DIRT = preload(DIR+"dirt_02.png")
 const FLASH = preload(DIR+"muzzle_02.png")
 static var wave_mesh: TorusMesh
@@ -36,7 +36,10 @@ static func create() -> MeshInstance3D:
 	var root := _sprite(DIRT,Color("#b5a181"))
 	root.name = "ShellVisual"
 	for i in 7:
-		var plume := _sprite(SMOKE,Color("#8b8273"))
+		var plume := MeshInstance3D.new()
+		plume.mesh = QuadMesh.new()
+		plume.material_override = ProjectileVisuals.flipbook(ProjectileVisuals.SMOKE_SHEET)
+		plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		plume.name = "Plume%d" % i
 		root.add_child(plume)
 	var flash := _sprite(FLASH,Color("#ffb05c"),true)
@@ -57,6 +60,10 @@ static func create() -> MeshInstance3D:
 	var core := _sprite(FLASH,Color("#fff4d2"),true)
 	core.name = "Core"
 	root.add_child(core)
+	var light := OmniLight3D.new()
+	light.name = "Light"
+	light.light_color = Color("#ffb468")
+	root.add_child(light)
 	return root
 
 static func sync(root: MeshInstance3D, effect: Dictionary, ground: Callable, metres: float, he_life: float) -> void:
@@ -79,8 +86,18 @@ static func sync(root: MeshInstance3D, effect: Dictionary, ground: Callable, met
 		var variation := 0.88+float(i%3)*0.11
 		plume.position = Vector3(cos(angle)*spread+sin(age*0.5+i)*radius*0.025,radius*(0.12+build*(0.2+float(i%3)*0.12)),sin(angle)*spread)
 		plume.scale = Vector3(radius*(0.7+build*0.4)*variation,radius*(0.65+build*0.65)*variation,1)
-		var color: Color = (Color("#d1d0c3") if i%2 == 0 else Color("#aaa99f")) if smoke else (Color("#8c8170") if i%2 == 0 else Color("#6c6459"))
-		opacity.apply(plume,fade*(0.65 if smoke else 0.8),_paint(SMOKE,color))
+		var color: Color = (Color("#f2f1e6") if i%2 == 0 else Color("#cfcec4")) if smoke else (Color("#b3a58e") if i%2 == 0 else Color("#8d8374"))
+		# The centre of a HE burst is a fireball; the rest, and smoke screens, are billowing smoke.
+		var burning := not smoke and i == 6
+		var progress := 0.55+0.15*sin(age*0.4+i) if smoke else phase*0.8
+		if smoke and effect.remaining < 1.5: progress = lerpf(1.0,progress,fade)
+		var material: ShaderMaterial = plume.material_override
+		material.set_shader_parameter("sheet",ProjectileVisuals.FIRE_SHEET if burning else ProjectileVisuals.SMOKE_SHEET)
+		material.set_shader_parameter("glow",1.5 if burning else 0.0)
+		material.set_shader_parameter("brightness",0.75 if burning else (1.5 if smoke else 1.2))
+		material.set_shader_parameter("progress",progress)
+		material.set_shader_parameter("tint",Color(Color.WHITE if burning else color,1.0-phase*phase*0.4 if burning else fade*(0.8 if smoke else 0.9)))
+		plume.scale *= 2.2 if burning else 1.4 # The sheet leaves a margin around the cloud.
 	var flash: MeshInstance3D = root.get_child(7)
 	flash.visible = not smoke and age < 0.16
 	flash.position.y = radius*0.22
@@ -96,3 +113,8 @@ static func sync(root: MeshInstance3D, effect: Dictionary, ground: Callable, met
 	core.position.y = radius*0.24
 	core.scale = Vector3.ONE*radius*lerpf(0.6,0.15,clampf(age/0.10,0,1))
 	opacity.apply(core,1.0-clampf(age/0.10,0,1))
+	var light: OmniLight3D = root.get_node("Light")
+	light.visible = not smoke and age < 0.25
+	light.position.y = radius*0.5
+	light.omni_range = radius*3.0
+	light.light_energy = 6.0*clampf(1.0-age/0.25,0,1)

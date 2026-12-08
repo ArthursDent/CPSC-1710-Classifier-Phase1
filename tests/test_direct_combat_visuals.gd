@@ -83,8 +83,10 @@ func run() -> void:
 	check(not f._units.has(drone) and f._enemies[enemy].hp < hp,"Drone strike still damages its target and consumes the aircraft")
 	check(fx.count("explosion") == 1 and fx.count("blast_smoke") == 6,"Drone strike produces one explosion and lingering smoke")
 	check(fx.count("blast_core") == 1 and fx.count("fireball") == 1 and fx.count("blast_wave") == 1,"Drone strike layers a hot core, fireball and ground dust wave")
+	var lamps: Array = fx.get_children().filter(func(n): return n is OmniLight3D)
+	check(lamps.size() == fx.LIGHTS and lamps.any(func(n): return n.visible),"Explosion lights one lamp from the fixed pool")
 	if "polish" in OS.get_cmdline_user_args():
-		for effect: Dictionary in fx.effects.filter(func(e): return e.kind in ["blast_core","explosion","fireball"]):
+		for effect: Dictionary in fx.effects.filter(func(e): return e.kind in ["blast_core","explosion"]):
 			print("BLAST_VISUAL ",effect.kind," age=",effect.age," radius=",effect.radius," scale=",effect.node.scale," opacity=",effect.node.get_meta("effect_opacity",1.0))
 	game.focus = World.to_metres(f._enemies[enemy].position)
 	game.altitude = 160.0
@@ -97,6 +99,7 @@ func run() -> void:
 	await snap("drone-smoke")
 	step(2.0)
 	check(fx.effects.is_empty(),"All new effects expire once combat stops")
+	check(not fx.get_children().any(func(n): return n is OmniLight3D and n.visible),"Flash lights go out")
 	# A hidden hostile impact must stay hidden even though its source was removed.
 	f.shots.append({"id":"hidden-drone","from":Vector2(900,900),"to":Vector2(910,900),"side":"red","remaining":0.35,"impact":"drone","observed":false})
 	game._sync_units(0.0)

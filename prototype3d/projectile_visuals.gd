@@ -7,16 +7,18 @@ const EffectOpacity = preload("res://prototype3d/effect_opacity.gd")
 # before the tracer arrives. Older shot
 # events without rounds draw TRACERS_PER_VOLLEY tracers with a random spread. Nothing here is read
 # back by the model, so hits, timers and AI are unchanged.
-# Streaks and gun flashes are one MultiMesh each; smoke, dirt and blasts are a node each.
+# Streaks, gun flashes, smoke/dust and fireballs are one MultiMesh each; blast flashes and rings are nodes.
 const DIR := "res://assets/third_party/kenney_particle_pack/"
 const MUZZLE := preload(DIR + "muzzle_02.png")
 const STREAK_SHADER := preload("res://world/tracer.gdshader")
-const DIRT := preload(DIR + "dirt_02.png")
-const SMOKE := preload(DIR + "smoke_04.png")
+const FLIPBOOK := preload("res://world/flipbook.gdshader")
+const FIRE_SHEET := preload("res://assets/third_party/unity_labs_vfx/explosion_5x5.png")
+const SMOKE_SHEET := preload("res://assets/third_party/unity_labs_vfx/smoke_5x5.png")
+const LIGHTS := 6 # Brief flashes from heavy impacts and explosions; the oldest is reused.
 const TRACERS_PER_VOLLEY := 3
 const TRACER_SPEED := 140.0 # m/s; visual only, slowed so tracers read at RTS distance.
 const STREAK_SECONDS := 0.04 # Streak length is the distance a round covers in this time.
-const BATCHED := ["tracer","aa_missile","impact_spark","flash","flash_core"]
+const BATCHED := ["tracer","aa_missile","impact_spark","flash","flash_core","dirt","smoke","muzzle_smoke","trail","blast_dirt","blast_smoke","fireball"]
 const STAGGER := 0.045
 const FLASH_LIFE := 0.07
 const DIRT_LIFE := 0.35
@@ -48,6 +50,9 @@ var _wave_mesh := TorusMesh.new()
 var fading := EffectOpacity.new()
 var _streaks: MultiMesh
 var _flashes: MultiMesh
+var _smoke: MultiMesh
+var _fire: MultiMesh
+var _lights: Array[Dictionary] = []
 
 func _ready() -> void:
 	name = "ProjectileVisuals"
@@ -62,11 +67,19 @@ func _ready() -> void:
 	flash.vertex_color_is_srgb = true
 	_flashes = _batch(flash,false)
 	_materials.flash = _material(MUZZLE,Color("#ffd27a"),true)
-	_materials.dirt = _material(DIRT,Color("#c9b48a"),false)
-	_materials.smoke = _material(SMOKE,Color("#d8d4cb"),false)
-	_materials.blast_smoke = _material(SMOKE,Color("#77726b"),false)
-	_materials.fire = _material(SMOKE,Color("#ffbd60"),true)
-	_materials.core = _material(MUZZLE,Color("#fff4d2"),true)
+	var drifting := flipbook(SMOKE_SHEET)
+	drifting.set_shader_parameter("brightness",1.6) # The sheet is a dark grey on its own.
+	_smoke = _batch(drifting,true)
+	var burning := flipbook(FIRE_SHEET)
+	burning.set_shader_parameter("brightness",0.75) # ACES and bloom wash a fresh blast out to white.
+	burning.set_shader_parameter("glow",1.5)
+	burning.render_priority = 1 # Fire reads through the smoke around it.
+	_fire = _batch(burning,true)
+	for i in LIGHTS:
+		var lamp := OmniLight3D.new()
+		lamp.visible = false
+		add_child(lamp)
+		_lights.append({"node":lamp,"left":0.0,"life":1.0,"energy":0.0})
 	# A soft native gradient gives explosions a readable hot centre; the narrow
 	# muzzle texture stays reserved for gun flashes and the outer blast shape.
 	var gradient := Gradient.new()
@@ -85,6 +98,26 @@ func _ready() -> void:
 	_wave_mesh.outer_radius = 1.0
 	_wave_mesh.rings = 48
 	_wave_mesh.ring_segments = 6
+
+static func flipbook(sheet: Texture2D) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = FLIPBOOK
+	material.set_shader_parameter("sheet",sheet)
+	return material
+
+func _light(at: Vector3, reach: float, energy: float, life: float) -> void:
+	var slot: Dictionary = _lights[0]
+	for other: Dictionary in _lights:
+		if other.left < slot.left: slot = other
+	slot.left = life
+	slot.life = life
+	slot.energy = energy
+	var lamp: OmniLight3D = slot.node
+	lamp.position = at
+	lamp.omni_range = reach
+	lamp.light_color = Color("#ffb468")
+	lamp.light_energy = energy
+	lamp.visible = true
 
 func _batch(material: Material, custom: bool) -> MultiMesh:
 	var batch := MultiMesh.new()
@@ -122,8 +155,10 @@ func reset() -> void:
 		if effect.node != null: effect.node.free()
 	effects.clear()
 	if _streaks != null:
-		_streaks.visible_instance_count = 0
-		_flashes.visible_instance_count = 0
+		for batch: MultiMesh in [_streaks,_flashes,_smoke,_fire]: batch.visible_instance_count = 0
+	for slot: Dictionary in _lights:
+		slot.left = 0.0
+		slot.node.visible = false
 	_seen.clear()
 	spawned_volleys = 0
 	_rng.seed = 1996
@@ -146,10 +181,10 @@ func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 		var finish: Vector3 = ground.call(shot.to,40.0)
 		var flight := _flight_life(0.3)
 		_add("aa_missile",null,{"from":start,"to":finish,"life":flight,"size":1.5,"tint":_tint(shot.side)})
-		_add("muzzle_smoke",_quad(_materials.smoke,true),{"at":start,"life":0.65,"size":1.2})
+		_add("muzzle_smoke",null,{"at":start,"life":0.65,"size":1.2})
 		for puff in 5:
 			var fraction := (puff+1)/6.0
-			_add("trail",_quad(_materials.smoke,true),{"at":start.lerp(finish,fraction),"life":0.5,"age":-flight*fraction,"size":0.65})
+			_add("trail",null,{"at":start.lerp(finish,fraction),"life":0.5,"age":-flight*fraction,"size":0.65})
 		return
 	if shot.get("impact","") == "drone":
 		_spawn_explosion(ground.call(shot.to,1.0),float(shot.get("visual_radius",10.0)))
@@ -167,7 +202,7 @@ func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 	var heavy: bool = shot.get("weapon","light") == "heavy"
 	var size := 1.7 if heavy else 0.8
 	var direction: Vector3 = (ground.call(to,1.0)-ground.call(from,1.0)).normalized()
-	_add("muzzle_smoke",_quad(_materials.smoke,true),{"at":ground.call(from,MUZZLE_LIFT),"life":0.65,"size":size,"drift":direction*3.0})
+	_add("muzzle_smoke",null,{"at":ground.call(from,MUZZLE_LIFT),"life":0.65,"size":size,"drift":direction*3.0})
 	var rounds: Array = shot.get("rounds",[])
 	var drawn := mini(rounds.size(),round_budget)
 	var flight := maxf(float(shot.get("flight",0.0)),0.05)
@@ -185,7 +220,7 @@ func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 		if heavy:
 			for puff in 4:
 				var fraction := (puff+1)/5.0
-				_add("trail",_quad(_materials.smoke,true),{"at":start.lerp(finish,fraction),"life":0.45,"age":-lag-visual_flight*fraction,"size":0.7})
+				_add("trail",null,{"at":start.lerp(finish,fraction),"life":0.45,"age":-lag-visual_flight*fraction,"size":0.7})
 	if not rounds.is_empty():
 		return
 	for i in TRACERS_PER_VOLLEY:
@@ -201,8 +236,9 @@ func _tint(side: String) -> Color:
 func _spawn_explosion(at: Vector3, radius: float) -> void:
 	_add("explosion",_quad(_materials.flash,true),{"at":at+Vector3.UP*radius*0.55,"life":0.24,"radius":radius})
 	_add("blast_core",_quad(_materials.blast_core,true),{"at":at+Vector3.UP*radius*0.6,"life":0.10,"radius":radius})
-	_add("fireball",_quad(_materials.fire,true),{"at":at+Vector3.UP*radius*0.55,"life":0.4,"radius":radius})
-	_add("blast_dirt",_quad(_materials.dirt,true),{"at":at,"life":0.65,"radius":radius})
+	_add("fireball",null,{"at":at+Vector3.UP*radius*0.55,"life":1.3,"radius":radius})
+	_add("blast_dirt",null,{"at":at,"life":0.65,"radius":radius})
+	_light(at+Vector3.UP*radius,radius*7.0,6.0,0.3)
 	var wave := MeshInstance3D.new()
 	wave.mesh = _wave_mesh
 	wave.material_override = _materials.wave
@@ -211,7 +247,7 @@ func _spawn_explosion(at: Vector3, radius: float) -> void:
 	for i in 6:
 		var angle := TAU*i/6.0
 		var drift := Vector3(cos(angle)*radius*0.8,radius*(0.6+float(i%2)*0.25),sin(angle)*radius*0.8)
-		_add("blast_smoke",_quad(_materials.blast_smoke,true),{"at":at+Vector3.UP*radius*0.6,"life":1.8,"radius":radius,"drift":drift})
+		_add("blast_smoke",null,{"at":at+Vector3.UP*radius*0.6,"life":1.8,"radius":radius,"drift":drift})
 
 func _add(kind: String, node: MeshInstance3D, data: Dictionary) -> void:
 	if effects.size() >= MAX_EFFECTS:
@@ -245,6 +281,13 @@ func _quad(material: StandardMaterial3D, billboard: bool) -> MeshInstance3D:
 func _advance(delta: float, ground: Callable) -> void:
 	var streaks := 0
 	var flashes := 0
+	var puffs := 0
+	var fires := 0
+	for slot: Dictionary in _lights:
+		if slot.left <= 0.0: continue
+		slot.left -= delta
+		slot.node.visible = slot.left > 0.0
+		slot.node.light_energy = slot.energy*clampf(slot.left/slot.life,0.0,1.0)
 	for i in range(effects.size()-1,-1,-1):
 		var effect: Dictionary = effects[i]
 		effect.age += delta
@@ -252,10 +295,11 @@ func _advance(delta: float, ground: Callable) -> void:
 		if node != null: node.visible = effect.age >= 0
 		if effect.age >= effect.life:
 			if effect.kind == "tracer":
-				_add("dirt",_quad(_materials.dirt,true),{"at":ground.call(effect.land,0.5),"life":DIRT_LIFE,"size":effect.get("size",1.0)})
-				_add("smoke",_quad(_materials.smoke,true),{"at":ground.call(effect.land,0.8),"life":SMOKE_LIFE,"size":float(effect.get("size",1.0))*0.65})
+				_add("dirt",null,{"at":ground.call(effect.land,0.5),"life":DIRT_LIFE,"size":effect.get("size",1.0)})
+				_add("smoke",null,{"at":ground.call(effect.land,0.8),"life":SMOKE_LIFE,"size":float(effect.get("size",1.0))*0.65})
 				if effect.get("heavy",false):
 					_add("flash",null,{"at":ground.call(effect.land,1.0),"life":0.12,"size":1.5,"tint":Color("#ffbd60")})
+					_light(ground.call(effect.land,2.5),18.0,3.0,0.12)
 					for spark in 3:
 						var angle := TAU*spark/3.0+float(effect.variation)
 						_add("impact_spark",null,{"at":ground.call(effect.land,0.8),"life":0.18,
@@ -266,8 +310,47 @@ func _advance(delta: float, ground: Callable) -> void:
 		if effect.age < 0:
 			continue
 		var t: float = effect.age/effect.life
+		var scale_factor := minf(size_scale,4.0)*float(effect.get("size",1.0))*float(effect.variation)
+		var mirrored := 1.0 if effect.variation > 1.0 else 0.0
 		if node == null:
-			if effect.kind in ["flash","flash_core"]:
+			if effect.kind == "fireball":
+				var span: float = float(effect.radius)*lerpf(2.6,3.6,t)
+				_puff(_fire,fires,effect.at+Vector3.UP*float(effect.radius)*t*0.6,Vector2(span,span),
+					t*0.9,Color(1,1,1,1.0-smoothstep(0.6,1.0,t)),mirrored)
+				fires += 1
+			elif effect.kind in ["dirt","smoke","muzzle_smoke","trail","blast_dirt","blast_smoke"]:
+				var at: Vector3 = effect.at
+				var size := Vector2.ONE
+				var progress := t
+				var tint := Color("#d8d4cb")
+				match effect.kind:
+					"dirt":
+						at += Vector3.UP*1.4*t*scale_factor
+						size = Vector2(lerpf(4.0,8.0,t),lerpf(3.5,6.5,t))*scale_factor
+						progress = t*0.6
+						tint = Color(Color("#c0a374"),1.0-t*t)
+					"smoke":
+						at += Vector3(0.9*t,2.5*t,-0.35*t)*scale_factor
+						size = Vector2.ONE*lerpf(5.0,10.0,t)*scale_factor
+						progress = lerpf(0.2,1.0,t)
+						tint.a = lerpf(0.8,0.0,t*t)
+					"muzzle_smoke", "trail":
+						at += effect.get("drift",Vector3.ZERO)*t+Vector3.UP*t*2.0
+						size = Vector2(lerpf(3.5,8.0,t),lerpf(3.0,6.0,t))*scale_factor
+						progress = lerpf(0.4,1.0,t)
+						tint.a = lerpf(0.55,0.0,t)
+					"blast_dirt":
+						size = Vector2.ONE*float(effect.radius)*lerpf(1.2,3.4,t)
+						progress = t*0.7
+						tint = Color(Color("#a98c62"),1.0-t*t)
+					"blast_smoke":
+						at += effect.drift*t
+						size = Vector2.ONE*float(effect.radius)*lerpf(1.8,4.2,t)*float(effect.variation)
+						progress = lerpf(0.2,1.0,t)
+						tint = Color(Color("#8d8780"),clampf(float(effect.age)/0.18,0,1)*lerpf(0.6,0.0,t*t))
+				_puff(_smoke,puffs,at,size,progress,tint,mirrored)
+				puffs += 1
+			elif effect.kind in ["flash","flash_core"]:
 				var width: float = lerpf(5.0,2.0,t)*size_scale*float(effect.get("size",1.0))
 				_flashes.set_instance_transform(flashes,Transform3D(Basis.from_scale(Vector3.ONE*width),effect.at))
 				var glow: Color = effect.tint*1.6 # Above 1 so the bloom picks it up.
@@ -288,45 +371,27 @@ func _advance(delta: float, ground: Callable) -> void:
 				_streak(streaks,effect.pos,effect.along*length,effect.tint,1.0,float(effect.get("size",1.0)))
 				streaks += 1
 			continue
-		var scale_factor := minf(size_scale,4.0)*float(effect.get("size",1.0))*float(effect.variation)
 		match effect.kind:
-			"dirt":
-				node.position = effect.at+Vector3.UP*1.4*t*scale_factor
-				node.scale = Vector3(lerpf(2.5,5.5,t),lerpf(2.0,4.0,t),1)*scale_factor
-				node.transparency = t*t
-			"smoke":
-				node.position = effect.at+Vector3(0.9*t,2.5*t,-0.35*t)*scale_factor
-				node.scale = Vector3.ONE*lerpf(3.0,7.0,t)*scale_factor
-				node.transparency = lerpf(0.1,1.0,t*t)
-			"muzzle_smoke", "trail":
-				node.position = effect.at+effect.get("drift",Vector3.ZERO)*t+Vector3.UP*t*2.0
-				node.scale = Vector3(lerpf(2.0,5.5,t),lerpf(1.5,4.0,t),1)*scale_factor
-				node.transparency = lerpf(0.45,1.0,t)
 			"explosion":
 				node.scale = Vector3.ONE*float(effect.radius)*lerpf(1.6,2.6,t)
 				node.transparency = t*t
 			"blast_core":
 				node.scale = Vector3.ONE*float(effect.radius)*lerpf(1.15,0.35,t)
 				node.transparency = t*t
-			"fireball":
-				node.position = effect.at+Vector3.UP*float(effect.radius)*t*0.6
-				node.scale = Vector3.ONE*float(effect.radius)*lerpf(1.0,2.0,t)
-				node.transparency = t
 			"blast_wave":
 				var extent: float = float(effect.radius)*lerpf(0.3,2.1,t)
 				node.scale = Vector3(extent,0.15,extent)
 				node.transparency = t
-			"blast_dirt":
-				node.scale = Vector3.ONE*float(effect.radius)*lerpf(0.6,2.5,t)
-				node.transparency = t*t
-			"blast_smoke":
-				node.position = effect.at+effect.drift*t
-				node.scale = Vector3.ONE*float(effect.radius)*lerpf(1.6,3.8,t)*float(effect.variation)
-				var opacity := clampf(float(effect.age)/0.18,0,1)*lerpf(0.75,0.0,t*t)
-				node.transparency = 1.0-opacity
 		fading.apply(node,1.0-node.transparency)
 	_streaks.visible_instance_count = streaks
 	_flashes.visible_instance_count = flashes
+	_smoke.visible_instance_count = puffs
+	_fire.visible_instance_count = fires
+
+func _puff(batch: MultiMesh, index: int, at: Vector3, size: Vector2, progress: float, tint: Color, mirrored: float) -> void:
+	batch.set_instance_transform(index,Transform3D(Basis.from_scale(Vector3(size.x,size.y,1)),at))
+	batch.set_instance_color(index,tint)
+	batch.set_instance_custom_data(index,Color(progress,mirrored,0,0))
 
 # `head` is the round's position; `streak` points back-to-front along its path.
 func _streak(index: int, head: Vector3, streak: Vector3, tint: Color, opacity: float, size: float) -> void:

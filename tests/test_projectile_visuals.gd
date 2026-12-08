@@ -68,8 +68,9 @@ func _run() -> void:
 	check(game._shot_on_screen({"from":STONE,"to":STONE+Vector2(30,0)}),"A volley in view is drawn")
 	check(not game._shot_on_screen({"from":STONE+Vector2(900,900),"to":STONE+Vector2(930,900)}),"A volley far outside the view spawns no effects")
 	check(game._shot_on_screen({"from":STONE+Vector2(900,900),"to":STONE}),"A volley landing in view is drawn")
-	for texture in [fx.MUZZLE,fx.DIRT,fx.SMOKE]:
-		check(texture.resource_path.begins_with("res://assets/third_party/kenney_particle_pack/"),"Kenney sprite in use: %s" % texture.resource_path)
+	check(fx.MUZZLE.resource_path.begins_with("res://assets/third_party/kenney_particle_pack/"),"Kenney muzzle sprite in use")
+	for sheet in [fx.FIRE_SHEET,fx.SMOKE_SHEET]:
+		check(sheet.resource_path.begins_with("res://assets/third_party/unity_labs_vfx/"),"CC0 flipbook in use: %s" % sheet.resource_path)
 	advance(game,1.0/60)
 	var opening := volleys(game)
 	check(opening == 2,"Opening tick has one volley per side: %d" % opening)
@@ -86,7 +87,7 @@ func _run() -> void:
 	check(lead.pos.distance_to(lead.to) < start.distance_to(lead.to),"Tracer flies toward the target")
 	check(lead.along.dot((lead.to-lead.from).normalized()) > 0.99,"Tracer streak is aligned with its flight path")
 	var batches: Array = fx.get_children().filter(func(n): return n is MultiMeshInstance3D)
-	check(batches.size() == 2 and batches[0].multimesh.visible_instance_count > 0,"Streaks and flashes draw in two batches")
+	check(batches.size() == 4 and batches[0].multimesh.visible_instance_count > 0,"Streaks, flashes, smoke and fire draw in four batches")
 	check(not fx.effects.any(func(e): return e.kind in fx.BATCHED and e.node != null),"Batched effects own no node")
 	var dirt := 0
 	var smoke := 0
