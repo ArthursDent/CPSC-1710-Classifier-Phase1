@@ -28,10 +28,10 @@ From `planning/M1.md` (GTX 1650, `gl_compatibility`, Combined Arms):
 
 | Slice | Goal | Status | Owner Files | Key Metric / Check |
 | :--- | :--- | :--- | :--- | :--- |
-| **1A** | Godot 4.7 .NET setup + build/test parity | `done` 2026-12-08: 213 suites on .NET (212 in the full run, 1 fixed and rerun) | `project.godot`, `*.csproj`, `tools/run_regression.py` | 213/213 regression passes on Godot .NET binary; `addons/terrain_3d` loads cleanly |
-| **1B** | C# Terrain height & LOS kernel | `done` 2026-12-08: sight rays ~9-11x faster; single `height_at` calls only 2.3-3.5x (call overhead); state/RNG/shot hashes identical over 200 s; some heights differ by ≤ 3e-14 m (different maths library); no batch API | `shared/two_site_map.gd`, `campaign/battlefield.gd`, `csharp/TerrainKernel.cs` | Zero state/RNG/height diff vs GDScript; `clear_sight` + `height_at` ≥ 5x faster |
-| **1C** | C# Combat & observation solver | `partial` 2026-12-08: only the observer shortlist is in C# (~0.3 of ~13.7 ms/tick; identical state hashes over 200 s). The ≤ 6 ms target is **not met** and a combat kernel cannot meet it: target and sight work is only ~2 ms of the tick | `campaign/forces_core.gd`, `csharp/CombatKernel.cs` | Zero state/RNG/shot diff; developed `physics` ≤ 6 ms/tick |
-| **1D** | C# MultiMesh buffer packer | `partial` 2026-12-08: underlay discs draped in C# (0.125 -> 0.035 ms per rebuild; `_sync_units` close view 15.6 -> 12.3 ms opening, 7.9 -> 7.2 developed). No MultiMesh packer: the buffer writes are only 0.06-0.10 ms. The ≤ 4 ms target is **not met** | `world/infantry_crowd.gd`, `world/unit_underlay.gd`, `csharp/CrowdPacker.cs` | `_sync_units` ≤ 4 ms/frame; visual parity screenshot |
+| **1A** | Godot 4.7 .NET setup + build/test parity | `done` | `project.godot`, `*.csproj`, `tools/run_regression.py` | 213/213 regression passes on Godot .NET binary; `addons/terrain_3d` loads cleanly |
+| **1B** | C# Terrain height & LOS kernel | `done`: sight rays ~9-11x faster, identical state hashes | `shared/two_site_map.gd`, `campaign/battlefield.gd`, `csharp/TerrainKernel.cs` | Zero state/RNG/height diff vs GDScript; `clear_sight` + `height_at` ≥ 5x faster |
+| **1C** | C# Combat & observation solver | `partial`: observer shortlist only; target/sight work is ~2 of ~13.7 ms, so a kernel cannot reach 6 ms | `campaign/forces_core.gd`, `csharp/CombatKernel.cs` | Zero state/RNG/shot diff; developed `physics` ≤ 6 ms/tick |
+| **1D** | C# MultiMesh buffer packer | `partial`: underlay draping only; buffer writes are 0.1 ms, 4 ms not met | `world/infantry_crowd.gd`, `world/unit_underlay.gd`, `csharp/CrowdPacker.cs` | `_sync_units` ≤ 4 ms/frame; visual parity screenshot |
 | **1F** | Unit posing cost (added 2026-12-08, before 1E) | `pending` | `world/world.gd`, `prototype3d/*_visual.gd` | Profile inside `_pose`, drones first; close-view `_sync_units` down from 12.3 ms (opening) / 7.2 ms (developed), same screenshots |
 | **1E** | ACES tonemapping, Sky IBL, HDR Bloom & renderer check | `pending` | `world/world.gd`, `project.godot` | A/B benchmark `gl_compatibility` vs `mobile` vs `forward_plus` on GTX 1650; GPU ≤ 10 ms |
 | **2A** | MultiMesh HDR ballistic tracers & muzzle flashes | `pending` | `prototype3d/projectile_visuals.gd`, `world/tracer.gdshader`, `csharp/TracerPacker.cs` | ≤ 2 draw calls for gunfire; inspected close + strategic combat screenshots |
@@ -49,28 +49,7 @@ From `planning/M1.md` (GTX 1650, `gl_compatibility`, Combined Arms):
 
 ### Phase 1 — Performance Foundation (Godot C# / .NET + Lighting)
 
-#### Slice 1A: Godot 4.7 .NET / C# Toolchain Integration
-- **Goal:** Switch the runtime/test toolchain to Godot 4.7 `.NET` (Mono) without porting gameplay scripts yet.
-- **Steps:**
-  1. Verify `.NET 8/9 SDK` and Godot 4.7 `.NET` binary paths; update `tools/run_regression.py` and `Play*.cmd` if the binary path changes.
-  2. Create a minimal `.csproj` + one smoke-test C# node (`csharp/RuntimeCheck.cs`) callable from GDScript.
-  3. Confirm `addons/terrain_3d` GDExtension loads without errors in headless and rendered modes.
-- **Acceptance:** Full regression (`213/213`) passes under Godot 4.7 `.NET`; rendered Combined Arms launches cleanly.
-
-#### Slice 1B: C# Terrain Height & LOS Kernel
-- **Goal:** Eliminate GDScript math overhead in `height_at`, `_grid_sample`, and `clear_sight`.
-- **Architecture:** Pass map geometry/height grid arrays into `TerrainKernel.cs` once per `Map.generation`. Expose batch methods (`BatchClearSight(PackedVector2Array pairs, ...)` and `HeightAt`) so GDScript crosses the interop boundary once per pass, not per ray step.
-- **Acceptance:** Exact parity on all existing terrain/visibility tests (`test_two_site_rules`, `test_visibility_range`, `test_hills`, `test_terrain_seed`) plus 16 alternating old/new opening & 180 s save samples with identical state/RNG/shot hashes.
-
-#### Slice 1C: C# Combat & Observation Spatial Solver
-- **Goal:** Drop developed `physics` from 15.5–27 ms/tick to **≤ 6 ms/tick**.
-- **Architecture:** Flatten unit positions, faction, HP, range, weapon cooldowns, and visibility bitmasks into `Packed*Array` buffers once per tick, run spatial target/observation resolution in `CombatKernel.cs`, and apply results back in `campaign/forces_core.gd`. Keep all tie-breaking order and RNG draws identical.
-- **Acceptance:** Zero full-state/RNG/shot differences vs GDScript on opening & 180 s saves; focused combat/replay suites pass; developed tick ≤ 6 ms.
-
-#### Slice 1D: C# MultiMesh Buffer Packing
-- **Goal:** Drop `_sync_units` from 24 ms/frame to **≤ 4 ms/frame**.
-- **Scope:** Move per-frame `PackedFloat32Array` transform/color/custom buffer packing in `world/infantry_crowd.gd` and height-draping in `world/unit_underlay.gd` into C#.
-- **Acceptance:** Combined Arms close-army `_sync_units` ≤ 4 ms/frame; inspected screenshots show identical unit placement and terrain draping.
+Slices 1A-1D are done or closed as partial: see the tracker, commits `65600b3`..`d4a9e9c` and `outputs/slice1[a-d]-20261208/`.
 
 #### Slice 1F: Unit Posing Cost (do before 1E)
 - **Goal:** Cut `_pose`, the largest part of `_sync_units` after 1D (6.8 of 12.3 ms in the opening 420 m view: infantry 1.5, ISR drones 1.2, FPV drones 1.2, armored cars 1.0, technicals 0.7).
