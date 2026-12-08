@@ -85,7 +85,7 @@ func visibility_cases(f) -> void:
 		for i in kinds.size():
 			var observer := subject("O%d" % i,kinds[i],positions[(tick+i)%positions.size()]+Vector2(0.00001*(tick%3-1),0))
 			if tick%5 != 0: observer.sight = [0.0,20.0,-20.0,60.0,90.0][(tick+i)%5]
-			if tick%17==0 and i==0: observer.sight = 5000.0 # Explicit full-scan fallback cases.
+			if tick%17==0 and i==0: observer.sight = 5000.0 # Very wide sensor.
 			observer.drone_active = (tick+i)%2==0
 			observer.watch_direction = Vector2.RIGHT.rotated(tick*0.15)
 			observer.build_remaining = float((tick+i)%2)
@@ -111,7 +111,7 @@ func visibility_cases(f) -> void:
 		for target: Dictionary in f._enemies.values():
 			check(f._observed(target)==f._observed_before_grid(target),"Direct queries remain exact outside a refresh")
 	Data.SETTINGS.range_scale = saved_scale
-	check(indexed_cases>=30,"Moving matrix exercises the actual grid, not only wide-sensor fallback")
+	check(indexed_cases>=30,"Moving matrix exercises the actual shortlist")
 	f.shell_effects.clear()
 	# Building-only reveal, construction/destruction and lost-contact memory.
 	f._units.clear()

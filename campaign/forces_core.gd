@@ -4,6 +4,7 @@ extends "res://simulation/model.gd"
 # on top; everything else creates and preloads forces.gd.
 
 const Battlefield = preload("res://campaign/battlefield.gd")
+const CombatKernel = preload("res://csharp/CombatKernel.cs")
 const Breaching = preload("res://campaign/breaching.gd")
 const Rail = preload("res://campaign/rail.gd")
 const Landforms = preload("res://shared/landforms.gd")
@@ -2112,17 +2113,11 @@ func _sensor_reach(sensors: Array) -> Rect2:
 	return Rect2(low,high-low)
 
 
-const OBSERVATION_CELL := 128.0 # Map units; unrelated to terrain/routing cells.
-const OBSERVATION_CELL_LIMIT := 256 # Fall back to full scans for very wide sensors.
-
-static func _observation_key(at: Vector2) -> Vector2i:
-	return Vector2i((at/OBSERVATION_CELL).floor())
-
-
-# Local to one synchronous refresh: positions/settings are never retained
-# across ticks. Keep these conservative bounds in sync with _can_see's maximum.
+# Local to one synchronous refresh: positions/settings are never retained across ticks.
+# {} means "scan everyone". Keep each maximum in sync with _can_see's.
 func _observation_grid(observers: Array) -> Dictionary:
-	var grid := {}
+	if observers.is_empty(): return {}
+	# Airborne and radar sensors first, the rest after them in reverse order.
 	var ordered := []
 	ordered.resize(observers.size())
 	var front := 0
@@ -2134,8 +2129,9 @@ func _observation_grid(observers: Array) -> Dictionary:
 		else:
 			back -= 1
 			ordered[back] = observer
+	var positions := PackedVector2Array()
+	var maxima := PackedFloat64Array()
 	for observer: Dictionary in ordered:
-		var at: Vector2 = observer.position
 		var airborne: bool = observer.kind == "large_drone"
 		var radius: float = observer.sight if observer.has("sight") else base_sight(observer.kind)
 		if observer.kind == "antiair_battery" and float(observer.get("build_remaining",0.0)) <= 0.0:
@@ -2144,42 +2140,23 @@ func _observation_grid(observers: Array) -> Dictionary:
 		maximum = maxf(maximum,radar_range(observer))
 		if not airborne and observer.get("drone_active",false):
 			maximum = maxf(maximum,absf(attached_sight()))
-		if not at.is_finite() or not is_finite(maximum) or maximum > OBSERVATION_CELL*8.0:
-			return {} # Invalid/unbounded input uses the unchanged full-scan path.
-		if absf(at.x)>100000000.0 or absf(at.y)>100000000.0:
-			return {} # Avoid converting extreme coordinates to integer cell keys.
-		# Pad the bounding square for float-rounded positions and cell boundaries.
-		var margin := maxf(0.001,(absf(at.x)+absf(at.y)+maximum)*0.000001)
-		var extent := Vector2.ONE*(maximum+margin)
-		var first := _observation_key(at-extent)
-		var last := _observation_key(at+extent)
-		if (last.x-first.x+1)*(last.y-first.y+1) > OBSERVATION_CELL_LIMIT:
-			return {}
-		for y in range(first.y,last.y+1):
-			for x in range(first.x,last.x+1):
-				var key := Vector2i(x,y)
-				if not grid.has(key): grid[key] = [[],PackedFloat64Array()]
-				grid[key][0].append(observer) # Preserve original observer order per cell.
-				grid[key][1].append(maximum)
-	return grid
+		positions.append(observer.position)
+		maxima.append(maximum)
+	var kernel = CombatKernel.new()
+	kernel.Load(positions,maxima)
+	return {"observers":ordered,"kernel":kernel}
 
 
-# The cell's observers, less those _can_see would reject at its first (maximum-range) test: the
-# same maximum and comparison, so skipping them changes no answer and saves most calls in a fight.
+# The observers _can_see would not reject at its first (maximum-range) test: skipping the
+# others changes no answer and saves most calls in a fight.
 func _observation_candidates(subject: Dictionary, observers: Array, grid: Dictionary) -> Array:
 	var at: Vector2 = subject.position
-	if grid.is_empty() or not at.is_finite() or absf(at.x)>100000000.0 or absf(at.y)>100000000.0:
+	if grid.is_empty() or not at.is_finite():
 		return observers
-	var cell: Array = grid.get(_observation_key(at),[])
-	if cell.is_empty():
-		return []
-	var cell_observers: Array = cell[0]
-	var maxima: PackedFloat64Array = cell[1]
+	var ordered: Array = grid.observers
 	var result := []
-	for i in cell_observers.size():
-		var maximum: float = maxima[i]
-		if not at.distance_squared_to(cell_observers[i].position) > maximum*maximum:
-			result.append(cell_observers[i])
+	for i: int in grid.kernel.Within(at):
+		result.append(ordered[i])
 	return result
 
 
@@ -5456,6 +5433,7 @@ func _theatre_combat(delta: float) -> void:
 						break
 			if not _moves_before_combat(enemy):
 				_advance(enemy, delta)
+				_drop_red_grid() # The red shortlist holds copied positions.
 			if enemy.get("pursues_reports",false) and enemy.destination == null and enemy.position.distance_to(RAID_GOAL) > 1.0:
 				_assign_route(enemy,RAID_GOAL)
 		elif enemy.reload <= 0.000001 and enemy.has("dps"):
