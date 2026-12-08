@@ -353,6 +353,10 @@ static func height_at(metres: Vector2) -> float:
 	return _kernel.HeightAt(metres)
 
 # True when no terrain stands between two map points (walls are the battlefield's job).
+static func drape(at: Vector2, points: PackedVector2Array, radius: float, base: float) -> PackedVector3Array:
+	_prepare()
+	return _kernel.Drape(at,points,radius,base)
+
 static func clear_ray(start: Vector2, target: Vector2) -> bool:
 	_prepare()
 	return _kernel.ClearRay(start,target)

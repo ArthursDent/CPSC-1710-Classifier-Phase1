@@ -31,7 +31,8 @@ From `planning/M1.md` (GTX 1650, `gl_compatibility`, Combined Arms):
 | **1A** | Godot 4.7 .NET setup + build/test parity | `done` 2026-12-08: 213 suites on .NET (212 in the full run, 1 fixed and rerun) | `project.godot`, `*.csproj`, `tools/run_regression.py` | 213/213 regression passes on Godot .NET binary; `addons/terrain_3d` loads cleanly |
 | **1B** | C# Terrain height & LOS kernel | `done` 2026-12-08: sight rays ~9-11x faster; single `height_at` calls only 2.3-3.5x (call overhead); state/RNG/shot hashes identical over 200 s; some heights differ by ≤ 3e-14 m (different maths library); no batch API | `shared/two_site_map.gd`, `campaign/battlefield.gd`, `csharp/TerrainKernel.cs` | Zero state/RNG/height diff vs GDScript; `clear_sight` + `height_at` ≥ 5x faster |
 | **1C** | C# Combat & observation solver | `partial` 2026-12-08: only the observer shortlist is in C# (~0.3 of ~13.7 ms/tick; identical state hashes over 200 s). The ≤ 6 ms target is **not met** and a combat kernel cannot meet it: target and sight work is only ~2 ms of the tick | `campaign/forces_core.gd`, `csharp/CombatKernel.cs` | Zero state/RNG/shot diff; developed `physics` ≤ 6 ms/tick |
-| **1D** | C# MultiMesh buffer packer | `pending` | `world/infantry_crowd.gd`, `world/unit_underlay.gd`, `csharp/CrowdPacker.cs` | `_sync_units` ≤ 4 ms/frame; visual parity screenshot |
+| **1D** | C# MultiMesh buffer packer | `partial` 2026-12-08: underlay discs draped in C# (0.125 -> 0.035 ms per rebuild; `_sync_units` close view 15.6 -> 12.3 ms opening, 7.9 -> 7.2 developed). No MultiMesh packer: the buffer writes are only 0.06-0.10 ms. The ≤ 4 ms target is **not met** | `world/infantry_crowd.gd`, `world/unit_underlay.gd`, `csharp/CrowdPacker.cs` | `_sync_units` ≤ 4 ms/frame; visual parity screenshot |
+| **1F** | Unit posing cost (added 2026-12-08, before 1E) | `pending` | `world/world.gd`, `prototype3d/*_visual.gd` | Profile inside `_pose`, drones first; close-view `_sync_units` down from 12.3 ms (opening) / 7.2 ms (developed), same screenshots |
 | **1E** | ACES tonemapping, Sky IBL, HDR Bloom & renderer check | `pending` | `world/world.gd`, `project.godot` | A/B benchmark `gl_compatibility` vs `mobile` vs `forward_plus` on GTX 1650; GPU ≤ 10 ms |
 | **2A** | MultiMesh HDR ballistic tracers & muzzle flashes | `pending` | `prototype3d/projectile_visuals.gd`, `world/tracer.gdshader`, `csharp/TracerPacker.cs` | ≤ 2 draw calls for gunfire; inspected close + strategic combat screenshots |
 | **2B** | Flipbook muzzle/impact VFX & heavy weapon flash lights | `pending` | `prototype3d/projectile_visuals.gd`, `world/shell_visual.gd`, `assets/third_party/` | Inspected close combat + artillery screenshots; no FPS regression |
@@ -70,6 +71,11 @@ From `planning/M1.md` (GTX 1650, `gl_compatibility`, Combined Arms):
 - **Goal:** Drop `_sync_units` from 24 ms/frame to **≤ 4 ms/frame**.
 - **Scope:** Move per-frame `PackedFloat32Array` transform/color/custom buffer packing in `world/infantry_crowd.gd` and height-draping in `world/unit_underlay.gd` into C#.
 - **Acceptance:** Combined Arms close-army `_sync_units` ≤ 4 ms/frame; inspected screenshots show identical unit placement and terrain draping.
+
+#### Slice 1F: Unit Posing Cost (do before 1E)
+- **Goal:** Cut `_pose`, the largest part of `_sync_units` after 1D (6.8 of 12.3 ms in the opening 420 m view: infantry 1.5, ISR drones 1.2, FPV drones 1.2, armored cars 1.0, technicals 0.7).
+- **Steps:** time the parts of `_pose` per unit type, then remove the largest repeated work, drones first. About 5.5 ms of `_sync_units` is outside `_pose`, so this alone does not reach 4 ms.
+- **Acceptance:** measured before/after on `outputs/slice1d-20261208/views.gd` (opening and developed), matching screenshots, zero simulation changes, focused view tests pass.
 
 #### Slice 1E: Global Lighting, ACES Tonemapping, HDR Glow & Renderer Benchmark
 - **Goal:** Unlock realistic contrast, aerial perspective, and HDR bloom needed for Phase 2–4.
@@ -173,7 +179,7 @@ From `planning/M1.md` (GTX 1650, `gl_compatibility`, Combined Arms):
 
 ## 6. Session Handoff Protocol
 
-1. Pick the next `pending` slice in Section 3 (respecting phase dependencies: `1A → 1B/1C/1D → 1E → 2A/4A → 2B/3A–3C/4B`).
+1. Pick the next `pending` slice in Section 3 (respecting phase dependencies: `1A → 1B/1C/1D → 1F → 1E → 2A/4A → 2B/3A–3C/4B`).
 2. Mark the slice `in_progress` in Section 3 before editing.
 3. Run the slice's acceptance check (tests + paired benchmark or inspected GTX 1650 screenshots saved under `outputs/<slice-name>-<date>/`).
 4. Mark the slice `done` in Section 3 with measured numbers, and add a 1-line status update to `planning/M1.md`.

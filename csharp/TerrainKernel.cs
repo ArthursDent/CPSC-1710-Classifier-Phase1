@@ -80,6 +80,19 @@ public partial class TerrainKernel : RefCounted
     }
 
     // Terrain only, eye height 1.7 m at both ends, sampled every 5 m. Map units.
+    // One underlay disc in one call: local vertices lying on the ground around `at`, in the
+    // same float steps as the GDScript loop in world/unit_underlay.gd.
+    public Vector3[] Drape(Vector2 at, Vector2[] points, double radius, double baseHeight)
+    {
+        var vertices = new Vector3[points.Length];
+        for (int i = 0; i < points.Length; i++)
+        {
+            Vector2 offset = points[i] * (float)radius;
+            vertices[i] = new Vector3(offset.X, (float)(HeightAt(at + offset) - baseHeight + 0.35), offset.Y);
+        }
+        return vertices;
+    }
+
     public bool ClearRay(Vector2 start, Vector2 target)
     {
         double a = HeightAt(start * _unit) + 1.7;

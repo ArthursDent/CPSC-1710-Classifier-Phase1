@@ -1,6 +1,7 @@
 extends RefCounted
 
 const SHADER = preload("res://world/unit_underlay.gdshader")
+const Map = preload("res://shared/two_site_map.gd")
 const SEGMENTS := 16 # 49 height samples per rebuild: moving formations rebuild every view sync.
 const RINGS := 3
 static var _points := PackedVector2Array()
@@ -50,11 +51,14 @@ static func sync(node: MeshInstance3D, at: Vector2, radius: float, base: float, 
 	node.set_meta("base",base)
 	_prepare()
 	var mesh: ArrayMesh = node.mesh
-	var vertices := PackedVector3Array()
-	vertices.resize(_points.size())
-	for i in _points.size():
-		var offset := _points[i]*radius
-		vertices[i] = Vector3(offset.x,float(height.call(at+offset))-base+0.35,offset.y)
+	var vertices: PackedVector3Array
+	if Map.enabled: # Same surface as `height`, sampled in C# without 49 script calls.
+		vertices = Map.drape(at,_points,radius,base)
+	else:
+		vertices.resize(_points.size())
+		for i in _points.size():
+			var offset := _points[i]*radius
+			vertices[i] = Vector3(offset.x,float(height.call(at+offset))-base+0.35,offset.y)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices

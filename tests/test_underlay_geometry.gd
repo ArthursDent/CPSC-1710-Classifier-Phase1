@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Underlay = preload("res://world/unit_underlay.gd")
+const Map = preload("res://shared/two_site_map.gd")
 var failures := 0
 var samples := 0
 
@@ -57,6 +58,18 @@ func _initialize() -> void:
 	geometry(node,at,24.0,base)
 	Underlay.sync(node,at,24.0,base+2.0,height)
 	geometry(node,at,24.0,base+2.0)
+	# On the Fronts map the disc is draped in C#: it must match the per-vertex GDScript result bit for bit.
+	Map.configure(true,true)
+	for spot: Vector2 in [Vector2(3000,2000),Vector2(5210.5,1333.25),Vector2(800,3100)]:
+		var ground := Map.height_at(spot)
+		Underlay.sync(node,spot,18.0,ground,Callable())
+		var vertices: PackedVector3Array = node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var expected := PackedVector3Array()
+		for point: Vector2 in Underlay._points:
+			var offset := point*18.0
+			expected.append(Vector3(offset.x,Map.height_at(spot+offset)-ground+0.35,offset.y))
+		check(vertices == expected,"Fronts disc matches per-vertex draping at %s" % spot)
+	Map.configure(false)
 	node.free()
 	if failures == 0: print("PASS: shared underlay vertices, moving terrain contact, UVs, winding and stationary cache")
 	quit(1 if failures else 0)
