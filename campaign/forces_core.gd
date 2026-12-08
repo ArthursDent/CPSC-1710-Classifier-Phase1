@@ -4,7 +4,8 @@ extends "res://simulation/model.gd"
 # on top; everything else creates and preloads forces.gd.
 
 const Battlefield = preload("res://campaign/battlefield.gd")
-const CombatKernel = preload("res://csharp/CombatKernel.cs")
+# One shared instance: each C# object GDScript drops waits for the .NET GC, which can crash Godot at exit.
+static var _combat_kernel = preload("res://csharp/CombatKernel.cs").new()
 const Breaching = preload("res://campaign/breaching.gd")
 const Rail = preload("res://campaign/rail.gd")
 const Landforms = preload("res://shared/landforms.gd")
@@ -2142,9 +2143,7 @@ func _observation_grid(observers: Array) -> Dictionary:
 			maximum = maxf(maximum,absf(attached_sight()))
 		positions.append(observer.position)
 		maxima.append(maximum)
-	var kernel = CombatKernel.new()
-	kernel.Load(positions,maxima)
-	return {"observers":ordered,"kernel":kernel}
+	return {"observers":ordered,"positions":positions,"maxima":maxima}
 
 
 # The observers _can_see would not reject at its first (maximum-range) test: skipping the
@@ -2155,7 +2154,7 @@ func _observation_candidates(subject: Dictionary, observers: Array, grid: Dictio
 		return observers
 	var ordered: Array = grid.observers
 	var result := []
-	for i: int in grid.kernel.Within(at):
+	for i: int in _combat_kernel.Within(at,grid.positions,grid.maxima):
 		result.append(ordered[i])
 	return result
 
