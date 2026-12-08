@@ -15,6 +15,7 @@ static func step_drone_defense(delta: float, forces) -> void:
 		if not forces.research[side].has("drone_defense") and not forces.research[side].has("helicopter_ew"): continue
 		var shooters: Dictionary = forces._units if side == "blue" else forces._enemies
 		var targets: Dictionary = forces._enemies if side == "blue" else forces._units
+		var small_drones: Array = targets.values().filter(func(target): return target.get("drone_role","") != "" and target.get("drone_size","small") == "small" and not target.get("aircraft",false))
 		for shooter: Dictionary in shooters.values():
 			if not drone_defense_enabled(shooter,forces) or shooter.hp <= 0.0: continue
 			var shooter_reach := heli_reach if shooter.get("helicopter",false) else reach
@@ -22,8 +23,8 @@ static func step_drone_defense(delta: float, forces) -> void:
 			if shooter.drone_defense_cooldown > 0.0 or shooter.get("disengage",false): continue
 			var best: Dictionary = {}
 			var nearest := INF
-			for target: Dictionary in targets.values():
-				if target.hp <= 0.0 or target.get("drone_role","") == "" or target.get("drone_size","small") != "small" or target.get("aircraft",false): continue
+			for target: Dictionary in small_drones:
+				if target.hp <= 0.0: continue
 				var distance: float = shooter.position.distance_to(target.position)
 				if distance > shooter_reach or distance >= nearest or not forces._can_see(shooter,target,true): continue
 				best = target
@@ -64,6 +65,8 @@ static func step(delta: float, forces) -> void:
 		var shooters: Array = forces._units.values() if side == "blue" else forces._enemies.values()
 		if side == "blue": shooters.append_array(forces._world_buildings.values())
 		var targets: Dictionary = forces._enemies if side == "blue" else forces._units
+		# Share only eligibility/order, not visibility or health: an earlier launcher may kill a target.
+		var aircraft: Array = targets.values().filter(func(target): return target.get("aircraft",false) or target.get("drone_role","") != "")
 		for shooter: Dictionary in shooters:
 			var spec := sheet(shooter)
 			if spec.is_empty() or shooter.hp <= 0.0 or float(shooter.get("build_remaining",0.0)) > 0.0: continue
@@ -75,7 +78,7 @@ static func step(delta: float, forces) -> void:
 			var nearest := INF
 			var training := 1.0+float(shooter.get("training",0.0))
 			var reach := float(spec.range)/Data.SHEET_UNITS_PER_MAP_UNIT*float(Data.SETTINGS.range_scale)*training
-			for target: Dictionary in targets.values():
+			for target: Dictionary in aircraft:
 				if not can_hit(shooter,target) or target.hp <= 0.0: continue
 				var distance: float = shooter.position.distance_to(target.position)
 				if distance > reach: continue

@@ -118,7 +118,7 @@ func _needs_operator(seen: Dictionary) -> bool:
 	return difficulty == "hard" and seen.own.economy.get("uav_factories",[]).any(func(f): return f.operational) and seen.own.economy.buildings.any(func(b): return b.kind == "barracks" and b.build_remaining <= 0.0) and not seen.own.units.any(func(u): return u.get("has_drone",false)) and not seen.own.economy.buildings.any(func(b): return b.queue.any(func(q): return q.product == "drone_infantry"))
 
 func _ground(seen: Dictionary) -> Array:
-	return seen.own.units.filter(func(u): return u.role == "combat" and not u.get("aircraft",false) and not u.get("has_drone",false) and u.product != "s300")
+	return seen.own.units.filter(func(u): return u.role == "combat" and not u.get("aircraft",false) and not u.get("has_drone",false) and u.product != "s300" and not _hauls_mortar(u))
 
 func _spares(seen: Dictionary) -> Array:
 	var reserved := _lift_reserve(seen)
@@ -202,7 +202,8 @@ func _structures(seen: Dictionary, budget: Array, notes: Array) -> Array:
 	var reserve: float = 0.0 if (opening or cc_direct or difficulty != "hard") else UNIT_RESERVE
 	var available := [maxf(0.0,float(budget[0])-reserve)]
 	var out := super(seen,available,notes)
-	if opening or cc_direct or not out.is_empty(): budget[0] = available[0]+reserve
+	# Below Hard the base class's saving for the next planned building stands (Hard ring-fences its own fund below).
+	if opening or cc_direct or difficulty != "hard" or not out.is_empty(): budget[0] = available[0]+reserve
 	if not out.is_empty():
 		construction_fund = 0.0
 		construction_kind = ""
@@ -410,6 +411,9 @@ func _drones(seen: Dictionary, notes: Array) -> Array:
 	var out := super(seen,notes)
 	if difficulty != "hard" or (_cc_map and _flag("multi_map_starts")): return out
 	return out.filter(func(o): return o.get("role","") != "isr" and not o.get("units",[]).has(isr_operator))
+
+func _research(seen: Dictionary, budget: Array, notes: Array, planned: Array) -> Array:
+	return [] if _opening_miners(seen) else super(seen,budget,notes,planned)
 
 func _garrison(_seen: Dictionary, _garrisoned: Dictionary, _notes: Array) -> Array:
 	return [] # Allocation below owns all new sites, including recall of obsolete assignments.
@@ -622,7 +626,7 @@ func _drone_watching(seen: Dictionary, at: Vector2) -> bool:
 	var flights: Array = seen.own.units.map(func(u): return str(u.get("drones",{}).get("isr","")))
 	return seen.own.units.any(func(u): return flights.has(u.id) and u.position.distance_to(at) <= float(u.get("sight",0.0)))
 
-# Move guns up behind the main force, send a spotter within sight of the objective once a gun is in range, then assault.
+# Send the main force ahead, bring the guns up behind it, send a spotter within sight of the objective once a gun is in range, then assault.
 func _prepare(seen: Dictionary) -> Array:
 	var target_id: String = prep.get("target",_objective(seen))
 	var targets: Array = seen.objectives.filter(func(o): return o.id == target_id)
@@ -689,8 +693,9 @@ func _prepare(seen: Dictionary) -> Array:
 	var line: String = "gunline:"+target_id
 	if not seen.waypoints.has(line): return out
 	var moves := {}
-	for gun: Dictionary in guns: moves[gun.id] = line
-	# The escort (and the waiting spotter) keep station on the leading gun, a point that moves with it.
+	for gun: Dictionary in guns:
+		if _screened(gun,at,seen.own.units): moves[gun.id] = line
+	# The escort (and the waiting spotter) go first, to their station ahead of the gun line.
 	var station: String = "station:"+target_id
 	if not seen.waypoints.has(station): station = line
 	for id: String in prep.escort: moves[id] = station
@@ -893,15 +898,6 @@ func _waves(seen: Dictionary, actions: Dictionary, context: Dictionary) -> Dicti
 	personality.odds = base_odds
 	personality.breach = breach
 	result.orders.append_array(extras)
-	# Immediate use of higher-start drone operators/factories on non-drone_raid personalities.
-	if _flag("multi_map_starts") and personality.get("focus","") != "drones" and seen.own.units.any(func(u): return u.get("has_drone",false)):
-		var drone_orders := _drones(view,[])
-		var taken := {}
-		for order: Dictionary in result.orders:
-			for id: String in order.get("units",[]): taken[id] = true
-		for order: Dictionary in drone_orders:
-			if order.get("units",[]).any(func(id): return taken.has(id)): continue
-			result.orders.append(order)
 	if difficulty == "hard" and prep.is_empty():
 		# A preparation that ended without these troops (called off, threat at home, counter-attack) recalls them,
 		# and guns never wait forward without an advance in progress.

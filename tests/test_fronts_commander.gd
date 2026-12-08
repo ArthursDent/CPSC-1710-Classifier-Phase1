@@ -204,6 +204,28 @@ func combined_arms_preset() -> void:
 		check(c130_loads == [24,24],"%s combined_arms C-130 paradrop loads" % side)
 		check(game.forces.research[side].completed.size() == preload("res://campaign/research.gd").NODES.size(),"%s combined_arms full research" % side)
 		check(not (c.red_diplomacy if red else c.blue_diplomacy).orders.is_empty(),"%s combined_arms active export" % side)
+		# Forward North-lane concentration: armor/IFVs/breachers in the open lane ahead of the woods,
+		# infantry/mortars/drones in flanking woods, 155 mm deployed behind the woodline within range of neutral pad.
+		var north_y: float = Map.site_anchor("blue_north").y
+		var neutral_pad := Map.point([1415.0,0.0])
+		for u: Dictionary in roster.values():
+			if u.get("structure",false) or u.get("builder",false) or u.get("miner",false) or u.get("cargo_truck",false) or u.kind == "delivery_truck" or u.get("aircraft",false): continue
+			var p: String = u.get("variant",u.kind)
+			check(absf(u.position.y-north_y)*Map.METRES_PER_UNIT <= 160.0,"%s %s concentrated in North lane (y_m=%.1f)" % [side,p,(u.position.y-north_y)*Map.METRES_PER_UNIT])
+			var terrain := Map.terrain_at(u.position)
+			if p in ["abrams","bmp2","breacher"]:
+				check(terrain in ["Open","Hills"],"%s %s in open lane (%s)" % [side,p,terrain])
+				var x_m: float = u.position.x*Map.METRES_PER_UNIT-Map.TRANSLATION.x
+				check((x_m >= 1640.0 and x_m <= 1870.0) if red else (x_m >= 960.0 and x_m <= 1190.0),"%s %s forward in North lane (x_m=%.1f)" % [side,p,x_m])
+			elif p in ["infantry","mortar_60","drone_infantry","uas_team_medium","uas_team_large"]:
+				check(terrain == "Woods","%s %s in flanking forward woods (%s)" % [side,p,terrain])
+			if p in ["artillery_155","mortar_60"]:
+				check(is_equal_approx(float(u.get("gun_deployment",0.0)),1.0),"%s %s starts deployed" % [side,p])
+			if p == "artillery_155":
+				check(terrain in ["Open","Hills"] and u.position.distance_to(neutral_pad) <= float(u.get("fire_range",0.0)),"%s artillery_155 behind woodline in range of neutral pad" % side)
+		check(c.staging(side).distance_to(Map.site_anchor(side+"_north"))*Map.METRES_PER_UNIT > 500.0,"%s combined_arms stages forward" % side)
+	check(c.provider.personality.push_after == 0.0 and c.blue_provider.personality.push_after == 0.0,"combined_arms clears push_after delay")
+	check(not c.provider.personality.get("hold_works",true) and not c.blue_provider.personality.get("hold_works",true),"combined_arms keeps woods infantry from stacking onto home")
 	var b_mine := Vector2.ZERO
 	var r_mine := Vector2.ZERO
 	for cell: Vector2i in game.forces.field.structures:
@@ -220,6 +242,14 @@ func combined_arms_preset() -> void:
 		var op: Dictionary = obs.own.units.filter(func(u): return u.get("drone_size","") == sz)[0]
 		var res: Dictionary = c.blue_orders.execute({"type":"launch_uav","units":[op.id],"role":"isr","size":sz,"target":obs.objectives[0].id},obs,game.forces,0.0)
 		check(res.status == "accepted","AI can launch %s UAV" % sz)
+	# Scripted commanders engage immediately from forward staging instead of pulling back to the rear outposts.
+	for _tick in 40:
+		game._physics_process(0.05)
+	check(c.orders.orders.values().any(func(o): return o.type == "attack_objective") and c.blue_orders.orders.values().any(func(o): return o.type == "attack_objective"),"Both scripted commanders launch immediate forward attacks")
+	var saved_ca := Save.snapshot(game)
+	check(Save.restore(game,saved_ca) == "" and game.commander.start_preset == "combined_arms","Save/restore retains combined_arms preset")
+	check(game.commander.staging("blue").distance_to(Map.site_anchor("blue_north"))*Map.METRES_PER_UNIT > 500.0,"Restored combined_arms keeps forward staging")
+	c = game.commander
 	c.close()
 	game.queue_free()
 	await process_frame

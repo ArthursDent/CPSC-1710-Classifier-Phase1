@@ -3,6 +3,9 @@ extends "res://campaign/commander/fronts_commander.gd"
 # Isolated synchronous model pilot. Keep live save/checkpoint code on scripted providers.
 var pilot_recorder = null
 
+func _recording() -> bool:
+	return pilot_recorder != null
+
 func advance(delta: float, _world) -> void:
 	# Fronts' live Blue decides on events too. This pilot uses one fixed request every 10 s.
 	if result != "": return

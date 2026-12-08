@@ -50,7 +50,7 @@ func advance(delta: float, game) -> void:
 	var by_event := not blue_events.is_empty() and tick-blue_last_decision >= EVENT_GAP_TICKS
 	if blue_request.is_empty() and Time.get_ticks_msec() >= blue_retry_after and (scheduled or by_event):
 		var seen := blue_observation()
-		var actions := Orders.available(seen)
+		var actions := Orders.available(seen,forces)
 		var context := {"match_id":match_id+"/blue","side":"blue","time":time(),"tick":tick,"decision":blue_decision,
 			"trigger":"tick" if scheduled else "event","events":blue_events.duplicate(true)}
 		blue_request = {"observation":seen,"actions":actions,"context":context}

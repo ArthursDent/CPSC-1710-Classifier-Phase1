@@ -10,6 +10,13 @@ const Save = preload("res://world/world_save.gd")
 var failures := 0
 var game
 
+class TargetProbe:
+	extends "res://campaign/forces.gd"
+	var queries := 0
+	func _aircraft_target(unit: Dictionary, weapon: Dictionary) -> Dictionary:
+		queries += 1
+		return super._aircraft_target(unit,weapon)
+
 func check(ok: bool, message: String) -> void:
 	if not ok:
 		failures += 1
@@ -73,9 +80,46 @@ func find_open_row() -> float:
 		if ok: return float(y)
 	return -1.0
 
+func weapon_readiness() -> void:
+	for red: bool in [false,true]:
+		for product: String in ["apache","f18"]:
+			var f := TargetProbe.new()
+			f.theatre = true
+			var id: String = f.add_enemy_product(product,P(300)) if red else f.add_product(product,P(300))
+			var unit: Dictionary = f._enemies[id] if red else f._units[id]
+			unit.landed = false
+			unit.weapons = unit.weapons.filter(func(w): return w.kind != "gun")
+			check(unit.weapons.size() == 1,"Aircraft has one expendable weapon")
+			var weapon: Dictionary = unit.weapons[0]
+			unit["focus"] = "destroyed"
+			unit.weapon_cd[weapon.id] = 1.0
+			f._aircraft_fire(unit,0.25)
+			check(f.queries == 0 and unit.weapon_cd[weapon.id] == 0.75 and not unit.has("focus"),"Reloading weapon skips targeting but advances cooldown and retires destroyed focus")
+			unit.ammo[weapon.ammo] = 0
+			unit["focus"] = "destroyed"
+			f._aircraft_fire(unit,1.0)
+			check(f.queries == 0 and unit.weapon_cd[weapon.id] == 0.0 and not unit.has("focus"),"Empty weapon skips targeting after cooldown ends")
+			unit.ammo[weapon.ammo] = 1
+			f._aircraft_fire(unit,0.01)
+			check(f.queries == 1,"Ready weapon resumes fresh target search")
+		var f := TargetProbe.new()
+		f.theatre = true
+		var id: String = f.add_enemy_product("apache",P(300)) if red else f.add_product("apache",P(300))
+		var unit: Dictionary = f._enemies[id] if red else f._units[id]
+		unit.landed = false
+		unit.weapons = unit.weapons.filter(func(w): return w.kind == "gun")
+		var target_id: String = f.add_product("technical",P(302)) if red else f.add_enemy_product("technical",P(302))
+		var target: Dictionary = f._units[target_id] if red else f._enemies[target_id]
+		f._update_observations()
+		unit.weapon_cd[unit.weapons[0].id] = 5.0
+		var hp: float = target.hp
+		f._aircraft_fire(unit,0.1)
+		check(f.queries == 1 and target.hp < hp,"Gun still searches and applies continuous damage between tracer volleys")
+
 func _run() -> void:
 	row = find_open_row()
 	check(row > 0.0,"An open strip exists for the fixtures")
+	weapon_readiness()
 	check(Balance.load_workbook(),"Workbook loads")
 	var Data = Forces.ProductionData
 	check(Data.BUILDINGS.helo_factory.cost == 450.0 and Data.BUILDINGS.air_factory.seconds == 60.0 and Data.PRODUCTS.apache.sheet.attack == 10.0 and Data.PRODUCTS.f18.sheet.attack == 150.0 and Data.PRODUCTS.chinook.cost == 225.0,"Workbook rows supply the factories and aircraft")

@@ -28,9 +28,56 @@ func _run() -> void:
 	exclusion_case()
 	resources_case()
 	terrain_case()
+	sight_height_cache_case()
 	await view_case()
-	if failures == 0: print("PASS: two-site flag exclusion, resource identity and state, terrain/routes/legacy lifecycle, continuous view")
+	if failures == 0: print("PASS: two-site flag exclusion, resource identity and state, terrain/routes/legacy lifecycle, sight heights, continuous view")
 	quit(0 if failures == 0 else 1)
+
+static func uncached_sight(field, start: Vector2, target: Vector2) -> bool:
+	if not field.clear_segment(start,target): return false
+	if not Map.enabled: return true
+	var a := Map.height_at(start*Map.METRES_PER_UNIT)+1.7
+	var b := Map.height_at(target*Map.METRES_PER_UNIT)+1.7
+	var steps := maxi(1,ceili(start.distance_to(target)*Map.METRES_PER_UNIT/5.0))
+	for i in range(1,steps):
+		var fraction := float(i)/steps
+		if Map.height_at(start.lerp(target,fraction)*Map.METRES_PER_UNIT) > lerpf(a,b,fraction): return false
+	return true
+
+func sight_height_cache_case() -> void:
+	var field := Field.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261207
+	var blocked := 0
+	for fronts: bool in [true,false,true]:
+		Map.configure(true,fronts)
+		for i in 64:
+			var start := Vector2(rng.randf_range(400,1900),rng.randf_range(200,1200))
+			var target := start+Vector2(rng.randf_range(-100,100),rng.randf_range(-100,100))
+			var expected := uncached_sight(field,start,target)
+			if not expected: blocked += 1
+			check(field.clear_sight(start,target) == expected and field.clear_sight(start,target) == expected,"Cached sight matches exact terrain sampling on cold/repeated rays")
+		check(field._sight_height_generation == Map.generation,"Sight samples follow the current map generation")
+		for point: Vector2 in field._sight_heights:
+			check(field._sight_heights[point] == Map.height_at(point),"Reconfigured terrain never retains an old height")
+	check(blocked > 0,"Parity rays include blocked terrain")
+	# Even a warmed clear ray must still test a newly built wall.
+	var a := Vector2(100,100)
+	var b := a+Vector2(2,0)
+	var expected := field.clear_sight(a,b)
+	var key := Field.fine_key(a.lerp(b,0.5))
+	field.structures[key] = "wall"
+	check(not field.clear_sight(a,b),"Height cache never caches wall visibility")
+	field.structures.erase(key)
+	check(field.clear_sight(a,b) == expected,"Removing a wall restores the terrain-only sight result")
+	Map.configure(true,true)
+	# Seed the capacity boundary directly so this check does not trace 50,000 rays.
+	field._sight_heights.clear()
+	field._sight_height_generation = Map.generation
+	for i in Field.SIGHT_HEIGHT_CACHE_MAX: field._sight_heights[Vector2(i,-1)] = 0.0
+	field.clear_sight(Vector2.ZERO,Vector2.ZERO)
+	check(field._sight_heights.size() <= Field.SIGHT_HEIGHT_CACHE_MAX,"Moving sight rays have a bounded height cache")
+	Map.configure(false)
 
 # Exact building and snapped defensive-work footprints respect all three 50m flag circles without rejecting clear footprints.
 func exclusion_case() -> void:
@@ -242,6 +289,11 @@ func view_case() -> void:
 	for rock in view.rock_positions:
 		rocks_ok = rocks_ok and Map.terrain_at(rock/Map.METRES_PER_UNIT) == "Mountain"
 	check(view.rock_positions.size() > 600 and rocks_ok,"Boulders and cliffs stand on mountain ground: %d" % view.rock_positions.size())
+	var hill_rocks_ok := true
+	for rock in view.hill_rock_positions:
+		hill_rocks_ok = hill_rocks_ok and Map.terrain_at(rock/Map.METRES_PER_UNIT) == "Hills"
+	check(view.hill_rock_positions.size() > 40 and hill_rocks_ok,"Passable hills carry rocky spine outcrops: %d" % view.hill_rock_positions.size())
+	check(Map.mountains()[0].size() > 16 and Map.height_at(Map.point([1415,1247])*Map.METRES_PER_UNIT) > Map.height_at(Map.point([1415,1135])*Map.METRES_PER_UNIT)+20.0,"Mountains use organic non-rectangular outlines and rise to an arête spine instead of a flat table")
 	var first_rocks := view.rock_positions.duplicate()
 	var first_trees := view.tree_positions.duplicate()
 	var child_count := view.get_child_count()

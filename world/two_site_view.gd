@@ -9,32 +9,64 @@ const Ridge = preload("res://world/ridge_outcrops.gd")
 const Rail = preload("res://campaign/rail.gd")
 const TRACK_SCENE = preload("res://assets/models/rail/rail_track_5m.glb")
 const Openings = preload("res://world/terrain_openings.gd")
-# Vertex-coloured ground that can be cut open over trenches and bunkers.
+# Textured, hillshaded ground with slope-exposed rock strata that can be cut open over trenches and bunkers.
 const GROUND_SHADER := """shader_type spatial;
 varying vec3 v_vertex;
 varying vec3 v_normal;
 uniform float height_low = 0.0;
 uniform float height_span = 1.0;
+uniform sampler2D tex_meadow : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_hill : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_rock : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_rock_nrm : filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_forest : source_color, filter_linear_mipmap, repeat_enable;
 void vertex() {
 	v_vertex = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_normal = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 }
 void fragment() {
-	// Map-style relief so ridges read from the high RTS camera: a fixed low north-west sun plus lighter high ground.
 	vec3 n = normalize(v_normal);
-	float shade = 1.0 + 2.2 * (dot(n, normalize(vec3(-1.0, 1.0, -1.0))) - 0.57735);
+	float steep = clamp(length(n.xz) * 2.6, 0.0, 1.0);
+	float woods_w = COLOR.r;
+	float hill_w = COLOR.g;
+	float mtn_w = COLOR.b;
+	float ravine_w = COLOR.a;
+	vec2 uv_near = v_vertex.xz * 0.042;
+	vec2 uv_far = v_vertex.xz * 0.0085;
+	vec3 meadow = mix(texture(tex_meadow, uv_near).rgb, texture(tex_meadow, uv_far).rgb, 0.42) * vec3(0.72, 0.80, 0.56);
+	vec3 forest = mix(texture(tex_forest, uv_near * 0.85).rgb, texture(tex_forest, uv_far).rgb, 0.35) * vec3(0.46, 0.62, 0.38);
+	vec3 hillside = mix(texture(tex_hill, uv_near * 0.65).rgb, texture(tex_hill, uv_far).rgb, 0.38) * vec3(0.84, 0.86, 0.66);
+	// Dual-scale rock + subtle elevation strata bands so steep scarps and arête spines show layered stone.
+	vec2 uv_rock = v_vertex.xz * 0.055 + vec2(v_vertex.y * 0.035, -v_vertex.y * 0.025);
+	vec3 rock = mix(texture(tex_rock, uv_rock).rgb, texture(tex_rock, uv_far * 1.4).rgb, 0.32);
+	float strata = 0.90 + 0.14 * sin(v_vertex.y * 0.62 + v_vertex.x * 0.018 - v_vertex.z * 0.015);
+	rock *= vec3(0.88, 0.86, 0.80) * strata;
+	vec3 base = mix(meadow, hillside, clamp(max(hill_w * 1.15, mtn_w * 0.85), 0.0, 1.0));
+	base = mix(base, forest, woods_w);
+	base = mix(base, rock * vec3(0.55, 0.48, 0.38), ravine_w * 0.85);
+	// Expose bedrock on mountains, steep gorge/ridge walls, and along high hill/ridge spines.
+	float crest_rock = smoothstep(0.52, 0.88, hill_w) * (0.48 + 0.62 * steep);
+	float slope_rock = smoothstep(0.26, 0.68, steep) * (1.0 - woods_w * 0.55);
+	float rock_w = clamp(max(mtn_w, max(crest_rock, slope_rock)), 0.0, 1.0);
+	vec3 surface = mix(base, rock, rock_w);
+	vec3 nm = texture(tex_rock_nrm, uv_rock).rgb * 2.0 - 1.0;
+	vec3 tx = normalize(vec3(1.0, 0.0, 0.0) - n * n.x);
+	vec3 tz = normalize(vec3(0.0, 0.0, 1.0) - n * n.z);
+	vec3 lit_n = normalize(n + (tx * nm.x + tz * nm.y) * (0.55 * rock_w + 0.15 * hill_w));
+	float sun = dot(lit_n, normalize(vec3(-1.0, 0.88, -0.95)));
+	float shade = clamp(1.0 + 2.35 * (sun - 0.52), 0.36, 1.52);
 	float high = clamp((v_vertex.y - height_low) / height_span, 0.0, 1.0);
-	ALBEDO = COLOR.rgb * clamp(shade, 0.45, 1.5) * (0.9 + 0.3 * high);
-	ROUGHNESS = 1.0;
+	ALBEDO = surface * shade * (0.90 + 0.28 * high);
+	ROUGHNESS = mix(0.96, 0.86, rock_w);
 }
 """
 var ground_material: ShaderMaterial
 const METRES_PER_UNIT := 4000.0/960.0
 const SHIFT := Map.TRANSLATION
 const GRID_M := 20.0
-const GROUND_COLORS := {"Open": Color(0.32,0.39,0.22), "Woods": Color(0.18,0.29,0.14), "Hills": Color(0.43,0.44,0.27), "Mountain": Color(0.43,0.41,0.36), "River": Color(0.27,0.24,0.18)} # River: a fronts ravine
 var tree_positions := PackedVector2Array()
-var rock_positions := PackedVector2Array() # Metres, like tree_positions.
+var rock_positions := PackedVector2Array() # Mountain rocks in metres, like tree_positions.
+var hill_rock_positions := PackedVector2Array() # Hill/ridge crest rocks in metres.
 var terrain_vertices := PackedVector3Array()
 var active_site := ""
 var capture_visuals := {}
@@ -46,6 +78,7 @@ func setup(game) -> void:
 		child.queue_free()
 	tree_positions.clear()
 	rock_positions.clear()
+	hill_rock_positions.clear()
 	capture_visuals.clear()
 	active_site = str(game.map_site_id)
 	var definition: Dictionary = Map.definition()
@@ -66,14 +99,14 @@ func _material(color: Color, unshaded := false) -> StandardMaterial3D:
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if unshaded else BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	return material
 
-# The regular grid is augmented at every hill crest and mountain edge. This
-# preserves the exact 15m peaks and prevents triangles spanning an entire outcrop.
+# Fast rectilinear grid: 16 m base grid augmented with mountain spine lines and exact hilltop centres.
 func _axes(layout: Dictionary, placement: Dictionary) -> Array:
 	var xs: Array[float] = []
 	var zs: Array[float] = []
 	var extent := Map.BOUNDS.size*METRES_PER_UNIT
-	for i in range(roundi(extent.x/GRID_M)+1): xs.append(i*GRID_M)
-	for i in range(roundi(extent.y/GRID_M)+1): zs.append(i*GRID_M)
+	var step := GRID_M
+	for i in range(ceili(extent.x/step)+1): xs.append(minf(i*step,extent.x))
+	for i in range(ceili(extent.y/step)+1): zs.append(minf(i*step,extent.y))
 	for area in layout.capture_area_terrain:
 		for hill in area.hilltops:
 			xs.append(float(hill.center[0])+SHIFT.x)
@@ -93,14 +126,26 @@ func _collect_edges(value, xs: Array[float], zs: Array[float]) -> void:
 	if value is Dictionary:
 		if value.has("proposed_mountain_extent_m"):
 			var extent: Array = value.proposed_mountain_extent_m
-			# Canonical extents are [xmin,ymin,xmax,ymax].
-			for edge in [float(extent[0])+SHIFT.x,float(extent[2])+SHIFT.x]:
-				for offset in [-1.0,0.0,1.0]: xs.append(clampf(edge+offset,0,Map.BOUNDS.size.x*METRES_PER_UNIT))
-			for edge in [float(extent[1])+SHIFT.y,float(extent[3])+SHIFT.y]:
-				for offset in [-1.0,0.0,1.0]: zs.append(clampf(edge+offset,0,Map.BOUNDS.size.y*METRES_PER_UNIT))
+			var x0 := clampf(float(extent[0])+SHIFT.x,0,Map.BOUNDS.size.x*METRES_PER_UNIT)
+			var x1 := clampf(float(extent[2])+SHIFT.x,0,Map.BOUNDS.size.x*METRES_PER_UNIT)
+			var z0 := clampf(float(extent[1])+SHIFT.y,0,Map.BOUNDS.size.y*METRES_PER_UNIT)
+			var z1 := clampf(float(extent[3])+SHIFT.y,0,Map.BOUNDS.size.y*METRES_PER_UNIT)
+			for t: float in [0.0,0.25,0.5,0.75,1.0]:
+				xs.append(lerpf(x0,x1,t))
+				zs.append(lerpf(z0,z1,t))
 		for child in value.values(): _collect_edges(child,xs,zs)
 	elif value is Array:
 		for child in value: _collect_edges(child,xs,zs)
+
+static func _terrain_weights(at: Vector2, height_m: float) -> Color:
+	var kind := Map.terrain_at(at)
+	match kind:
+		"Woods": return Color(1.0,0.0,0.0,0.0)
+		"Hills": return Color(0.0,clampf(0.35+Map.hill_strength(at)*0.65,0.35,1.0),0.0,0.0)
+		"Mountain": return Color(0.0,0.0,clampf(0.15+height_m/14.0,0.15,1.0),0.0)
+		"River": return Color(0.0,0.0,0.0,1.0)
+	var hs := Map.hill_strength(at)
+	return Color(0.0,hs*0.35,0.0,0.0)
 
 func _build_ground(layout: Dictionary, placement: Dictionary) -> void:
 	var axes := _axes(layout,placement)
@@ -112,8 +157,9 @@ func _build_ground(layout: Dictionary, placement: Dictionary) -> void:
 	for z in zs:
 		for x in xs:
 			var m := Vector2(x,z)
-			vertices.append(_position(m))
-			colors.append(GROUND_COLORS.get(Map.terrain_at(m/METRES_PER_UNIT),GROUND_COLORS.Open))
+			var pos := _position(m)
+			vertices.append(pos)
+			colors.append(_terrain_weights(m/METRES_PER_UNIT,pos.y))
 	for row in range(zs.size()-1):
 		for col in range(xs.size()-1):
 			var a: int = row*xs.size()+col
@@ -144,6 +190,11 @@ func _build_ground(layout: Dictionary, placement: Dictionary) -> void:
 		high = maxf(high,v.y)
 	ground_material.set_shader_parameter("height_low",low)
 	ground_material.set_shader_parameter("height_span",maxf(high-low,1.0))
+	ground_material.set_shader_parameter("tex_meadow",load("res://assets/third_party/ambientcg/grass004_alb_ht.png"))
+	ground_material.set_shader_parameter("tex_hill",load("res://assets/third_party/polyhaven_terrain/aerial_grass_rock_alb_ht.png"))
+	ground_material.set_shader_parameter("tex_rock",load("res://assets/third_party/ambientcg/rock051_alb_ht.png"))
+	ground_material.set_shader_parameter("tex_rock_nrm",load("res://assets/third_party/ambientcg/rock051_nrm_rgh.png"))
+	ground_material.set_shader_parameter("tex_forest",load("res://assets/third_party/polyhaven_terrain/forest_floor_alb_ht.png"))
 	ground.material_override = ground_material
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground)
@@ -322,52 +373,124 @@ func _build_hub_links() -> void:
 		link.set_meta("rail_length_m",length)
 		link.add_child(road)
 
-# The legacy map's boulders, ridge outcrops and cliffs on the six large central mountains (user, 2026-11-27).
-# Render-only: movement, cover and picking still come from the map definition.
-const ROCK_SPACING := 30.0 # Metres between candidates.
-const ROCK_CLEAR := 45.0 # Metres kept bare around a resource spot.
+# Strike-aligned hogback ridges, cliff walls and cleaved boulders on all mountains, plus lighter
+# rocky crest spines and shoulder boulders on passable hills/ridges. Render-only: no collision.
+const ROCK_SPACING := 24.0 # Metres between mountain outcrop candidates.
+const SMALL_ROCK_SPACING := 18.0 # Finer spacing on 250 m Rare-Earth crags.
+const HILL_ROCK_SPACING := 18.0 # Rocky spines and shoulder boulders on passable hills and ridges.
+const ROCK_CLEAR := 48.0 # Metres kept bare around a mineral deposit or approach.
+
+static func _inside_mountain(m: Vector2, margin_m: float) -> bool:
+	if Map.terrain_at(m/METRES_PER_UNIT) != "Mountain": return false
+	var d := margin_m*0.7071
+	for off: Vector2 in [Vector2(margin_m,0),Vector2(-margin_m,0),Vector2(0,margin_m),Vector2(0,-margin_m),
+		Vector2(d,d),Vector2(-d,d),Vector2(d,-d),Vector2(-d,-d)]:
+		if Map.terrain_at((m+off)/METRES_PER_UNIT) != "Mountain": return false
+	return true
+
 func _build_rocks() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8251127
 	var placement: Dictionary = Map.definition().placement
 	var minerals: Array = placement.neutral_nodes.duplicate()
 	for pair: Array in placement.starting_rare_earth_relocation_option.edge_outcrops_by_site.values(): minerals.append_array(pair)
-	var clear: Array = minerals.map(func(node): return Map.point(node.position_m)*METRES_PER_UNIT)
+	minerals.append_array(Map.hub_edit().resources)
+	var clear: Array = []
+	for node: Dictionary in minerals:
+		clear.append(Map.point(node.position_m)*METRES_PER_UNIT)
+		if node.has("open_approach_m"): clear.append(Map.point(node.open_approach_m)*METRES_PER_UNIT)
 	var infos: Array = []
 	for i in Scenery.ROCKS.size(): infos.append(Scenery.rock_meshes(Scenery.ROCKS[i]))
 	for i in Ridge.VARIANTS: infos.append(Ridge.meshes(i))
 	for i in Ridge.VARIANTS: infos.append(Assets.pair("cliff_%02d" % (i+1)))
 	var chunks := {} # [chunk, model] -> transforms, so each chunk can swap to the light mesh at distance.
 	for outline: Array in Map.mountains():
-		var box := Rect2(outline[0]*METRES_PER_UNIT,(outline[2]-outline[0])*METRES_PER_UNIT)
-		if box.size.x < 500.0: continue # The small Rare Earth outcrops stay bare.
-		var inner := box.grow(-24.0) # No silhouette reaches over drivable ground.
-		for row in int(inner.size.y/ROCK_SPACING):
-			for column in int(inner.size.x/ROCK_SPACING):
-				var m := inner.position+(Vector2(column,row)+Vector2(rng.randf(),rng.randf()))*ROCK_SPACING
+		var box := Rect2(outline[0]*METRES_PER_UNIT,Vector2.ZERO)
+		for vertex: Vector2 in outline: box = box.expand(vertex*METRES_PER_UNIT)
+		var large := box.size.x >= 500.0
+		var step := ROCK_SPACING if large else SMALL_ROCK_SPACING
+		var margin := 16.0 if large else 12.0
+		for row in int(box.size.y/step):
+			for column in int(box.size.x/step):
+				var m := box.position+(Vector2(column,row)+Vector2(rng.randf(),rng.randf()))*step
 				var roll := rng.randf()
-				if roll > 0.55 or clear.any(func(at): return at.distance_to(m) < ROCK_CLEAR): continue
 				var shape := rng.randi()%4
-				var yaw := rng.randf()*TAU
-				var size := rng.randf_range(8.0,22.0)
-				var index: int = shape # Mostly boulders, some ridge outcrops, a few cliffs.
-				if roll < 0.08: index = Scenery.ROCKS.size()+Ridge.VARIANTS+shape
-				elif roll < 0.22: index = Scenery.ROCKS.size()+shape
-				var placed := Ridge.transform(m,size*1.9,yaw,infos[index].extent,Map.height_at)
+				var jitter := rng.randf_range(-0.24,0.24)
+				var size := rng.randf_range(10.0,23.0) if large else rng.randf_range(7.5,15.5)
+				if roll > 0.66 or not _inside_mountain(m,margin) or clear.any(func(at): return at.distance_to(m) < ROCK_CLEAR):
+					continue
+				var h0 := Map.height_at(m)
+				var dx := Map.height_at(m+Vector2(8,0))-Map.height_at(m-Vector2(8,0))
+				var dz := Map.height_at(m+Vector2(0,8))-Map.height_at(m-Vector2(0,8))
+				var slope := Vector2(dx,dz).length()/16.0
+				var on_spine := h0 > (58.0 if large else 38.0)
+				var index: int = shape
+				if on_spine:
+					index = Scenery.ROCKS.size()+shape if roll < 0.48 else (Scenery.ROCKS.size()+Ridge.VARIANTS+shape if roll < 0.60 else shape)
+				elif slope > 0.36:
+					index = Scenery.ROCKS.size()+Ridge.VARIANTS+shape if roll < 0.34 else (Scenery.ROCKS.size()+shape if roll < 0.54 else shape)
+				elif roll < 0.20:
+					index = Scenery.ROCKS.size()+shape
+				var is_cliff := index >= Scenery.ROCKS.size()+Ridge.VARIANTS
+				var yaw := Ridge.strike_yaw(m,Map.height_at,jitter,PI*0.5 if (is_cliff or index < Scenery.ROCKS.size()) else 0.0)
+				var placed := Ridge.transform(m,size*(1.95 if large else 1.65),yaw,infos[index].extent,Map.height_at)
 				if index < Scenery.ROCKS.size():
-					placed = Transform3D(Basis(Vector3.UP,yaw).scaled(Vector3.ONE*size/infos[index].extent),_position(m,-size*0.08))
+					placed = Transform3D(Basis(Vector3.UP,yaw).scaled(Vector3.ONE*size/infos[index].extent),_position(m,-size*0.10))
 				var key := [Vector2i((m/Scenery.COVER_CHUNK).floor()),index]
 				if not chunks.has(key): chunks[key] = []
 				chunks[key].append(placed)
 				rock_positions.append(m)
 	for key: Array in chunks:
 		var name_ := "MountainRocks_%d_%d_%d" % [key[0].x,key[0].y,key[1]]
-		var near := Scenery.layer(self,name_+"_near",infos[key[1]].near,chunks[key],Scenery.ROCK_NEAR_RANGE)
-		near.visibility_range_end_margin = 60.0
+		Scenery.layer(self,name_+"_near",infos[key[1]].near,chunks[key],Scenery.ROCK_NEAR_RANGE)
 		var far := Scenery.layer(self,name_+"_far",infos[key[1]].far,chunks[key],Scenery.ROCK_RANGE)
 		far.visibility_range_begin = Scenery.ROCK_NEAR_RANGE
-		far.visibility_range_begin_margin = 60.0
 		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_build_hill_rocks(infos,clear)
+
+func _build_hill_rocks(infos: Array, clear: Array) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8251128
+	var extent := Map.BOUNDS.size*METRES_PER_UNIT
+	var bases: Array = []
+	for site: Dictionary in Map.definition().layout.sites: bases.append(Map.site_anchor(site.id)*METRES_PER_UNIT)
+	for hub: Dictionary in Map.hub_edit().hubs: bases.append(Map.point(hub.center)*METRES_PER_UNIT)
+	var chunks := {}
+	for row in int(extent.y/HILL_ROCK_SPACING):
+		for column in int(extent.x/HILL_ROCK_SPACING):
+			var m := (Vector2(column,row)+Vector2(rng.randf(),rng.randf()))*HILL_ROCK_SPACING
+			var roll := rng.randf()
+			var shape := rng.randi()%4
+			var jitter := rng.randf_range(-0.28,0.28)
+			var size := rng.randf_range(7.0,14.0)
+			var spot := m/METRES_PER_UNIT
+			if Map.terrain_at(spot) != "Hills" or Map.excluded(spot,40.0): continue
+			var hs := Map.hill_strength(spot)
+			if hs < 0.30 or roll > (0.48 if hs > 0.66 else 0.18): continue
+			if bases.any(func(b): return b.distance_to(m) < 350.0) or clear.any(func(at): return at.distance_to(m) < ROCK_CLEAR): continue
+			var index := (Scenery.ROCKS.size()+shape) if (hs > 0.68 and roll < 0.24) else shape
+			var yaw := Ridge.strike_yaw(m,Map.height_at,jitter,0.0 if index >= Scenery.ROCKS.size() else PI*0.5)
+			var placed: Transform3D
+			if index >= Scenery.ROCKS.size():
+				# Bedded crest rib: jagged bedrock spine along the hilltop without blocking visual drivability.
+				placed = Ridge.transform(m,size*1.40,yaw,infos[index].extent,Map.height_at)
+				placed.origin.y -= size*0.06
+			else:
+				var basis := Basis(Vector3.UP,yaw).scaled(Vector3(1.22,0.92,0.88)*(size/infos[index].extent))
+				placed = Transform3D(basis,_position(m,-size*0.09))
+			var key := [Vector2i((m/Scenery.COVER_CHUNK).floor()),index]
+			if not chunks.has(key): chunks[key] = []
+			chunks[key].append(placed)
+			hill_rock_positions.append(m)
+	for key: Array in chunks:
+		var name_ := "HillRocks_%d_%d_%d" % [key[0].x,key[0].y,key[1]]
+		Scenery.layer(self,name_+"_near",infos[key[1]].near,chunks[key],Scenery.ROCK_NEAR_RANGE)
+		var far := Scenery.layer(self,name_+"_far",infos[key[1]].far,chunks[key],Scenery.ROCK_RANGE)
+		far.visibility_range_begin = Scenery.ROCK_NEAR_RANGE
+		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+const TREE_TILE := 800.0 # Metres.
+const TREE_FULL_RANGE := 2000.0 # Metres from the camera; thinned beyond.
 
 func _build_trees(layout: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -394,14 +517,20 @@ func _build_trees(layout: Dictionary) -> void:
 			tree_positions.append(m)
 			var size := rng.randf_range(13,22)
 			transforms.append(Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*size),_position(m)))
-	var instances := MultiMeshInstance3D.new()
-	instances.name = "ApprovedWoodlandTrees"
-	var multimesh := MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = Assets.tree(4).far
-	multimesh.instance_count = transforms.size()
-	for i in transforms.size(): multimesh.set_instance_transform(i,transforms[i])
-	instances.multimesh = multimesh
-	# No tree shadows: tens of thousands of them, redrawn per shadow cascade, were most of the frame (playtest 2026-11-28).
-	instances.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(instances)
+	# Tiles, so off-screen woods are culled; from far off one tree in four is drawn, larger.
+	var tiles := {}
+	for placed: Transform3D in transforms:
+		var key := Vector2i((Vector2(placed.origin.x,placed.origin.z)/TREE_TILE).floor())
+		if not tiles.has(key): tiles[key] = []
+		tiles[key].append(placed)
+	var mesh: Mesh = Assets.tree(4).far
+	for key: Vector2i in tiles:
+		var distant := []
+		for i in range(0,tiles[key].size(),4):
+			distant.append(Transform3D(tiles[key][i].basis.scaled(Vector3.ONE*1.8),tiles[key][i].origin))
+		var full := Scenery.layer(self,"ApprovedWoodlandTrees_%d_%d" % [key.x,key.y],mesh,tiles[key],TREE_FULL_RANGE)
+		var far := Scenery.layer(self,"ApprovedWoodlandTrees_%d_%d_distant" % [key.x,key.y],mesh,distant,0.0)
+		far.visibility_range_begin = TREE_FULL_RANGE
+		# No tree shadows: tens of thousands of them, redrawn per shadow cascade, were most of the frame (playtest 2026-11-28).
+		full.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

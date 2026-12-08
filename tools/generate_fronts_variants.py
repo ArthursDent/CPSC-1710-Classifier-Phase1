@@ -134,13 +134,18 @@ class Builder:
         self.features, self.woods = [], []
 
     def ridge(self, points, crest_m, sigma_m, saddles=(), wiggle=60.0, woods=None):
-        """A crest line with a Gaussian cross section; saddles (along, depth fraction) give passes."""
+        """A sharp-crested spine with concave flanks and lateral spur ribs; saddles give passes."""
         line = meander(points, self.rng, wiggle)
         d, t = polyline_distance(line)
-        crest = crest_m * smooth(0, 0.12, t) * smooth(0, 0.12, 1 - t)
+        crest = crest_m * smooth(0, 0.10, t) * smooth(0, 0.10, 1 - t)
+        # Serrated crest undulation along the spine so the ridgeline has distinct craggy knuckles.
+        crest *= 0.90 + 0.18 * (1.0 - np.abs(np.sin(t * 21.0 + 0.4)))
         for at, depth in saddles:
             crest *= 1 - depth * np.exp(-((t - at) / 0.05) ** 2)
-        self.height += crest * np.exp(-0.5 * (d / sigma_m) ** 2)
+        # Non-zero gradient at d=0 gives a crisp V-crest (/\) instead of a flat-topped Gaussian blob.
+        flank = np.exp(-d / (sigma_m * 0.82)) * (1.0 - smooth(sigma_m * 1.3, sigma_m * 2.3, d))
+        spurs = 1.0 + 0.24 * (0.55 - np.abs(np.sin(t * 28.0 + 0.9))) * smooth(14.0, 55.0, d) * (1.0 - smooth(120.0, 230.0, d))
+        self.height += crest * flank * spurs
         self.features.append({"kind": "ridge", "line_m": [[round(x), round(y)] for x, y in line],
                               "crest_m": crest_m, "sigma_m": sigma_m, "saddles": [list(s) for s in saddles]})
         if woods:  # (side offset in metres, half width): a woodline on the forward or reverse slope
@@ -152,8 +157,14 @@ class Builder:
         ca, sa = math.cos(angle), math.sin(angle)
         u = ((X - centre[0]) * ca + (Y - centre[1]) * sa) / radii[0]
         v = (-(X - centre[0]) * sa + (Y - centre[1]) * ca) / radii[1]
-        r = np.sqrt(u * u + v * v)
-        self.height += np.where(r < 1, height_m * (1 + np.cos(np.pi * np.minimum(r, 1))) * 0.5, 0)
+        theta = np.arctan2(v, u)
+        # Irregular multi-spur hill footprint and elongated sharp spine instead of a round cosine dome.
+        lobe = 1.0 - 0.14 * np.abs(np.sin(theta * 3.0 + angle * 1.7)) + 0.08 * np.cos(theta * 5.0 - angle)
+        r = np.sqrt(u * u + v * v) / np.maximum(lobe, 0.65)
+        spine_d = np.hypot(np.maximum(0.0, np.abs(u) - 0.36) / 0.64, np.abs(v + 0.08 * np.sin(u * 4.0)) / 0.88)
+        ribs = 1.0 + 0.18 * (0.5 - np.abs(np.sin(theta * 6.0 + 0.5))) * smooth(0.12, 0.45, spine_d)
+        profile = np.clip(1.0 - spine_d, 0.0, 1.0) ** 1.15 * (1.0 - smooth(0.55, 1.0, r))
+        self.height += np.where(r < 1.0, height_m * np.clip(profile * ribs, 0.0, 1.12), 0.0)
         self.features.append({"kind": "hill", "center_m": list(centre), "radii_m": list(radii),
                               "height_m": height_m, "angle": round(angle, 3)})
         if wooded:

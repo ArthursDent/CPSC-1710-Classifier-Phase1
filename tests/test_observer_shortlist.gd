@@ -146,6 +146,31 @@ func visibility_cases(f) -> void:
 	parity(f,"Destroyed building loses its sight")
 	check(not f._visible.has("B"),"Destroyed building does not reveal target")
 
+func cadence(f) -> void:
+	f._units.clear()
+	f._enemies.clear()
+	f._neutrals.clear()
+	f._remembered.clear()
+	f.set_world_buildings({})
+	var blue: String = f.add_product("infantry",Vector2(350,60))
+	var red: String = f.add_enemy_product("technical",Vector2(370,60))
+	f._enemies[red].position = Vector2(800,60)
+	f._enemies[f.add_enemy_product("technical",Vector2(370,60))].position = Vector2(850,60) # Combat idles with no enemies.
+	f.combat_clock = 0.001
+	f._update_observations()
+	check(not f._visible.has(red),"Distant enemy starts unseen")
+	f._enemies[red].position = Vector2(370,60)
+	f.step(1.0/60.0)
+	check(not f._visible.has(red),"No new contact between spotting passes")
+	for i in 2: f.step(1.0/60.0)
+	check(f._visible.has(red),"New contact within one 20 Hz pass")
+	f.step(1.0/60.0)
+	check(f._visible[red].position == f._enemies[red].position and f._visible[red].hp == f._enemies[red].hp,"Known contact tracked between passes")
+	f._enemies.erase(red)
+	f.step(1.0/60.0)
+	check(not f._visible.has(red),"Removed contact drops on the same tick")
+	f._units.erase(blue)
+
 func replay(f) -> void:
 	f._units.clear()
 	f._enemies.clear()
@@ -189,6 +214,7 @@ func run() -> void:
 	game.set_process(false)
 	await process_frame
 	visibility_cases(game.forces)
+	cadence(game.forces)
 	replay(game.forces)
 	game.free()
 	current_scene = null

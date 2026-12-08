@@ -51,7 +51,7 @@ func rules() -> void:
 			check(shot.from.x > BASE.x,"Volley originates after movement on either faction")
 			var first: Vector2 = unit.position
 			f.step(0.1)
-			check(unit.position.x > first.x and unit.volleys == 1,"Formation keeps advancing during reload")
+			check(unit.position.is_equal_approx(first) and unit.volleys == 1,"Attacking formation holds through reload")
 			results.append({"position":unit.position,"fuel":f.red_vehicle_fuel_seconds if red else f.vehicle_fuel_seconds})
 		check(results[0].position.is_equal_approx(results[1].position) and is_equal_approx(results[0].fuel,results[1].fuel),"Faction swap preserves displacement and fuel for "+product)
 	for red: bool in [false,true]:
@@ -146,5 +146,5 @@ func world() -> void:
 func run() -> void:
 	rules()
 	await world()
-	if failures == 0: print("PASS: faction movement/fire parity, reload movement, scout/withdraw hold fire, fuel, UAV stepping, artillery disengagement and world save/load")
+	if failures == 0: print("PASS: faction movement/fire parity, attack halts to fight, scout/withdraw hold fire, fuel, UAV stepping, artillery disengagement and world save/load")
 	quit(0 if failures == 0 else 1)

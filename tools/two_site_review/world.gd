@@ -56,9 +56,9 @@ func prepare_opponents() -> void:
 	forces.set_world_buildings(review_sites.blue_south.production.buildings)
 	forces.combat_rng.seed = 2711
 
-func _each_site(step: Callable) -> void:
+func _each_site(step: Callable, refresh := true) -> void:
 	if review_sites.is_empty():
-		super._each_site(step)
+		super._each_site(step,refresh)
 		return
 	var first := true
 	for id: String in review_sites:

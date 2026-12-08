@@ -398,7 +398,8 @@ class StandardPrompt(unittest.TestCase):
     def test_fire_mission_fields_reach_schema_legal_prompt_and_clean_orders(self):
         order = {"type": "fire_mission", "units": ["gun"], "target": "contact:old", "ammo": "HE", "quantity": 2}
         self.assertEqual(helper.clean_order(order)[0], order)
-        self.assertIn("ammo", helper.SCHEMA["properties"]["orders"]["items"]["required"])
+        self.assertEqual(helper.clean_order({"type": "fire_mission", "units": ["gun"], "target": "contact:old", "item": "HE", "quantity": 2})[0], order)
+        self.assertIn("item", helper.SCHEMA["properties"]["orders"]["items"]["required"])
         legal = {"orders": [{**order, "constraints": "frozen aim"}], "unavailable": []}
         self.assertEqual(helper.legal_summary(legal)["fire_mission"][0]["constraints"], "frozen aim")
 
@@ -442,7 +443,8 @@ class StandardPrompt(unittest.TestCase):
             self.assertIn("| `" + kind + "` |", helper.PRIMER)
         self.assertIn("relative to the selected force's approach axis", helper.PRIMER)
         self.assertIn("frozen at request-time location", helper.PRIMER)
-        self.assertIn("`ammo`: `HE` or `smoke`", helper.PRIMER)
+        self.assertIn("`item`: `HE` or `smoke`", helper.PRIMER)
+        self.assertIn("`radar:<id>`", helper.PRIMER)
         self.assertNotIn("20-minute", helper.build_system({}))
 
 
@@ -495,16 +497,19 @@ class NewerOrders(unittest.TestCase):
         allocation = item["properties"]["allocation"]["anyOf"][0]
         self.assertEqual(sorted(allocation["required"]), ["large", "medium", "small"])
         self.assertEqual(sorted(item["required"]), sorted(k for k in item["properties"]))  # strict schemas need every field
-        for key in ("carrier", "kind", "rejoin", "price", "allocation", "route", "priority", "stance", "withdraw_at", "side"):
+        nullable = sum(1 for spec in item["properties"].values() if "anyOf" in spec)
+        self.assertLessEqual(nullable, 15)  # Anthropic structured-outputs grammar limit is 16
+        for key in ("units", "target", "item", "option", "quantity", "price", "allocation", "route", "priority", "stance", "withdraw_at"):
             self.assertIn(key, item["properties"])
         self.assertEqual(item["properties"]["route"]["anyOf"][0]["enum"], ["north", "centre", "south", "woods"])
 
     def test_flank_reaches_schema_legal_summary_prompt_and_clean_orders(self):
         order = {"type": "flank", "units": ["B-1", "B-2"], "target": "contact:E-1", "side": "left"}
         self.assertEqual(helper.clean_order(order), (order, 0))
+        self.assertEqual(helper.clean_order({"type": "flank", "units": ["B-1", "B-2"], "target": "contact:E-1", "item": "left"}), (order, 0))
         self.assertIn("side=left", helper._describe(order))
-        self.assertIn("side", helper.SCHEMA["properties"]["orders"]["items"]["required"])
-        self.assertEqual(helper.VERSION, "0.4")
+        self.assertIn("item", helper.SCHEMA["properties"]["orders"]["items"]["required"])
+        self.assertEqual(helper.VERSION, "0.5")
         actions = {"orders": [{"type": "flank", "units": order["units"], "targets": [order["target"]],
                                "sides": ["left", "right"], "constraints": "Visible ground unit"}], "unavailable": []}
         self.assertEqual(helper.legal_summary(actions)["flank"],
@@ -717,7 +722,8 @@ class NewerOrders(unittest.TestCase):
 
     def test_reply_drops_unused_null_fields(self):
         order = helper._order("board", units=["E-1"], carrier="E-9")
-        self.assertEqual({k: v for k, v in order.items() if v is not None}, {"type": "board", "units": ["E-1"], "carrier": "E-9"})
+        self.assertEqual({k: v for k, v in order.items() if v is not None}, {"type": "board", "units": ["E-1"], "target": "E-9"})
+        self.assertEqual(helper.clean_order(order), ({"type": "board", "units": ["E-1"], "carrier": "E-9"}, 0))
 
 
 class ProviderPinning(unittest.TestCase):
@@ -819,7 +825,7 @@ class PlaybookRAGTests(unittest.TestCase):
 
     def test_playbook_fire_mission_rejection_repairs(self):
         cases = [
-            ("HE needs a known contact report", ("contact:<id>", "contacts", "reports", "smoke", "outpost:", "capture:", "waypoint:", "scout")),
+            ("HE needs a known contact report", ("contact:<id>", "radar:<id>", "smoke", "outpost:", "capture:", "waypoint:", "scout")),
             ("Out of range", ("fire_range", "Advance closer", "stop", "lay_guns", "in-range target")),
             ("Reloading", ("between salvos", "Do not re-issue", "every turn", "active mission")),
             ("Packed", ("gun_deployment < 1", "Stop", "lay_guns", "wait until laid")),
@@ -827,7 +833,7 @@ class PlaybookRAGTests(unittest.TestCase):
             ("Recovering", ("gun_deployment < 1", "Stop", "lay_guns", "wait until laid")),
             ("Friendly troops inside blast radius", ("Friendly ground units", "HE blast radius", "Retarget", "clear", 'ammo: "smoke"')),
         ]
-        fallback = ("LEGAL ORDERS", "units", "ammo", "HE/smoke", "quantity", "1-10", "laid/in-range", "contact:<id>")
+        fallback = ("LEGAL ORDERS", "units", "item", "HE/smoke", "quantity", "1-10", "laid/in-range", "contact:<id>")
         cases.extend((reason, fallback) for reason in (
             "Select artillery units", "Choose each battery only once", "Select only your artillery",
             "Ammunition is HE or smoke", "Choose 1 to 10 salvos per battery", "Unknown fire mission target",
@@ -1058,6 +1064,70 @@ class UniformOrderFilter(unittest.TestCase):
                     prompt = helper.build_user(memory, request['observation'], request['actions'], request['context'], [], playbook=rag)
                     self.assertIn('HELPER BLOCKED PREVIOUS PROPOSALS (not sent', prompt)
                     self.assertIn('contact:stale', prompt)
+
+
+class V16HelperImprovements(unittest.TestCase):
+    def test_describe_includes_v15_fields_and_openrouter_anthropic_cache_control(self):
+        self.assertIn("project=yoyo", helper._describe({"type": "select_research", "project": "yoyo"}))
+        self.assertIn("item=grenades", helper._describe({"type": "equip_unit", "units": ["E-1"], "item": "grenades"}))
+        self.assertIn("factory=VEH-1", helper._describe({"type": "upgrade_vehicle_factory", "factory": "VEH-1"}))
+        anthropic_or = helper.OpenRouter("fake")
+        anthropic_or.model = "anthropic/claude-haiku-5.5"
+        sys_msg = json.loads(anthropic_or.payload("sys", "usr"))["messages"][0]["content"]
+        self.assertIsInstance(sys_msg, list)
+        self.assertEqual(sys_msg[0]["cache_control"], {"type": "ephemeral"})
+        openai_or = helper.OpenRouter("fake")
+        openai_or.model = "openai/gpt-5.4-mini"
+        self.assertEqual(json.loads(openai_or.payload("sys", "usr"))["messages"][0]["content"], "sys")
+
+    def test_static_spatial_moves_to_reference_and_list_offers_deduplicate(self):
+        obs = DroppedConnections._request(self)["observation"]
+        obs["spatial"] = {"bounds": [0, 0, 100, 100], "terrain_types": [[0, 4]], "hills": [[0, 4]],
+                          "infantry_visible": [[1, 4]], "vehicle_visible": [[1, 4]]}
+        ref = helper.scenario_reference(obs)
+        self.assertIn("static_spatial", ref)
+        self.assertIn("terrain_types", ref["static_spatial"])
+        mem = helper.Memory()
+        mem.reference = ref
+        user = helper.build_user(mem, obs, {"orders": [], "unavailable": []}, {}, [])
+        self.assertNotIn('"terrain_types"', user)
+        self.assertNotIn('"hills"', user)
+        self.assertIn('"infantry_visible"', user)
+        targets = ["contact:1", "contact:2", "contact:3"]
+        summary = helper.legal_summary({"orders": [
+            {"type": "suppress", "units": ["U-1", "U-2", "U-3"], "targets": targets},
+            {"type": "fire_mission", "units": ["G-1"], "targets": targets, "ammunition": ["HE"]},
+            {"type": "attack_objective", "units": ["U-1", "U-2", "U-3"], "targets": targets},
+        ], "unavailable": []})
+        self.assertIn("T1", summary.get("target_groups", {}))
+        self.assertIn("G1", summary.get("unit_groups", {}))
+        self.assertEqual(summary["suppress"][0]["targets"], "@T1")
+        self.assertEqual(summary["fire_mission"][0]["targets"], "@T1")
+        self.assertEqual(summary["suppress"][0]["units"], "@G1")
+
+    def test_state_summary_and_playbook_cover_v15_features(self):
+        obs = PlaybookRAGTests()._base_obs()
+        obs["own"]["economy"]["research"] = {"operational": True, "active": "", "completed": ["grenades"], "combat_score": 42}
+        obs["radar_fire"] = [{"id": "radar:10,20", "position": [10, 20], "expires_in": 20}]
+        obs["own"]["units"].append({"id": "I-1", "product": "infantry", "kind": "rifle", "role": "combat",
+                                    "position": [110, 110], "hp": 80, "max_hp": 100, "suppression": 35, "resupply": True})
+        summary = helper.state_summary(obs)
+        self.assertTrue(summary["economy"]["research"]["idle_facility"])
+        self.assertEqual(summary["intel"]["radar_fire"], 1)
+        self.assertEqual(summary["forces"]["suppressed"], 1)
+        self.assertEqual(summary["forces"]["needs_resupply"], 1)
+        actions = {"orders": [
+            {"type": "select_research", "projects": [{"id": "yoyo", "name": "Yo-Yo", "cost": 60, "progress": 0, "effect": "Relief"}]},
+            {"type": "fire_mission", "units": ["G-1"], "targets": ["radar:10,20"], "ammunition": ["HE"]},
+            {"type": "resupply", "units": ["I-1"]},
+        ], "unavailable": []}
+        results = [
+            ({"type": "suppress", "units": ["I-1"], "target": "radar:10,20"}, {"status": "rejected", "reason": "No line of fire to that point"}),
+            ({"type": "flank", "units": ["I-1"], "target": "contact:E-1"}, {"status": "rejected", "reason": "Flank needs a currently visible enemy ground-unit contact"}),
+        ]
+        hints = dict(helper.retrieve_playbook_hints(obs, actions, results, [], max_cards=8))
+        for card in ("reject_suppress", "reject_flank", "combat_radar_counterbattery", "research_pick_project", "combat_resupply_squads"):
+            self.assertIn(card, hints)
 
 
 if __name__ == "__main__":

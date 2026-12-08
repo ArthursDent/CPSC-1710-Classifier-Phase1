@@ -70,13 +70,13 @@ func case(test: String) -> void:
 		check(moved == 0,"Red holds its posts with Blue out of reach")
 		# Blue walks into view: Red answers.
 		var scout: Dictionary = forces._units.values().filter(func(u): return u.variant == "abrams")[0]
-		scout.position = playtest.at(-150,0)
+		scout.position = playtest.at(150,0) # Terrain hides the capture point from Red; from here its aircraft see it.
 		forces._update_observations()
 		await physics_frame
 		for i in 20*60:
 			game._physics_process(1.0/60.0)
 			playtest._physics_process(1.0/60.0)
-		check(_health(forces._units)+_health(forces._enemies) < losses_before,"Red engages Blue that comes close")
+		check(float(scout.hp) < float(scout.max_hp),"Red engages Blue that comes close") # Rosters gain drones, so totals mislead.
 	playtest.free()
 	await process_frame
 

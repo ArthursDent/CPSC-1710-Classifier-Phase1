@@ -11,10 +11,11 @@ static var _material: StandardMaterial3D
 static func contains(spot: Vector2) -> bool:
 	if World.terrain_at(spot) != "Mountain":
 		return false
-	# Keep the entire enlarged silhouette away from passable ground and roads,
+	# Keep the entire enlarged silhouette away from passable ground, jagged coves and roads,
 	# including future mountain roads built by Bulldozers before scenery is rebuilt.
-	for offset in [Vector2(8,0),Vector2(-8,0),Vector2(0,8),Vector2(0,-8),
-		Vector2(6,6),Vector2(-6,6),Vector2(6,-6),Vector2(-6,-6)]:
+	for offset in [Vector2(5,0),Vector2(-5,0),Vector2(0,5),Vector2(0,-5),
+		Vector2(10,0),Vector2(-10,0),Vector2(0,10),Vector2(0,-10),
+		Vector2(7,7),Vector2(-7,7),Vector2(7,-7),Vector2(-7,-7)]:
 		if World.terrain_at(spot+offset) != "Mountain":
 			return false
 	return true
@@ -27,8 +28,13 @@ static func meshes(variant: int) -> Dictionary:
 			_material = StandardMaterial3D.new()
 			_material.resource_name = "RidgeStone_VertexColour"
 			_material.vertex_color_use_as_albedo = true
-			# Reuse Terrain3D's resident stone albedo; one sample, no extra texture asset.
+			# Reuse Terrain3D's resident stone albedo and normal map; zero extra texture assets.
 			_material.albedo_texture = load("res://assets/third_party/ambientcg/rock051_alb_ht.png")
+			_material.normal_enabled = true
+			_material.normal_texture = load("res://assets/third_party/ambientcg/rock051_nrm_rgh.png")
+			_material.normal_scale = 1.15
+			_material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+			_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 			_material.roughness = 1.0
 		for node: MeshInstance3D in scene.find_children("*","MeshInstance3D",true,false):
 			var key := "near" if str(node.name).ends_with("Near") else "far"
@@ -40,6 +46,24 @@ static func meshes(variant: int) -> Dictionary:
 		scene.free()
 		_cache[variant] = found
 	return _cache[variant]
+
+# Aligns an outcrop's long ridge spine along the terrain contour (or apex ridge line) with its steep scarp facing downslope.
+static func strike_yaw(at: Vector2, height_at: Callable, jitter := 0.0, axis_offset := 0.0) -> float:
+	var step := 8.0
+	var h0: float = height_at.call(at)
+	var hpx: float = height_at.call(at+Vector2(step,0))
+	var hmx: float = height_at.call(at-Vector2(step,0))
+	var hpz: float = height_at.call(at+Vector2(0,step))
+	var hmz: float = height_at.call(at-Vector2(0,step))
+	var dx := hpx-hmx
+	var dz := hpz-hmz
+	var yaw := atan2(dz,-dx)
+	if dx*dx+dz*dz < 0.08:
+		# Right on a ridge crest apex: orient along the less-curved spine axis.
+		var cxx := hpx+hmx-2.0*h0
+		var czz := hpz+hmz-2.0*h0
+		yaw = (PI*0.5 if absf(czz) > absf(cxx) else 0.0)
+	return yaw+axis_offset+jitter
 
 static func transform(at: Vector2, size: float, yaw: float, extent: float, height_at: Callable) -> Transform3D:
 	# Align the buried foot with the slope rather than hovering a horizontal slab

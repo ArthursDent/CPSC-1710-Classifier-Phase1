@@ -13,7 +13,7 @@ def get(path, key=None):
         return json.load(response)
 
 
-def preflight():
+def preflight(models=None):
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
         raise RuntimeError("OPENROUTER_API_KEY is unavailable")
@@ -25,7 +25,8 @@ def preflight():
     if backup_account is not None:
         result["backup_key_valid"] = True
         result["backup_key_limit_remaining"] = backup_account.get("limit_remaining")
-    for side, model in MODELS.items():
+    selected = models or MODELS
+    for side, model in selected.items():
         item = catalogue[model]
         if "structured_outputs" not in item.get("supported_parameters", []):
             raise RuntimeError(model + " does not advertise structured outputs")

@@ -74,7 +74,7 @@ func _run() -> void:
 	# Continue an ungranted normal game until both paid operators perform actual ISR observation.
 	var observed := {}
 	var flights := {}
-	for tick in 24000:
+	for tick in 36000: # Operators walk from the hub to the stage; arrival is after 1200 s.
 		game._physics_process(0.05)
 		if tick % 20 != 0: continue
 		for side: String in ["red","blue"]:

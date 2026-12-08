@@ -107,7 +107,7 @@ func _run() -> void:
 	# A Bulldozer left just inside a mountain edge can still be ordered out and drives out.
 	var dozer: String = f.add_product("bulldozer",Vector2(430,90))
 	var stuck: Dictionary = f._units[dozer]
-	stuck.position = Vector2(444.8465,68.81307)
+	stuck.position = Vector2(444.8465,73.9)
 	check(not Field.passable(stuck.position,"technical"),"The saved spot is impassable ground")
 	check(f.submit_move(dozer,Vector2(430,90)),"It accepts a move order")
 	for i in 400:

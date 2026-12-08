@@ -10,6 +10,10 @@ var _last_outcome := -600
 var _last_checkpoint := -600
 var _request: Dictionary = {}
 var _retry_after := 0
+var annotation := "" # The model's last explanation, for the spectator's commander square.
+
+func _recording() -> bool:
+	return recorder != null
 
 func _decide(trigger: String) -> void:
 	if provider is Scripted:
@@ -18,10 +22,11 @@ func _decide(trigger: String) -> void:
 	if not _request.is_empty() or Time.get_ticks_msec() < _retry_after:
 		return
 	var seen := observation()
-	var actions := Orders.available(seen)
+	var actions := Orders.available(seen,forces)
 	var context := {"match_id":match_id,"time":time(),"tick":tick,"decision":decision,"trigger":trigger,"events":_pending_events.duplicate(true)}
-	_request = {"observation":seen,"actions":actions,"context":context,"state_hash":state_hash()}
-	_record("evaluation",{"tick":tick,"decision":decision,"state_hash":_request.state_hash,"world":full_state()})
+	_request = {"observation":seen,"actions":actions,"context":context,"state_hash":state_hash() if _recording() else ""}
+	if _recording():
+		_record("evaluation",{"tick":tick,"decision":decision,"state_hash":_request.state_hash,"world":full_state()})
 	provider.begin_decision(seen,actions,context)
 	_last_decision_tick = tick
 	_pending_events.clear()
@@ -44,6 +49,7 @@ func _poll_external(game) -> void:
 		"observation":_request.observation,"available_actions":_request.actions,"decision":{"orders":issued,"executions":executions},
 		"annotation":choice.get("annotation",""),"provider":choice.get("meta",{})})
 	_record("inputs",{"tick":tick,"side":"red","decision":decision,"orders":issued})
+	annotation = choice.get("annotation","")
 	if choice.get("meta",{}).has("error"):
 		game.notify(choice.annotation+" — existing orders continue")
 		_retry_after = Time.get_ticks_msec()+10000

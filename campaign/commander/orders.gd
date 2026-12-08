@@ -80,7 +80,7 @@ static func _movable(observation: Dictionary) -> Array:
 	return observation.own.units.filter(func(u): return u.role != "truck").map(func(u): return u.id)
 
 # The legal orders now: eligible units, valid targets, costs and constraints.
-static func available(observation: Dictionary) -> Dictionary:
+static func available(observation: Dictionary, forces = null, include_suppress := true) -> Dictionary:
 	var units := _movable(observation)
 	var targets: Array = observation.objectives.map(func(o): return o.id)+["launch_line"] \
 		+observation.get("expansions",[]).filter(func(x): return x.open).map(func(x): return "expansion:"+x.id)
@@ -112,18 +112,20 @@ static func available(observation: Dictionary) -> Dictionary:
 		legal.append({"type":"withdraw","units":units,"targets":["home"],"cost":{},"constraints":"Returns home without firing"})
 		legal.append({"type":"hold","units":units,"targets":[],"cost":{},"constraints":"Stops and fires at anything in reach"})
 	var radar: Array = observation.get("radar_fire",[]).map(func(r): return r.id)
-	var shooters: Array = observation.own.units.filter(func(u): return u.role == "combat" and not u.get("aircraft",false) and u.get("drone_role","") == "")
-	var by_shooters := {} # unit list -> targets, so identical offers share one entry
-	for target: String in contacts+radar:
-		var point: Variant = resolve(target,observation)
-		# shortcut: no downhill reach or line of fire, report per-target reach if models need it.
-		var reaching: Array = shooters.filter(func(u): return u.position.distance_to(point) <= float(u.get("fire_range",0.0))).map(func(u): return u.id)
-		if not reaching.is_empty():
-			if not by_shooters.has(reaching): by_shooters[reaching] = []
-			by_shooters[reaching].append(target)
-	for reaching: Array in by_shooters:
-		legal.append({"type":"suppress","units":reaching,"targets":by_shooters[reaching],"cost":{},
-			"constraints":"Stop and pour area fire on the reported position to pin whoever is there; needs line of fire; a new move or hold order ends it"})
+	if include_suppress:
+		var shooters: Array = observation.own.units.filter(func(u): return u.role == "combat" and not u.get("aircraft",false) and u.get("drone_role","") == "")
+		var by_shooters := {} # unit list -> targets, so identical offers share one entry
+		for target: String in contacts+radar:
+			var point: Variant = resolve(target,observation)
+			var reaching: Array = shooters.filter(func(u):
+				return forces.suppress_error(u.id,point) == "" if forces != null else u.position.distance_to(point) <= float(u.get("fire_range",0.0))
+			).map(func(u): return u.id)
+			if not reaching.is_empty():
+				if not by_shooters.has(reaching): by_shooters[reaching] = []
+				by_shooters[reaching].append(target)
+		for reaching: Array in by_shooters:
+			legal.append({"type":"suppress","units":reaching,"targets":by_shooters[reaching],"cost":{},
+				"constraints":"Stop and pour area fire on the reported position to pin whoever is there; needs line of fire; a new move or hold order ends it"})
 	var dry: Array = observation.own.units.filter(func(u): return u.get("resupply",false)).map(func(u): return u.id)
 	if not dry.is_empty():
 		legal.append({"type":"resupply","units":dry,"cost":{"advanced_munitions":1},"constraints":"One squad per order: refills grenades and missiles beside a Barracks or Logistics Center"})
@@ -827,6 +829,8 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 		if order.get("priority") != null and type in ["attack_objective","defend_position","hold"]:
 			unit["priority"] = order.priority
 		unit["disengage"] = type in ["scout_area","withdraw"]
+		unit["attack_move"] = type == "attack_objective" and not unit.get("aircraft",false) # Halts to fight, see Forces._fire.
+		unit.erase("halt_s")
 		var goal: Variant = point
 		if point != null and type == "attack_objective" and unit.has("artillery"):
 			# A named contact is the preferred target, subject to live sight and safety.

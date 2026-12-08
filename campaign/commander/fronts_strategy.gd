@@ -13,6 +13,14 @@ func _init(settings: Dictionary = {}) -> void:
 	if personality.get("jets",false): personality.mix.erase("chinook")
 	if personality.get("transport",false): personality.mix.erase("apache")
 
+# Every script fields every arm (user, 2026-12-07): products outside its own mix, bought only when buyable now and the
+# mix is already well filled (weight 0.5 means the first one waits for a share of 2). Never saved or waited for.
+const EXTRAS := {"technical":0.5,"anti_armor":0.25,"bmp2":0.5,"bradley":0.5,"abrams":0.25,"breacher":0.25,"artillery_105":0.5,
+	"drone_infantry":0.5,"apache":0.25,"f18":0.25}
+const EXTRA_PLAN := ["artillery_factory","uav_factory","embassy","iron_mine","steel_mill","helo_factory","air_factory"]
+const PARADROP_AFTER := 60.0 # A loaded C-130 drops into the neutral area this far into the match.
+const SPARE := 200.0 # Extra factories and vehicle levels come only from gold left over above this.
+
 func _plan() -> Array:
 	var plan := ["barracks","gold_mine","vehicle_factory"]
 	if not personality.get("trade",{}).is_empty() or personality.get("raid",false) or _air_threat: plan.append("embassy")
@@ -33,11 +41,26 @@ func _structures(observation: Dictionary, budget: Array, notes: Array) -> Array:
 	if jets: personality.jets = observation.own.units.any(func(u): return u.product == "apache")
 	var out := super(observation,budget,notes)
 	if jets: personality.jets = true
+	if out.is_empty(): out = _extra_structure(observation,budget,notes)
 	var building: bool = observation.own.economy.buildings.any(func(b): return float(b.get("build_remaining",0.0)) > 0.0)
 	var builder: bool = observation.own.units.any(func(u): return u.get("role","") == "builder")
 	if personality.get("transport",false) and (not out.is_empty() or (building and builder)):
 		budget[0] = 0.0 # Save the next lift-chain payment while the builder works.
 	return out
+
+func _extra_structure(observation: Dictionary, budget: Array, notes: Array) -> Array:
+	var buildings: Array = observation.own.economy.get("buildings",[])
+	var owned: Array = buildings.map(func(b): return b.kind)
+	if _plan().any(func(k): return not owned.has(k)) or buildings.any(func(b): return float(b.get("build_remaining",0.0)) > 0.0): return []
+	var dozers: Array = observation.own.units.filter(func(u): return u.get("role","") == "builder" and not u.moving and not (u.order.get("type","") == "build_structure" and u.order.get("status","") == "accepted"))
+	if dozers.is_empty(): return []
+	for kind: String in EXTRA_PLAN:
+		for item: Dictionary in observation.own.economy.get("structures",[]):
+			if item.kind != kind or owned.has(kind) or item.error != "" or budget[0] < float(item.cost)+SPARE: continue
+			budget[0] -= float(item.cost)
+			notes.append("%s builds a %s with spare gold." % [dozers[0].id,kind])
+			return [{"type":"build_structure","units":[dozers[0].id],"kind":kind}]
+	return []
 
 func _gap(counts: Dictionary, legal: Dictionary, waiting: Dictionary) -> String:
 	var allowed := legal.duplicate()
@@ -46,7 +69,14 @@ func _gap(counts: Dictionary, legal: Dictionary, waiting: Dictionary) -> String:
 		if int(counts.get(product,0)) >= 1:
 			allowed.erase(product)
 			pending.erase(product)
-	return super(counts,allowed,pending)
+	var choice := super(counts,allowed,pending)
+	var best := INF if choice == "" else float(counts.get(choice,0))/maxf(float(personality.mix[choice]),0.001)
+	for product: String in EXTRAS:
+		var share: float = (float(counts.get(product,0))+1.0)/EXTRAS[product]
+		if not personality.mix.has(product) and allowed.has(product) and share < best:
+			best = share
+			choice = product
+	return choice
 
 func _trade(observation: Dictionary, budget: Array, notes: Array) -> Array:
 	var out := []
@@ -120,7 +150,7 @@ func _limit_builds(planned: Array, observation: Dictionary) -> Array:
 
 func decide(observation: Dictionary, actions: Dictionary, context: Dictionary) -> Dictionary:
 	_air_threat = _air_threat or observation.reports.any(func(r): return r.id in observation.contacts and (r.get("aircraft",false) or r.get("uav",false)))
-	_fuel_needed = personality.get("air",false) and int(observation.own.economy.stockpiles.get("fuel",0)) < 40 and observation.own.units.any(func(u): return u.get("aircraft",false))
+	_fuel_needed = int(observation.own.economy.stockpiles.get("fuel",0)) < 40 and observation.own.units.any(func(u): return u.get("aircraft",false))
 	var seen := observation.duplicate(true)
 	# Choose from sightings, never from the opponent's live roster. Keep an active wave's objective stable.
 	if personality.get("weak_lane",false) and phase != "attacking":
@@ -157,11 +187,15 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 	if personality.get("transport",false) and _lift_aim.is_empty(): personality.attack_at = INF
 	var result := super(seen,actions,context)
 	personality.attack_at = threshold
+	if not result.orders.any(func(o): return o.type == "upgrade_vehicle_factory"):
+		for factory: Dictionary in seen.own.economy.get("vehicle_factories",[]):
+			if factory.upgrade_error != "" or float(seen.own.economy.gold) < float(factory.upgrade_cost)+2.0*SPARE: continue
+			result.orders.append({"type":"upgrade_vehicle_factory","factory":factory.id})
+			break
 	return result
 
 func _lift_reserve(observation: Dictionary) -> Dictionary:
 	var reserved := {}
-	if not personality.get("transport",false): return reserved
 	for carrier: Dictionary in observation.own.units:
 		if carrier.product != "chinook" or not carrier.landed or float(carrier.cargo_load) > 0.0 or carrier.position.distance_to(observation.waypoints.pickup) > 12.0: continue
 		var room := int(carrier.capacity)
@@ -175,7 +209,6 @@ func _lift_reserve(observation: Dictionary) -> Dictionary:
 	return reserved
 
 func _air(observation: Dictionary, by_id: Dictionary, garrisoned: Dictionary, notes: Array) -> Array:
-	if not personality.get("air",false): return []
 	var out := []
 	for id: String in _sent_home.keys():
 		if not by_id.has(id) or by_id[id].landed: _sent_home.erase(id)
@@ -196,7 +229,13 @@ func _air(observation: Dictionary, by_id: Dictionary, garrisoned: Dictionary, no
 			if target == "" and phase == "attacking": target = _objective(observation)
 			if target != "" and (unit.order.get("target","") != target or unit.order.get("status","") != "accepted"):
 				out.append({"type":"attack_objective","units":[unit.id],"target":target,"priority":"armor"})
-	if not personality.get("transport",false): return out
+	for unit: Dictionary in observation.own.units:
+		if unit.get("paradrop",false) and float(unit.get("cargo_load",0.0)) > 0.0 and not unit.moving and float(observation.time) >= PARADROP_AFTER:
+			out.append({"type":"paradrop","units":[unit.id],"target":"launch_line"})
+		# Paratroopers (and anyone else idle on the launch line) press on to the objective.
+		elif unit.product == "infantry" and unit.role == "combat" and not unit.moving and not unit.get("descending",false) and not wave.has(unit.id) 				and unit.order.get("type","") not in ["attack_objective","withdraw"] and unit.position.distance_to(Orders.resolve("launch_line",observation)) <= 60.0:
+			out.append({"type":"attack_objective","units":[unit.id],"target":_objective(observation)})
+	if not observation.own.units.any(func(u): return u.product == "chinook"): return out
 	var landing: Vector2 = observation.waypoints.flank_landing
 	var pickup: Vector2 = observation.waypoints.pickup
 	for unit: Dictionary in observation.own.units:
@@ -261,17 +300,21 @@ func _drones(observation: Dictionary, notes: Array) -> Array:
 	var stocks: Dictionary = observation.own.economy.get("stockpiles",{}).duplicate()
 	for unit: Dictionary in observation.own.units:
 		if not unit.get("has_drone",false): continue
-		var target := _raid_target(unit,observation,Orders.FPV_LAUNCH_RANGE)
-		if target == "" and unit.drones.is_empty() and not unit.moving and unit.position.distance_to(Orders.resolve("launch_line",observation)) > 30.0:
+		var size: String = unit.get("drone_size","small")
+		var reach := float(unit.get("drone_range",0.0))
+		var fpv_reach := reach if reach > 0.0 else Orders.FPV_LAUNCH_RANGE
+		var target := _raid_target(unit,observation,fpv_reach)
+		var launched_isr := false
+		if not unit.moving:
+			for role: String in ["isr","fpv"]:
+				var key := Data.uav_stock_key(size,"isr" if role == "isr" else "attack")
+				if unit.drones.has(role) or stocks.get(key,0) < 1 or unit.get("uav_launch_errors",{}).get(role,"") != "": continue
+				if role == "fpv" and target == "": continue
+				stocks[key] -= 1
+				out.append({"type":"launch_uav","units":[unit.id],"role":role,"size":size,"target":_objective(observation) if role == "isr" else target})
+				if role == "isr": launched_isr = true
+		if target == "" and unit.drones.is_empty() and not launched_isr and not unit.moving and unit.position.distance_to(Orders.resolve("launch_line",observation)) > fpv_reach:
 			out.append({"type":"defend_position","units":[unit.id],"target":"launch_line","route":"north"})
-			continue
-		if unit.moving: continue
-		for role: String in ["isr","fpv"]:
-			var key := Data.uav_stock_key("small","isr" if role == "isr" else "attack")
-			if unit.drones.has(role) or stocks.get(key,0) < 1 or unit.get("uav_launch_errors",{}).get(role,"") != "": continue
-			if role == "fpv" and target == "": continue
-			stocks[key] -= 1
-			out.append({"type":"launch_uav","units":[unit.id],"role":role,"size":"small","target":_objective(observation) if role == "isr" else target})
 	return out
 
 func _support(observation: Dictionary, actions: Dictionary, out: Array) -> void:
@@ -281,8 +324,8 @@ func _support(observation: Dictionary, actions: Dictionary, out: Array) -> void:
 	for gun: Dictionary in observation.own.units:
 		if gun.role != "artillery" or busy.has(gun.id) or gun.moving: continue
 		var target: Vector2 = observation.objectives[0].position
-		if gun.position.distance_to(target) > gun.fire_range*0.9:
-			out.append({"type":"attack_objective","units":[gun.id],"target":_objective(observation)})
+		if gun.position.distance_to(target) > gun.fire_range*0.9 and not observation.reports.any(func(r): return r.id in observation.contacts and gun.position.distance_to(r.position) <= gun.fire_range):
+			if _screened(gun,target,observation.own.units): out.append({"type":"attack_objective","units":[gun.id],"target":_objective(observation)})
 			continue
 		if gun.gun_action != "": continue
 		if float(gun.gun_deployment) < 1.0:
@@ -290,18 +333,26 @@ func _support(observation: Dictionary, actions: Dictionary, out: Array) -> void:
 			continue
 		if not gun.fire_mission.is_empty(): continue
 		var wants_smoke: bool = personality.get("breach",false) and phase == "attacking" and observation.time >= _smoke_until
+		var obj: String = _objective(observation)
+		var can_smoke: bool = wants_smoke and actions.orders.any(func(e): return e.type == "fire_mission" and e.units.has(gun.id) and e.ammunition.has("smoke") and e.targets.has(obj))
 		for entry: Dictionary in actions.orders:
 			if entry.type != "fire_mission" or not entry.units.has(gun.id): continue
-			var ammo: String = "smoke" if wants_smoke else "HE"
+			var ammo: String = "smoke" if can_smoke else "HE"
 			if not entry.ammunition.has(ammo) or entry.targets.is_empty(): continue
-			var aim: String = _objective(observation) if ammo == "smoke" else entry.targets[0]
+			var aim: String = obj if ammo == "smoke" else entry.targets[0]
 			if not entry.targets.has(aim): continue
 			out.append({"type":"fire_mission","units":[gun.id],"target":aim,"ammo":ammo,"quantity":1})
 			if ammo == "smoke": _smoke_until = observation.time+25.0
 			break
 
+# Guns never lead: they move up only once a ground fighter is already ahead of where they would set up.
+const SCREEN_REACH := 110.0 # Hard's main force stations 100 from the objective, which short-ranged mortars still follow.
+func _screened(gun: Dictionary, at: Vector2, units: Array) -> bool:
+	var line := maxf(float(gun.fire_range)*Orders.ARTILLERY_STANDOFF,SCREEN_REACH)
+	return units.any(func(u): return u.role == "combat" and not u.get("aircraft",false) and not u.get("has_drone",false) and u.position.distance_to(at) <= line)
+
 func _breach(observation: Dictionary, out: Array) -> void:
-	if not personality.get("breach",false) or phase != "attacking": return
+	if phase != "attacking": return
 	var targets: Array = observation.get("breaches",[]).filter(func(b): return b.objective == _objective(observation))
 	if targets.is_empty(): return
 	for unit: Dictionary in observation.own.units:

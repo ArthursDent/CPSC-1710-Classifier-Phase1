@@ -40,6 +40,7 @@ func _hauling() -> void:
 	for id: String in f.controlled_units().keys():
 		f.set_hauling(id, false)
 	factory.erase("stores")
+	factory["logistics_level"] = 2 # The BMP-2 needs it.
 	mill.erase("output")
 	mill["ore"] = 0.0
 	game.economy.gold = 3000.0

@@ -78,6 +78,7 @@ func _rules() -> void:
 	p.buildings[st1].inventory["gold"] = 500
 	var vf_id := p.add_building("vehicle_factory", bn + Vector2(15.0, -35.0), true)
 	e.stockpiles["steel"] = 0
+	p.buildings[vf_id]["logistics_level"] = 2 # The APC needs it.
 	var queue_err := p.queue_error(vf_id, "apc", 500.0, e.stockpiles, 100)
 	check(queue_err.contains("Steel"), "Station goods cannot fund factory production: " + queue_err)
 

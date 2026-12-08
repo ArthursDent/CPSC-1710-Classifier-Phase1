@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 132 # Symmetric minefield ownership; no migration.
+const VERSION := 136 # Combined Arms forward staging & start preset saved.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces

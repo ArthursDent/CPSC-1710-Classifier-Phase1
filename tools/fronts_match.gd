@@ -119,6 +119,7 @@ func _run() -> void:
 				peak[side] = maxi(peak[side],_fighting(roster))
 				_tally_works(works[side],side,roster)
 		if fmod(t,SAMPLE) < STEP: timeline.append(_sample(t,owners))
+		if fmod(t,SAMPLE) < STEP: await _on_sample(t)
 		if progress > 0.0 and t >= next_report:
 			next_report += progress
 			print("  t=%d red %s/%d fighting, blue %d fighting, gold red %d blue %d, outposts %s" % [roundi(t),red,_fighting(game.forces._enemies),
@@ -150,6 +151,9 @@ func _run() -> void:
 	game.queue_free()
 	await process_frame
 	quit(0)
+
+func _on_sample(_t: float) -> void:
+	pass # A rendered driver captures the view here.
 
 const SAMPLE := 30.0
 func _sample(t: float, owners: Dictionary) -> Dictionary:

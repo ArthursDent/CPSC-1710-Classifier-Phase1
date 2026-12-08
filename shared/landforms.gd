@@ -14,36 +14,45 @@ const DEFAULT_RIVERS := [
 	Vector2(565,483),Vector2(545,508),Vector2(517,527),Vector2(513,539.9)]
 ]
 const DEFAULT_MOUNTAINS := [
-	[Vector2(365,0),Vector2(690,0),Vector2(678,22),Vector2(650,32),
-	Vector2(638,59),Vector2(620,71),Vector2(598,63),Vector2(580,91),
-	Vector2(550,110),Vector2(529,97),Vector2(498,114),Vector2(473,98),
-	Vector2(461,73),Vector2(430,65),Vector2(416,41),Vector2(385,35)],
-	[Vector2(748,539.9),Vector2(769,519),Vector2(805,513),Vector2(826,501),
-	Vector2(855,506),Vector2(886,495),Vector2(921,500),Vector2(947,481),
-	Vector2(960,478),Vector2(960,539.9)],
+	[Vector2(365,0),Vector2(690,0),Vector2(682,19),Vector2(666,24),Vector2(653,36),
+	Vector2(644,58),Vector2(628,53),Vector2(618,74),Vector2(599,61),Vector2(587,89),
+	Vector2(569,84),Vector2(552,113),Vector2(534,94),Vector2(518,104),Vector2(499,117),
+	Vector2(481,96),Vector2(468,102),Vector2(458,72),Vector2(441,75),Vector2(427,61),
+	Vector2(414,40),Vector2(398,45),Vector2(382,31),Vector2(371,16)],
+	[Vector2(748,539.9),Vector2(762,521),Vector2(779,524),Vector2(796,509),Vector2(813,515),
+	Vector2(828,498),Vector2(846,509),Vector2(866,499),Vector2(887,492),Vector2(905,503),
+	Vector2(924,497),Vector2(944,479),Vector2(960,476),Vector2(960,539.9)],
 	# North-west ridge, east of the x = 120 corridor so the district link stays open.
-	[Vector2(170,0),Vector2(318,0),Vector2(305,24),Vector2(280,34),Vector2(262,52),
-	Vector2(232,46),Vector2(210,60),Vector2(186,41),Vector2(172,22)],
+	[Vector2(170,0),Vector2(318,0),Vector2(310,18),Vector2(296,23),Vector2(283,37),
+	Vector2(271,34),Vector2(260,55),Vector2(244,44),Vector2(229,51),Vector2(211,63),
+	Vector2(197,46),Vector2(184,42),Vector2(173,21)],
 	# North-east ridge, clear of Eastgate and the road's north-east run.
-	[Vector2(735,0),Vector2(960,0),Vector2(960,58),Vector2(925,70),Vector2(890,56),
-	Vector2(852,76),Vector2(812,58),Vector2(780,66),Vector2(752,38)]
+	[Vector2(735,0),Vector2(960,0),Vector2(960,58),Vector2(942,61),Vector2(924,73),
+	Vector2(906,57),Vector2(888,60),Vector2(869,71),Vector2(851,79),Vector2(832,61),
+	Vector2(812,56),Vector2(795,69),Vector2(777,63),Vector2(761,43),Vector2(746,24)]
 ]
 # Rolling hills (user request, 2026-11-14): passable by every unit, slower to cross, and a
 # lookout. Units on a hill see farther; a hill between two units that are both off it blocks
 # their line of sight. The 3D terrain raises the same polygons (tools/bake_world_terrain.gd).
 const DEFAULT_HILLS := [
-	# West, north of the road above Westhaven.
-	[Vector2(112,128),Vector2(170,106),Vector2(238,112),Vector2(296,138),Vector2(312,182),
-	Vector2(280,214),Vector2(214,226),Vector2(150,212),Vector2(112,176)],
+	# West, north of the road above Westhaven: multi-spur E-W ridge massif.
+	[Vector2(112,130),Vector2(142,119),Vector2(168,104),Vector2(198,113),Vector2(236,108),
+	Vector2(266,125),Vector2(298,136),Vector2(304,158),Vector2(314,182),Vector2(294,199),
+	Vector2(278,216),Vector2(246,214),Vector2(214,228),Vector2(182,216),Vector2(150,214),
+	Vector2(131,196),Vector2(112,176),Vector2(118,154)],
 	# Centre-south, between the deposits and Birch Ferry.
-	[Vector2(396,300),Vector2(452,282),Vector2(520,290),Vector2(560,322),Vector2(548,362),
-	Vector2(494,380),Vector2(430,372),Vector2(398,340)],
+	[Vector2(396,302),Vector2(424,294),Vector2(452,280),Vector2(486,289),Vector2(522,288),
+	Vector2(544,306),Vector2(562,322),Vector2(552,343),Vector2(548,364),Vector2(521,369),
+	Vector2(494,382),Vector2(462,371),Vector2(430,374),Vector2(413,356),Vector2(396,340),
+	Vector2(403,321)],
 	# North of the road beside the Stonecross garrison.
-	[Vector2(612,126),Vector2(668,106),Vector2(730,116),Vector2(768,146),Vector2(752,182),
-	Vector2(696,190),Vector2(640,178)],
+	[Vector2(610,128),Vector2(639,119),Vector2(668,104),Vector2(699,114),Vector2(732,114),
+	Vector2(751,131),Vector2(770,146),Vector2(759,165),Vector2(752,184),Vector2(724,183),
+	Vector2(696,192),Vector2(668,182),Vector2(638,180),Vector2(619,156)],
 	# South-east, above the south-eastern grove.
-	[Vector2(716,302),Vector2(778,286),Vector2(850,298),Vector2(886,332),Vector2(868,366),
-	Vector2(800,376),Vector2(738,358)]
+	[Vector2(716,304),Vector2(748,297),Vector2(778,284),Vector2(814,294),Vector2(852,296),
+	Vector2(871,315),Vector2(888,332),Vector2(876,350),Vector2(868,368),Vector2(834,369),
+	Vector2(800,378),Vector2(768,365),Vector2(736,360),Vector2(724,332)]
 ]
 const HILL_HEIGHT := 70.0 # Metres at the crest (visual relief, used by the terrain bake).
 const HILL_LOOKOUT := 0.12 # Hill strength above which a unit counts as standing on high ground.

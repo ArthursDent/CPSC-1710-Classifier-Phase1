@@ -84,7 +84,7 @@ func _run() -> void:
 	dests = ids.map(func(id): return f._units[id].destination)
 	centre = dests.reduce(func(a,b): return a+b)/dests.size()
 	along = ids.map(func(id): return (f._units[id].destination-centre).dot(direction))
-	check(is_equal_approx(along[3],along.max()),"Line: tank is in the front rank")
+	check(along[3] > along.max()-0.01,"Line: tank is in the front rank") # A line is one rank; only float noise separates them.
 	game.free()
 	if failures == 0: print("PASS: Line and Column formations selectable in the group HUD; heavy units lead")
 	quit(1 if failures else 0)

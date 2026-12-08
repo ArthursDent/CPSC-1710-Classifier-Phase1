@@ -1,5 +1,121 @@
 # Commander classifier data
 
+## StarCraft pretraining for commander classification
+
+`experiments/neural-network-practice/sc2_classifier.py` runs a paired experiment
+on the unchanged `SmallTransformerClassifier`: scratch versus auxiliary
+StarCraft action pretraining, followed by commander-identity fine-tuning.
+Use the existing PyTorch environment:
+
+```powershell
+& './outputs/neural-practice-adaptation-20261205/venv/Scripts/python.exe' -u experiments/neural-network-practice/sc2_classifier.py --out outputs/sc2-classifier-new
+```
+
+Defaults are the prepared 20,000-scenario SC2 slice, five pretraining epochs,
+ten identity-training epochs, three paired seeds, and the 12-decision Main
+export's fixed train/dev split. Test rows are excluded. Source replay splits
+and source normalization reuse `load_sc2`; target scaling and feature vocabulary
+use training groups only. The auxiliary task has source-specific input/output
+layers. Encoder, normalization and the first nine learned positions transfer.
+The target projection, identity head and CLS token retain their initial values
+until fine-tuning. Both arms share initialization, fine-tuning dropout seeds
+and minibatch order, and start fine-tuning with a fresh AdamW optimizer.
+
+The script saves per-seed classifier checkpoints, target scaler statistics,
+source hashes, source learning curves, dev metrics, logistic/majority baselines
+and three-seed summaries. Lowest dev cross-entropy selects each identity
+checkpoint. Results are exploratory because dev has been used before. A gain
+here would require fresh held-out runs for confirmation. This experiment is
+distinct from the earlier SC2 decision-predictor experiment.
+
+First classifier experiment (2026-12-07), `outputs/sc2-classifier-20261207/`:
+
+| Classifier | Dev window balanced accuracy | Dev whole-run balanced accuracy |
+| --- | ---: | ---: |
+| Majority baseline | 25.0% | 25.0% |
+| Logistic baseline | 88.6% | 95.8% |
+| Transformer from scratch, three-seed mean | 86.2% | 96.5% |
+| StarCraft pretrained, three-seed mean | 88.5% | 96.5% |
+
+Window balanced accuracy improves by 2.3 percentage points against the paired
+scratch arm, with no change in run balanced accuracy. Window results per seed,
+scratch / pretrained: 0.8682 / 0.8752, 0.8550 / 0.8877, 0.8629 / 0.8915.
+Population SD across seeds: 0.0054 scratch, 0.0070 pretrained. Pretraining does
+not beat the logistic baseline on this dev window metric. Source dev BCE falls
+to 0.1241-0.1244 versus 0.2046 for base-rate predictions. Source split: 37,964
+train and 2,036 dev sequences with 96 replay IDs held out. Target split: 4,373
+train windows in 159 runs / 20 groups and 1,326 dev windows in 48 runs / six
+groups. No test evaluation, API calls or downloads. The updated single-slide
+PowerPoint is `outputs/sc2-classifier-results-slide/deliverable/sc2-classifier-results.pptx`.
+
+At the user's request, the six frozen checkpoints were subsequently evaluated
+on the existing test split, without retraining, changing checkpoint selection
+or fitting any preprocessing to test data. Reproduce with:
+
+```powershell
+& './outputs/neural-practice-adaptation-20261205/venv/Scripts/python.exe' -u experiments/neural-network-practice/evaluate_sc2_classifier.py --out outputs/sc2-classifier-20261207/test-results-new.json
+```
+
+The evaluator reconstructs the feature vocabulary from training decisions and
+uses saved scaler statistics. It checks training source hashes and verifies
+that each checkpoint's bytes remain unchanged. The original dev report is
+preserved. Report: `outputs/sc2-classifier-20261207/test-results.json`.
+
+| Classifier | Test window balanced accuracy | Test whole-run balanced accuracy |
+| --- | ---: | ---: |
+| Majority baseline | 25.0% | 25.0% |
+| Logistic baseline, original saved evaluation | 88.1% | 91.7% |
+| Transformer from scratch, three-seed mean | 90.8% | 94.4% |
+| StarCraft pretrained, three-seed mean | 91.2% | 93.8% |
+
+Test cohort: 1,433 windows / 48 runs / six matched groups. Scratch/pretrained
+window balanced accuracy by seed: 0.9022/0.9265, 0.9105/0.9072, 0.9118/0.9037.
+The mean window gain is **0.43 percentage points**, but only one of three seeds
+improves. Mean run balanced accuracy decreases **0.69 percentage points**.
+Window population SD across seeds is 0.0043 scratch / 0.0100 pretrained.
+There is no consistent test benefit from pretraining in this comparison. This
+test split was already spent in the earlier project, so these are follow-up
+results rather than a fresh held-out confirmation. The existing results slide
+still displays the original dev comparison.
+
+## Quick China / US developer comparison
+
+`compare_origins.py` fits a binary L2 logistic classifier on the existing
+six-decision mean-feature export. This is an exploratory comparison of the
+sampled model developers: DeepSeek, GLM (Z.ai) and MiniMax versus OpenAI GPT-OSS.
+It groups by model developer, independent of the inference host. It does not
+establish a general difference between Chinese and US models: GPT-OSS-20B is
+the only US model in this collection, and model families recur in train/dev.
+
+Run with the existing NumPy/Pillow Python environment, using a new output folder:
+
+```powershell
+python tools/classifier_data/compare_origins.py --out outputs/origin-comparison-new
+```
+
+The script uses the frozen plan's 20 train groups and six dev groups, refuses
+cross-partition group/run/sample leakage and mismatched feature rows, fits the
+scaler on training data only, and excludes the spent test partition. No API
+calls or new data collection occur. Training gives equal weight to each origin,
+then each model within an origin, then each run within a model. It reuses the
+existing NumPy logistic baseline's fixed settings rather than tuning on dev.
+
+Output: `results.json` with window/run metrics, majority baseline and per-model
+breakdowns, plus `classifier.npz` containing `W`, `b`, `mean`, `std`, ordered
+`feature_columns` and `classes`. To predict on another compatible baseline row,
+select those feature columns in order, compute `(x - mean) / std`, and call
+`predict_softmax_linear(x_scaled, W, b)` from `validate_classifiers.py`.
+Unknown models require an explicitly reviewed origin mapping before training.
+
+First exploratory run (2026-12-07), `outputs/origin-comparison-20261207/`:
+4,693 training windows across 160 runs; 1,422 dev windows across 48 runs in six
+matched groups. Dev balanced accuracy: **0.9401 window / 0.9861 run**, versus
+**0.5000 / 0.5000** majority. Ordinary run accuracy is **47/48 (0.9792)**.
+Dev window accuracy by source model: DeepSeek **0.9923**, MiniMax **1.0000**,
+GPT-OSS **0.9215**, GLM **0.8889**. One GLM run was classified US.
+Overlapping windows are correlated. These previously used dev groups support
+exploration only; confirmation needs fresh held-out runs and more US families.
+
 Prepare matched data for four separate commander-identification classifiers
 (`dataset.json:models` numbers them):
 

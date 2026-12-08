@@ -43,7 +43,7 @@ _playbook_spec.loader.exec_module(_playbook_module)
 retrieve_playbook_hints = _playbook_module.retrieve_hints
 format_playbook_hints = _playbook_module.format_hints
 PRIMER = (HERE / "primer.md").read_text(encoding="utf-8")
-VERSION = "0.4"
+VERSION = "0.5"
 ORDER_FILTER_VERSION = "offers-v1"
 TARGET_TYPES = {"launch_uav", "fire_mission"}
 OPENROUTER_MODEL = os.environ.get("COMMANDER_OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
@@ -66,6 +66,8 @@ ORDER_TYPES = ["scout_area", "attack_objective", "defend_position", "withdraw", 
                "subsidize_birthrate", "allocate_uav", "upgrade_uav_factory", "upgrade_vehicle_factory", "lay_guns", "recover_guns", "fire_mission", "breach", "build_pipeline",
                "paradrop", "flank", "select_research", "equip_unit", "attach_sniper", "suppress", "resupply", "drone_drop"]
 NULLABLE_STRING = {"anyOf": [{"type": "string"}, {"type": "null"}]}
+# Compact 11-nullable-field order schema (below Anthropic's 16-union grammar limit).
+# Slot fields (`target`, `item`, `option`) map to Godot's canonical order keys in clean_order().
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -77,35 +79,22 @@ SCHEMA = {
                     "type": {"type": "string", "enum": ORDER_TYPES},
                     "units": {"anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "null"}]},
                     "target": NULLABLE_STRING,
-                    "ammo": {"anyOf": [{"type": "string", "enum": ["HE", "smoke"]}, {"type": "null"}]},
-                    "product": NULLABLE_STRING,
-                    "work": NULLABLE_STRING,
-                    "site": NULLABLE_STRING,
-                    "action": NULLABLE_STRING,
-                    "supplier": NULLABLE_STRING,
-                    "quantity": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
-                    "role": NULLABLE_STRING,
-                    "size": NULLABLE_STRING,
-                    "price": {"anyOf": [{"type": "number"}, {"type": "null"}]},
-                    "carrier": NULLABLE_STRING,
-                    "factory": NULLABLE_STRING,
-                    "project": NULLABLE_STRING,
                     "item": NULLABLE_STRING,
-                    "kind": NULLABLE_STRING,
-                    "rejoin": NULLABLE_STRING,
+                    "option": NULLABLE_STRING,
+                    "quantity": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+                    "price": {"anyOf": [{"type": "number"}, {"type": "null"}]},
                     "route": {"anyOf": [{"type": "string", "enum": ["north", "centre", "south", "woods"]}, {"type": "null"}]},
                     "priority": {"anyOf": [{"type": "string", "enum": ["nearest", "weakest", "armor", "infantry", "buildings", "artillery"]},
                                            {"type": "null"}]},
                     "stance": {"anyOf": [{"type": "string", "enum": ["assault", "cautious"]}, {"type": "null"}]},
                     "withdraw_at": {"anyOf": [{"type": "number"}, {"type": "null"}]},
-                    "side": {"anyOf": [{"type": "string", "enum": ["left", "right"]}, {"type": "null"}]},
                     "allocation": {"anyOf": [{"type": "object",
                                               "properties": {s: {"type": "integer"} for s in ("small", "medium", "large")},
                                               "required": ["small", "medium", "large"], "additionalProperties": False},
                                              {"type": "null"}]},
                 },
-                "required": ["type", "units", "target", "ammo", "product", "work", "site", "action", "supplier", "quantity", "role", "size",
-                             "price", "carrier", "factory", "kind", "rejoin", "allocation", "route", "priority", "stance", "withdraw_at", "side", "project", "item"],
+                "required": ["type", "units", "target", "item", "option", "quantity", "price",
+                             "route", "priority", "stance", "withdraw_at", "allocation"],
                 "additionalProperties": False,
             },
         },
@@ -114,6 +103,22 @@ SCHEMA = {
     },
     "required": ["orders", "annotation", "notes"],
     "additionalProperties": False,
+}
+
+# Maps compact schema slots (`target`, `item`, `option`) to canonical Godot order keys per order type.
+SCHEMA_SLOT_MAP = {
+    "build_unit": {"item": "product"},
+    "build_work": {"item": "work", "target": "site"},
+    "build_structure": {"item": "kind", "target": "site", "option": "rejoin"},
+    "build_pipeline": {"target": "site"},
+    "board": {"target": "carrier"},
+    "upgrade_vehicle_factory": {"target": "factory"},
+    "trade": {"option": "action", "target": "supplier", "item": "product"},
+    "launch_uav": {"item": "role", "option": "size"},
+    "allocate_uav": {"item": "role"},
+    "fire_mission": {"item": "ammo"},
+    "flank": {"item": "side"},
+    "select_research": {"item": "project"},
 }
 
 
@@ -143,15 +148,19 @@ FIELDS_BY_TYPE = {
 
 
 def clean_order(order):
-    """Keep the order's type and the non-null fields its type uses; return (order, number of fields dropped)."""
-    allowed = FIELDS_BY_TYPE.get(order.get("type"), set())
-    kept = {"type": order.get("type")}
+    """Translate compact schema slots to canonical Godot keys and drop unused fields."""
+    otype = order.get("type")
+    allowed = FIELDS_BY_TYPE.get(otype, set())
+    slots = SCHEMA_SLOT_MAP.get(otype, {})
+    kept = {"type": otype}
     dropped = 0
     for key, value in order.items():
         if key == "type" or value is None:
             continue
-        if key in allowed:
-            kept[key] = value
+        canonical = slots.get(key, key)
+        if canonical in allowed:
+            if canonical not in kept:
+                kept[canonical] = value
         else:
             dropped += 1
     return kept, dropped
@@ -234,10 +243,13 @@ class OpenRouter:
         self.limits = {}
 
     def payload(self, system, user):
+        # Anthropic models on OpenRouter require explicit cache_control on the static system prompt.
+        system_content = ([{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+                          if self.model.startswith("anthropic/") else system)
         body = {
             "model": self.model,
             "max_tokens": self.limits.get("max_tokens", MAX_TOKENS),
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "messages": [{"role": "system", "content": system_content}, {"role": "user", "content": user}],
             "response_format": {"type": "json_schema",
                                 "json_schema": {"name": "commander_orders", "strict": True, "schema": SCHEMA}},
             "usage": {"include": True},
@@ -400,7 +412,10 @@ class Mock:
 
 def _order(kind, **fields):
     order = {key: None for key in SCHEMA["properties"]["orders"]["items"]["required"]}
-    order.update(fields, type=kind)
+    order["type"] = kind
+    reverse = {canonical: slot for slot, canonical in SCHEMA_SLOT_MAP.get(kind, {}).items()}
+    for key, value in fields.items():
+        order[reverse.get(key, key)] = value
     return order
 
 
@@ -420,27 +435,35 @@ def _round_sites(sites):
     return out
 
 
+STATIC_SPATIAL_KEYS = ("terrain_types", "hills")
+
+
 def scenario_reference(observation):
-    """Static economy and construction facts sent once in the cacheable system prompt."""
-    economy = (observation or {}).get("own", {}).get("economy", {})
-    if not economy:
-        return {}
+    """Static economy, construction and terrain facts sent once in the cacheable system prompt."""
+    obs = observation or {}
+    economy = obs.get("own", {}).get("economy", {})
     ref = {}
-    catalogue = economy.get("catalogue", [])
-    build_times = {c["product"]: c["seconds"] for c in catalogue if "seconds" in c}
-    materials = {c["product"]: c["materials"] for c in catalogue if c.get("materials")}
-    if build_times:
-        ref["build_times_s"] = build_times
-    if materials:
-        ref["materials_per_unit"] = materials
-    structures = {}
-    for s in sorted(economy.get("structures", []), key=lambda item: item.get("kind", "")):
-        detail = {k: s[k] for k in ("seconds", "makes", "unlocks", "unlocks_products", "effect")
-                  if k in s and s[k] not in ([], "")}
-        if detail:
-            structures[s["kind"]] = detail
-    if structures:
-        ref["structures"] = structures
+    if economy:
+        catalogue = economy.get("catalogue", [])
+        build_times = {c["product"]: c["seconds"] for c in catalogue if "seconds" in c}
+        materials = {c["product"]: c["materials"] for c in catalogue if c.get("materials")}
+        if build_times:
+            ref["build_times_s"] = build_times
+        if materials:
+            ref["materials_per_unit"] = materials
+        structures = {}
+        for s in sorted(economy.get("structures", []), key=lambda item: item.get("kind", "")):
+            detail = {k: s[k] for k in ("seconds", "makes", "unlocks", "unlocks_products", "effect")
+                      if k in s and s[k] not in ([], "")}
+            if detail:
+                structures[s["kind"]] = detail
+        if structures:
+            ref["structures"] = structures
+    spatial = obs.get("spatial")
+    if isinstance(spatial, dict):
+        static = {k: spatial[k] for k in ("bounds", "cell_size", *STATIC_SPATIAL_KEYS) if k in spatial}
+        if any(k in static for k in STATIC_SPATIAL_KEYS):
+            ref["static_spatial"] = static
     return ref
 
 
@@ -451,7 +474,7 @@ def _xy_raw(value):
     return value or [0.0, 0.0]
 
 
-def compact(observation, context, actions=None):
+def compact(observation, context, actions=None, include_static_spatial=True):
     """Faction observation, trimmed for the model without adding tactical advice."""
     economy = observation["own"].get("economy", {})
     units = []
@@ -508,7 +531,11 @@ def compact(observation, context, actions=None):
         out["radar_fire"] = [{"id": r["id"], "at": _xy(r["position"]), "expires_in": round(r["expires_in"])}
                              for r in observation["radar_fire"]]
     if observation.get("spatial"):
-        out["spatial"] = observation["spatial"]
+        spatial = observation["spatial"]
+        if not include_static_spatial and isinstance(spatial, dict):
+            spatial = {k: v for k, v in spatial.items() if k not in STATIC_SPATIAL_KEYS}
+        if spatial:
+            out["spatial"] = spatial
     for key in ("capture_points", "capture_income", "waypoints"):
         if key in observation:
             out[key] = observation[key]
@@ -679,12 +706,18 @@ def legal_summary(actions):
             out[kind] = {"units": entry["units"], "targets": entry["targets"]}
             if "constraints" in entry:
                 out[kind]["constraints"] = entry["constraints"]
-    # Deduplicate identical unit or target lists of length >= 3 that appear in 2+ order entries.
+    # Deduplicate identical unit or target lists of length >= 3 across dict and list-valued offers.
+    offer_dicts = []
+    for val in out.values():
+        if isinstance(val, dict):
+            offer_dicts.append(val)
+        elif isinstance(val, list):
+            offer_dicts.extend(item for item in val if isinstance(item, dict))
     prefixes = {}
     for field, group_key, prefix in (("units", "unit_groups", "G"), ("targets", "target_groups", "T")):
         counts = {}
-        for val in out.values():
-            if isinstance(val, dict) and isinstance(val.get(field), list) and len(val[field]) >= 3:
+        for val in offer_dicts:
+            if isinstance(val.get(field), list) and len(val[field]) >= 3:
                 sig = tuple(val[field])
                 counts[sig] = counts.get(sig, 0) + 1
         repeated = [sig for sig, count in counts.items() if count >= 2]
@@ -695,8 +728,8 @@ def legal_summary(actions):
                 tag = "%s%d" % (prefix, index)
                 groups[tag] = list(sig)
                 sig_to_tag[sig] = "@" + tag
-            for val in out.values():
-                if isinstance(val, dict) and isinstance(val.get(field), list):
+            for val in offer_dicts:
+                if isinstance(val.get(field), list):
                     tag = sig_to_tag.get(tuple(val[field]))
                     if tag:
                         val[field] = tag
@@ -789,6 +822,15 @@ def state_summary(observation):
         hard_oil = economy.get("hard_oil")
         if isinstance(hard_oil, dict) and hard_oil.get("pipes"):
             ec_sum["unconnected_oil_wells"] = len(hard_oil["pipes"])
+        research = economy.get("research")
+        if isinstance(research, dict) and (research.get("operational") or research.get("completed") or research.get("active")):
+            r_sum = {"completed": len(research.get("completed") or []),
+                     "combat_score": round(research.get("combat_score", 0))}
+            if research.get("active"):
+                r_sum["active"] = research["active"]
+            elif research.get("operational"):
+                r_sum["idle_facility"] = True
+            ec_sum["research"] = r_sum
         out["economy"] = ec_sum
 
     if units:
@@ -820,17 +862,27 @@ def state_summary(observation):
                 in_transit += 1
             else:
                 combat_by_loc["field"] = combat_by_loc.get("field", 0) + 1
+        suppressed_units = sum(1 for u in units if u.get("suppression", 0) >= 10)
+        needs_resupply = sum(1 for u in units if u.get("resupply"))
         out["forces"] = {
             "combat_by_area": combat_by_loc,
             "in_transit": in_transit,
             "idle_combat": idle_combat,
         }
+        if suppressed_units:
+            out["forces"]["suppressed"] = suppressed_units
+        if needs_resupply:
+            out["forces"]["needs_resupply"] = needs_resupply
 
     contacts = observation.get("contacts") or []
     reports = observation.get("reports") or []
+    radar_fire = observation.get("radar_fire") or []
     recent_reports = sum(1 for r in reports if r.get("age", 9999) <= 60)
-    if contacts or recent_reports:
-        out["intel"] = {"seen_now": len(contacts), "reports_under_60s": recent_reports}
+    if contacts or recent_reports or radar_fire:
+        intel = {"seen_now": len(contacts), "reports_under_60s": recent_reports}
+        if radar_fire:
+            intel["radar_fire"] = len(radar_fire)
+        out["intel"] = intel
     return out
 
 
@@ -874,7 +926,8 @@ def build_user(memory, observation, actions, context, results, playbook=False):
             lines.append(hint_block)
     lines.append("YOUR NOTES: " + (memory.notes or "(none yet)"))
     lines.append("")
-    lines.append("OBSERVATION:\n" + json.dumps(compact(observation, context, actions), separators=(",", ":")))
+    include_static = not bool(memory.reference and "static_spatial" in memory.reference)
+    lines.append("OBSERVATION:\n" + json.dumps(compact(observation, context, actions, include_static_spatial=include_static), separators=(",", ":")))
     lines.append("\nLEGAL ORDERS:\n" + json.dumps(legal_summary(actions), separators=(",", ":")))
     lines.append("\nDecide your faction's orders now.")
     return "\n".join(lines)
@@ -883,7 +936,7 @@ def build_user(memory, observation, actions, context, results, playbook=False):
 def _describe(order):
     parts = [order.get("type", "?")]
     for key in ("units", "target", "ammo", "product", "work", "site", "action", "supplier", "quantity", "role", "size",
-                "price", "carrier", "kind", "rejoin", "allocation", "route", "priority", "stance", "withdraw_at", "side"):
+                "price", "carrier", "factory", "project", "item", "kind", "rejoin", "allocation", "route", "priority", "stance", "withdraw_at", "side"):
         if order.get(key) not in (None, [], ""):
             parts.append("%s=%s" % (key, order[key]))
     return " ".join(str(p) for p in parts)

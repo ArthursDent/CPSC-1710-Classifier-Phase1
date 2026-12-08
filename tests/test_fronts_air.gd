@@ -38,7 +38,7 @@ func _run() -> void:
 	check(blue.resource == "iron" and blue.owner == "" and red.owner == "","Both are free iron")
 	check(is_equal_approx(blue.position.x+red.position.x,Map.hub_anchor("blue").x+Map.hub_anchor("red").x) and is_equal_approx(blue.position.y,red.position.y),"They mirror each other")
 	var hub_production = game.registry.records.blue_hub.production
-	var error: String = hub_production.placement_error("iron_mine",blue.position,game.mining)
+	var error: String = hub_production.placement_error("iron_mine",blue.position+Vector2(12,0),game.mining) # Beside the ore, not on it.
 	check(error == "","Blue's hub may place an Iron Mine on its deposit: %s" % error)
 	# Red's air commander builds the chain on its own deposit and fields an Apache.
 	check(game.commander != null and game.commander.fronts_name == "air","--red=air starts the air commander")
@@ -66,7 +66,7 @@ func _run() -> void:
 	for kind in ["iron_mine","steel_mill","helo_factory"]:
 		check(seen.has(kind),"Red builds a finished %s at its hub" % kind)
 	var mine: Array = commander.red_production.buildings.values().filter(func(b): return b.kind == "iron_mine")
-	check(not mine.is_empty() and mine[0].position.distance_to(red.position) < 5.0,"Red's Iron Mine stands on Red's hub deposit")
+	check(not mine.is_empty() and mine[0].position.distance_to(red.position) <= 30.0,"Red's Iron Mine stands beside Red's hub deposit")
 	check(game.mining.steel_made > 0,"Red's Iron Mine Miner hauls ore its Steel Mill refines (%d Steel)" % game.mining.steel_made)
 	check(apache.call(),"An Apache leaves Red's Helo Factory within %d s" % roundi(LIMIT))
 	print("PASS test_fronts_air" if failures == 0 else "FAILED test_fronts_air (%d)" % failures)

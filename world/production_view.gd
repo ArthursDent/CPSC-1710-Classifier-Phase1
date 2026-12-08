@@ -1908,15 +1908,18 @@ func _cut_ground() -> bool:
 	var holes := PackedVector4Array()
 	for key: Vector2i in field.road_cells:
 		if field.paved_cells.has(key): continue
-		wanted[key] = [World.to_metres(Field.key_center(key)),RoadCut.HALF]
+		var east_west: bool = field.road_cells.has(key+Vector2i.LEFT) or field.road_cells.has(key+Vector2i.RIGHT)
+		var north_south: bool = field.road_cells.has(key+Vector2i.UP) or field.road_cells.has(key+Vector2i.DOWN)
+		var axis := Vector2i.ZERO if east_west == north_south else (Vector2i.RIGHT if east_west else Vector2i.DOWN)
+		wanted[key] = [World.to_metres(Field.key_center(key)),RoadCut.HALF,axis]
 	for key: Vector2i in field.structures:
 		if field.structures[key] == "trench":
 			var piece := World.to_metres(Field.key_center(key))
-			wanted[key] = [piece,2.5+world.terrain.vertex_spacing]
+			wanted[key] = [piece,2.5+world.terrain.vertex_spacing,Vector2i.ZERO]
 		if field.structures[key] != "bunker": continue
 		var at := World.to_metres(field.structure_position(key))
 		# One vertex wider than the pad, so the ground is level right up to the opening's edge.
-		wanted[key] = [at,BUNKER_HALF+world.terrain.vertex_spacing]
+		wanted[key] = [at,BUNKER_HALF+world.terrain.vertex_spacing,Vector2i.ZERO]
 		holes.append(Vector4(at.x,at.y,BUNKER_HALF,0.0))
 	var bridges: Array[Vector3] = []
 	for key: Vector2i in field.bridge_cells:
@@ -1931,12 +1934,12 @@ func _cut_ground() -> bool:
 		return false
 	var changed := false
 	for key: Vector2i in road_cut.pieces.keys():
-		if not wanted.has(key) or road_cut.pieces[key] != wanted[key][0]:
+		if not wanted.has(key) or road_cut.pieces[key] != wanted[key][0] or road_cut.axes[key] != wanted[key][2]:
 			road_cut.remove(key)
 			changed = true
 	for key: Vector2i in wanted:
 		if not road_cut.has_piece(key):
-			road_cut.cut(key,wanted[key][0],wanted[key][1])
+			road_cut.cut(key,wanted[key][0],wanted[key][1],wanted[key][2])
 			changed = true
 	if changed:
 		for house in world.buildings: house.seat(world.height_at)

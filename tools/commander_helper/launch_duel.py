@@ -38,8 +38,14 @@ def main():
     parser.add_argument("--fronts", action="store_true", help="run on the Fronts map instead of the single-site duel map")
     parser.add_argument("--start", default="", help="Fronts starting preset (e.g. combined_arms, start_4)")
     parser.add_argument("--brief", default="", help="custom mission brief passed to both model commanders on Fronts")
+    parser.add_argument("--time-limit", type=float, default=0, help="Fronts match length in simulated seconds (0 = no limit)")
     parser.add_argument("--blue-port", type=int, default=8766, help="local port for Blue helper")
     parser.add_argument("--red-port", type=int, default=8765, help="local port for Red helper")
+    parser.add_argument("--red-model", default="", help="override Red OpenRouter model ID for --real")
+    parser.add_argument("--blue-model", default="", help="override Blue OpenRouter model ID for --real")
+    parser.add_argument("--effort", choices=["off", "low", "medium", "high"], default="low", help="reasoning effort for --real")
+    parser.add_argument("--max-tokens", type=int, default=4096, help="output token limit per call for --real")
+    parser.add_argument("--playbook", action="store_true", help="enable situational playbook hints on both helpers")
     args = parser.parse_args()
     if args.real and (args.budget is None or not 0 < args.budget < float("inf")):
         parser.error("--real requires a positive finite --budget")
@@ -59,10 +65,15 @@ def main():
     pricing_file = None
     if args.real:
         from preflight import preflight, MODELS
-        verified = preflight()
+        selected = dict(MODELS)
+        if args.red_model:
+            selected["red"] = args.red_model
+        if args.blue_model:
+            selected["blue"] = args.blue_model
+        verified = preflight(selected)
         if verified["key_limit_remaining"] is not None and verified["key_limit_remaining"] < args.budget:
             raise RuntimeError("Remaining key allowance is below the requested budget")
-        models = MODELS
+        models = selected
         run_dir = ROOT / "outputs" / ("real-duel-" + uuid.uuid4().hex[:10])
         run_dir.mkdir()
         pricing_file = run_dir / "preflight.json"
@@ -70,7 +81,8 @@ def main():
         prompt_cap = 100000 if args.fronts else 60000
         (ROOT / "outputs/current-real-duel.json").write_text(json.dumps({"run_dir": str(run_dir),
             "models": models, "budget_total": args.budget, "budget_per_side": args.budget / 2,
-            "max_calls_per_side": 200, "max_output_tokens": 4096, "max_prompt_bytes": prompt_cap}, indent=2), encoding="utf-8")
+            "max_calls_per_side": 200, "max_output_tokens": args.max_tokens, "max_prompt_bytes": prompt_cap,
+            "effort": args.effort, "playbook": args.playbook}, indent=2), encoding="utf-8")
     try:
         for side, port in ports.items():
             log = (run_dir / ("duel-%s-helper.log" % side)).open("w", encoding="utf-8")
@@ -78,9 +90,11 @@ def main():
             helper_args = ["--backend", "mock", "--port", str(port), "--mock-delay", "0.4", "--mock-name", models[side]]
             if args.real:
                 helper_args = ["--backend", "openrouter", "--model", models[side], "--port", str(port),
-                    "--max-cost", str(args.budget / 2), "--max-calls", "200", "--max-tokens", "4096",
-                    "--max-prompt-bytes", str(prompt_cap), "--effort", "low",
+                    "--max-cost", str(args.budget / 2), "--max-calls", "200", "--max-tokens", str(args.max_tokens),
+                    "--max-prompt-bytes", str(prompt_cap), "--effort", args.effort,
                     "--pricing-file", str(pricing_file), "--ledger", str(run_dir / (side + "-budget.json"))]
+            if args.playbook:
+                helper_args.append("--playbook")
             process = subprocess.Popen(
                 [sys.executable, str(Path(__file__).with_name("helper.py"))] + helper_args,
                 cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
@@ -120,6 +134,8 @@ def main():
                 command += ["--start=" + args.start]
             if args.brief:
                 command += ["--brief=" + args.brief]
+            if args.time_limit > 0:
+                command += ["--time-limit=%g" % args.time_limit]
         command += ["--model-duel", "--blue-port=%d" % ports["blue"], "--red-port=%d" % ports["red"]]
         result = subprocess.call(command, cwd=ROOT)
         if args.smoke_test and result == 0:

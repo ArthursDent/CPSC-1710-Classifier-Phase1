@@ -39,6 +39,10 @@ static func pair(id: String, flora := false) -> Dictionary:
 				if role != "River_Water":
 					shared.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
 					shared.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+				if role.ends_with("Stone"):
+					shared.normal_enabled = true
+					shared.normal_texture = load("res://assets/third_party/ambientcg/rock051_nrm_rgh.png")
+					shared.normal_scale = 1.1
 				shared.roughness = maxf(shared.roughness,0.78) if role != "River_Water" else 0.28
 				_materials[role] = shared
 			mesh.surface_set_material(surface,_materials[role])

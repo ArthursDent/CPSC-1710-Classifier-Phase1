@@ -57,6 +57,8 @@ const FAR_MEMBERS := 4 # Figures drawn per rifle company from FAR_ALTITUDE up; t
 const FAR_ALTITUDE := 170.0 # Camera height of the far view (a rifleman is ~6 px tall).
 const HUD_PERIOD := 0.1 # Seconds between refreshes of the treasury/oil/HUD text while the game runs.
 const IDLE_VISIT := 0.1 # Seconds between animation visits to a settled, idle, non-firing company.
+const STILL_SETTLE := 4.0 # Seconds unchanged before a still vehicle is done traversing, recoiling and easing.
+const STILL_VISIT := 0.5 # It is then re-posed this often, which picks up anything _still leaves out.
 const PICK_PIXELS := 28.0
 const UNIT_VISUAL_SCALE := 1.65 # Models and formation spacing; simulation sizes stay authoritative.
 # Infantry models are drawn at twice their original size (user, 2026-11-15).
@@ -226,6 +228,8 @@ var commander_focus := OptionButton.new()
 var commander_style := OptionButton.new()
 var commander_button := Button.new()
 var commander_label := Label.new()
+const CommanderCards = preload("res://world/commander_cards.gd")
+var commander_cards: CommanderCards
 
 func player_side() -> String:
 	return "red" if map_site_id.begins_with("red") else "blue"
@@ -306,6 +310,7 @@ func _map_launch() -> Dictionary:
 		if arg.begins_with("--blue-port="): options["blue_port"] = int(arg.get_slice("=",1))
 		if arg.begins_with("--red-port="): options["red_port"] = int(arg.get_slice("=",1))
 		if arg.begins_with("--brief="): options["brief"] = arg.get_slice("=",1)
+		if arg.begins_with("--time-limit="): options["time_limit"] = float(arg.get_slice("=",1))
 	return options
 
 func _ready() -> void:
@@ -538,11 +543,13 @@ func start_fronts_duel(options: Dictionary = {}) -> void:
 	if map_template != "fronts" or registry == null: return
 	if commander != null: commander.close()
 	var brief := str(options.get("brief",""))
+	if brief == "" and str(options.get("start","")) == "combined_arms": brief = "Fight in the neutral area to destroy the enemy army using combined arms"
 	var mission := "Attack aggressively and use combined arms warfare (drones for ISR and strikes, artillery/mortars, armor, infantry, breachers, attack helicopters, and C-130 paradrops) to capture both enemy outposts and defeat the enemy." if brief == "" else brief
 	var rules := "Fronts late-stage duel: take and hold both enemy outposts to win. Live match: time continues while models think."
 	var red_ext = LiveCommander.External.new({"non_blocking":true,"port":int(options.get("red_port",8765)),"mission":mission,"rules":rules,"personality":"free"})
 	var blue_ext = LiveCommander.External.new({"non_blocking":true,"port":int(options.get("blue_port",8766)),"mission":mission,"rules":rules,"personality":"free"})
-	commander = FrontsCommander.new({"world":self,"fronts_name":"balanced","provider":red_ext,"blue_provider":blue_ext,"record":false})
+	commander = FrontsCommander.new({"world":self,"fronts_name":"balanced","provider":red_ext,"blue_provider":blue_ext,"record":false,
+		"time_limit":float(options.get("time_limit",86400.0))})
 	spectator_mode = true
 	duel_paused = false
 	duel_speed = 1.0
@@ -959,6 +966,9 @@ func _build_hud() -> void:
 	commander_label.position = Vector2(8,124)
 	commander_label.add_theme_color_override("font_color",Color("#f2d16b"))
 	hud.add_child(commander_label)
+	commander_cards = CommanderCards.new({"blue":BLUE,"red":RED})
+	commander_cards.visible = false
+	hud.add_child(commander_cards)
 	save_button.text = "Save (F5)"
 	save_button.position = Vector2(8,48)
 	save_button.size = Vector2(86,30)
@@ -1295,7 +1305,9 @@ func screen_to_ground(screen: Vector2) -> Variant:
 					low = mid
 				else:
 					high = mid
-			var hit := origin+direction*high
+			var a := origin+direction*low
+			var b := origin+direction*high
+			var hit := a if absf(a.y-_surface_at(Vector2(a.x,a.z))) < absf(b.y-_surface_at(Vector2(b.x,b.z))) else b
 			return Vector2(hit.x,hit.z)
 		previous = t
 		t += clampf(clearance*0.3,1.5,250.0)
@@ -1380,6 +1392,20 @@ func _apply_detail() -> void:
 		var size := 26 if show_models else 20
 		if label.font_size != size: label.font_size = size
 	_update_group_banners(hide_unit_labels)
+
+func _update_commander_cards() -> void:
+	commander_cards.visible = spectator_mode and commander != null
+	# The match status lines move between the two squares.
+	var inset := CommanderCards.SIDE+20.0
+	commander_label.position = Vector2(inset,124) if commander_cards.visible else Vector2(8,124)
+	commander_label.size.x = 1184.0-inset*2.0 if commander_cards.visible else 1168.0
+	if not commander_cards.visible: return
+	for side: String in ["blue","red"]:
+		var red := side == "red"
+		var provider = commander.provider if red else commander.blue_provider
+		var external: bool = provider is LiveCommander.External
+		commander_cards.show_side(side,_commander_banner_text(side),(commander.decision if red else commander.blue_decision) if external else -1,
+			(commander.annotation if red else commander.blue_annotation) if external else "",external and provider.last_error != "")
 
 func _commander_banner_text(side: String) -> String:
 	if commander == null: return side.to_upper()
@@ -1665,7 +1691,29 @@ func _interpolate_views() -> void:
 				view.group.position = group_from.lerp(group_to,t)
 				view.symbol.position = view.slerp_from.lerp(view.slerp_to,t)
 
+# True while a settled building, still vehicle or landed aircraft needs no pose work this sync.
+func _still(view: Dictionary, unit: Dictionary, delta: float) -> bool:
+	if not view.has("inert"): # Only models that do not animate while standing (no soldiers, no UAV rotors).
+		view["inert"] = view.members.all(func(m): var v: Node = m.get_child(0); return v is VehicleVisual or v is TechnicalVisual or v is AircraftVisual)
+	if not view.inert or delta <= 0.0 or view_snap or view.get("detail_dirty",false) or view.has("rope") or unit.get("destination") != null 			or (unit.kind == "large_drone" and not unit.get("landed",false)) or Forces.descending(unit):
+		view.erase("still")
+		return false
+	var signature := [unit.position,unit.get("watch_direction"),unit.get("aim"),unit.get("volleys",0),unit.get("hp"),
+		float(unit.get("reload",0.0)) > 0.000001,unit.get("gun_deployment",0.0),unit.get("landed",false),altitude < MODEL_CUTOFF]
+	if view.get("still") != signature:
+		view["still"] = signature
+		view["still_for"] = 0.0
+		view["still_wait"] = 0.0
+		return false
+	view.still_for += delta
+	if view.still_for < STILL_SETTLE: return false
+	view.still_wait += delta
+	if view.still_wait < STILL_VISIT: return true
+	view.still_wait = 0.0
+	return false
+
 func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
+	if _still(view,unit,delta): return
 	# Symbols and formation origins remain live at every zoom. Detailed meshes,
 	# terrain draping and manual animation only update while models can be seen.
 	var at := World.to_metres(unit.position)
@@ -2299,12 +2347,12 @@ func box_select(rect: Rect2, additive := false) -> Array[String]:
 	return chosen
 
 # Hide the trees standing on a road piece, or beside it, so a road through a wood reads as a cutting. Render only.
-var _tree_road_hash := 0
+var _tree_road_stamp := Vector2i(-1,-1)
 func _clear_road_trees() -> void:
 	var roads: Dictionary = forces.field.road_cells
-	var stamp := roads.keys().hash()
-	if stamp == _tree_road_hash: return
-	_tree_road_hash = stamp
+	var stamp := Vector2i(Field.road_revision,roads.size())
+	if stamp == _tree_road_stamp: return
+	_tree_road_stamp = stamp
 	var gone := Transform3D(Basis.from_scale(Vector3.ZERO),Vector3(0,-1000,0))
 	for node: Node in get_children():
 		if not node is MultiMeshInstance3D or not str(node.name).begins_with("Woods_"): continue
@@ -2347,7 +2395,7 @@ func screen_position(theatre_point: Vector2) -> Vector2:
 # ---------------------------------------------------------------- simulation
 
 # Run `step` for the current economy, or once per site in a fixed order, then return to the active one.
-func _each_site(step: Callable) -> void:
+func _each_site(step: Callable, refresh := true) -> void:
 	if registry == null:
 		step.call(true)
 		return
@@ -2359,7 +2407,8 @@ func _each_site(step: Callable) -> void:
 		step.call(first)
 		first = false
 	registry.activate(self,shown)
-	registry.refresh_buildings()
+	if refresh:
+		registry.refresh_buildings()
 
 # The site's first finished Logistics Center arrives with its own Cargo Trucks; a rebuilt one does not.
 const FREE_CARGO_TRUCKS := 2
@@ -2374,11 +2423,21 @@ func _grant_logistics_trucks() -> void:
 			var at: Vector2 = door+Vector2((i-0.5)*6.0,0.0)
 			forces.add_controlled_product("cargo_truck",at if World.passable(at,"technical") else _free_spawn(at))
 
+var _tick_workers := []
+var _tick_side := ""
+var _tick_has_build_queue := false
+
 # One economy's work before units move: income, mining, trade, production and builders.
 func _step_site(delta: float, first: bool) -> void:
 	# The player's sites haul their materials; spectator games, like the enemy commander, stay instant.
 	production_view.production.hauled = auto_haul and not spectator_mode
-	forces.hauling = auto_haul and not spectator_mode
+	if first:
+		forces.hauling = auto_haul and not spectator_mode
+		_clear_road_trees()
+	if first or player_side() != _tick_side: # The two-site review fixture steps both factions' sites in one tick.
+		_tick_side = player_side()
+		_tick_workers = builder_workers()
+		_tick_has_build_queue = player_units().values().any(func(u): return not u.get("build_queue",[]).is_empty())
 	_apply_player_limits()
 	if first or registry == null or not registry.shared_economy: # A shared economy accrues once a tick, at the hub.
 		for vehicle in economy.advance_imports(delta,forces.raiding):
@@ -2392,11 +2451,10 @@ func _step_site(delta: float, first: bool) -> void:
 	for deposit_id: String in (mining.mined_out if first else []):
 		var gone: Dictionary = mining.deposit_by_id(deposit_id)
 		if gone.owner == player_side(): _notify("%s deposit %s is mined out" % [Mining.RESOURCE_NAMES[gone.get("resource","gold")].replace(" Ore",""),deposit_id])
-	_clear_road_trees()
 	for message: String in diplomacy.step(delta,forces,economy,production_view.production):
 		_notify(message)
 	_grant_logistics_trucks()
-	for done: Dictionary in production_view.production.step(delta,builder_workers(),economy):
+	for done: Dictionary in production_view.production.step(delta,_tick_workers,economy):
 		var bay: Vector2 = done.at if World.passable(done.at,"technical") else _free_spawn(done.at)
 		var id := forces.add_controlled_product(done.product,bay)
 		if id != "" and Forces.needs_slot(player_units()[id]) and forces.assign_home(id,done.building):
@@ -2420,7 +2478,8 @@ func _step_site(delta: float, first: bool) -> void:
 			_notify("No room to deploy %s; refunded" % ProductionView.Data.PRODUCTS[done.product].name)
 		else:
 			_notify("%s ready: %s" % [ProductionView.Data.PRODUCTS[done.product].name,id])
-	_advance_build_queues()
+	if _tick_has_build_queue:
+		_advance_build_queues()
 	if player_side() == "red":
 		for building: Dictionary in production_view.production.buildings.values():
 			if not forces._enemies.has(building.id): forces.add_enemy_structure(building)
@@ -2500,7 +2559,7 @@ func _physics_process(delta: float) -> void:
 		production_view.production.oil.discover(revealers())
 		_step_capture_points(delta)
 		_step_outposts(delta)
-	_each_site(func(_first: bool): _settle_site(delta))
+	_each_site(func(_first: bool): _settle_site(delta),false)
 	for kind: String in forces.destroyed_buildings:
 		_notify("%s destroyed" % ProductionView.Data.BUILDINGS.get(kind,{}).get("name","Building"))
 	for tid: String in forces.launched_trains:
@@ -2870,14 +2929,15 @@ func _refresh() -> void:
 					clock if fronts else clock+" / 20:00","PAUSED" if duel_paused else str(duel_speed)+"x",
 					commander.result if commander.result != "" else ("Take both enemy outposts" if fronts else "Destroy opposing Construction Center"),
 					bp.helper.get("backend","connecting"),bp.helper.get("model",""),commander.blue_decision,bp.spent,
-					bp.last_error if bp.last_error != "" else ("thinking" if not commander.blue_request.is_empty() else "ready"),
+					bp.last_error.get_slice(": {",0) if bp.last_error != "" else ("thinking" if not commander.blue_request.is_empty() else "ready"),
 					commander.provider.helper.get("backend","connecting"),commander.provider.helper.get("model",""),commander.decision,commander.provider.spent,
-					commander.provider.last_error if commander.provider.last_error != "" else ("thinking" if not commander._request.is_empty() else "ready")]
+					commander.provider.last_error.get_slice(": {",0) if commander.provider.last_error != "" else ("thinking" if not commander._request.is_empty() else "ready")]
 			else:
 				commander_label.text = "SPECTATOR | %s | %s | %s\nBLUE: SCRIPTED (%s) | decisions %d\nRED: SCRIPTED (%s) | decisions %d" % [
 					clock,"PAUSED" if duel_paused else str(duel_speed)+"x",
 					commander.result if commander.result != "" else "Take both enemy outposts",
 					commander.blue_name,commander.blue_decision,commander.fronts_name,commander.decision]
+	_update_commander_cards()
 	var income: float = economy.income_per_minute+mining.baseline_rate(production_view.production)*60.0+_capture_rates().gold_per_min
 	treasury.text = "[color=#f2d16b]Gold %d[/color]    Steel %d    [color=%s]Fuel %d%s[/color]\n[font_size=11][color=#aeb8b0]Gold +%.1f/min    ·    Fuel +%.0f / −%.1f per min[/color][/font_size]" % [
 		floori(economy.gold),economy.stockpiles.get("steel",0),"#ff8270" if site_out_of_fuel() else "#e5e8df",

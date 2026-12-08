@@ -9,6 +9,7 @@ const World = preload("res://shared/world.gd")
 const Research = preload("res://campaign/research.gd")
 const Field = preload("res://campaign/battlefield.gd")
 const Forces = preload("res://campaign/forces.gd")
+const Map = preload("res://shared/two_site_map.gd")
 const MapStart = preload("res://world/two_site_start.gd")
 
 const NAMES := ["start_1","start_2","start_3","start_4","combined_arms"]
@@ -383,30 +384,42 @@ static func _apply_combined_arms_side(controller, side: String, game) -> void:
 				forces.field.structures[cell] = "minefield"
 				forces.field.structure_sides[cell] = side
 
-	# Stage ground forces: 4 Infantry garrisoning outposts, rest in forward combined-arms battlegroup.
-	var staging: Vector2 = controller.staging(side) if controller.has_method("staging") else home
+	# Stage ground combat & support forces in 1 main lane (North lane, y ~ 0 m):
+	# - Armor/IFVs/Breachers in the 100 m open lane and in front of the forward woods
+	# - Infantry/Mortars/Drone teams in the flanking forward woods
+	# - 155 mm Artillery deployed behind the woodline in range of the neutral fight
+	var north_at := func(xm: float, ym: float) -> Vector2:
+		return Map.point([2830.0-xm if red else xm,ym])
+	var inf_spots := [
+		[945.0,-80.0],[805.0,80.0],[890.0,-95.0],
+		[760.0,90.0],[835.0,-105.0],[725.0,105.0],
+	]
 	var inf_kits := [
 		["machine_gun","body_armour"],["javelin","body_armour"],
 		["stinger","body_armour"],["machine_gun","body_armour"],
 		["javelin","body_armour"],["stinger","body_armour"],
 	]
 	for i in 6:
-		var anchor: Vector2 = MapStart.outpost_zone(sites[i%2])-Vector2(toward*4.0,0.0) if i < 4 else staging
-		var at := _unit_spot(forces,controller,anchor,enemy_home,used)
+		var at: Vector2 = north_at.call(inf_spots[i][0],inf_spots[i][1])
 		var uid := _spawn_unit(forces,producer,side,"infantry",at,used)
 		if uid != "": _pre_equip_infantry(forces,roster[uid],inf_kits[i])
 
-	var ground_roster := [
-		["abrams",3],["bmp2",3],["breacher",3],["artillery_155",3],["mortar_60",2],
-		["drone_infantry",2],["uas_team_medium",2],["uas_team_large",2],
-	]
-	for spec: Array in ground_roster:
-		var product: String = spec[0]
-		var count: int = int(spec[1])
-		for i in count:
-			var anchor := MapStart.outpost_zone(sites[i%2])-Vector2(toward*14.0,0.0) if product in ["abrams","bmp2","breacher"] else staging-Vector2(toward*18.0,0.0)
-			var at := _unit_spot(forces,controller,anchor,enemy_home,used)
-			_spawn_unit(forces,producer,side,product,at,used)
+	var ground_spots := {
+		"abrams": [[1175.0,0.0],[1145.0,-30.0],[1145.0,30.0]],
+		"bmp2": [[1075.0,-28.0],[1075.0,28.0],[1050.0,0.0]],
+		"breacher": [[995.0,-28.0],[995.0,28.0],[970.0,0.0]],
+		"artillery_155": [[610.0,85.0],[625.0,120.0],[590.0,125.0]],
+		"mortar_60": [[915.0,-125.0],[870.0,-135.0]],
+		"drone_infantry": [[790.0,-110.0],[790.0,115.0]],
+		"uas_team_medium": [[725.0,-115.0],[725.0,135.0]],
+		"uas_team_large": [[660.0,-115.0],[520.0,115.0]],
+	}
+	for product: String in ground_spots:
+		for spot: Array in ground_spots[product]:
+			var at: Vector2 = north_at.call(spot[0],spot[1])
+			var uid := _spawn_unit(forces,producer,side,product,at,used)
+			if uid != "" and product in ["artillery_155","mortar_60"]:
+				roster[uid]["gun_deployment"] = 1.0
 
 	# 2 Apaches at Helo Factory.
 	var helo_pad := _find_building(producer,"helo_factory")

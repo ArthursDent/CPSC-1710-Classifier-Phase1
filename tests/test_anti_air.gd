@@ -450,7 +450,43 @@ func rules() -> void:
 	check(battery != "" and bank.gold == gold-150.0 and bank.stockpiles.advanced_munitions == 0,"Battery construction charges 150g and a munition")
 	check(p.buildings[battery].max_hp == 500.0 and p.buildings[battery].build_remaining == 40.0,"Battery has doubled 500 HP and unchanged 40s build time")
 
+func multiple_interceptors() -> void:
+	Data.reset()
+	Data.SETTINGS.vehicle_drone_defense_hit_pct = 100.0
+	for defense: bool in [false,true]:
+		for red: bool in [false,true]:
+			var f := Forces.new()
+			f.theatre = true
+			var at := Vector2(400,260)
+			var side := "red" if red else "blue"
+			f.research[side].completed.drone_defense = defense
+			var product := "technical" if defense else "s300"
+			var shooters: Array[String] = []
+			for i in 2: shooters.append(f.add_enemy_product(product,at) if red else f.add_product(product,at))
+			var ground: String = f.add_product("infantry",at) if red else f.add_enemy_product("infantry",at)
+			var targets: Dictionary = f._units if red else f._enemies
+			var ground_hp: float = targets[ground].hp
+			var size := "small" if defense else "large"
+			var first := aircraft(f,at+Vector2(2,0),size,not red)
+			var second := aircraft(f,at+Vector2(-2,0),size,not red)
+			check(first != "" and second != "","Both interception targets launch")
+			if first == "" or second == "": return
+			targets[first].hp = 1.0
+			targets[second].hp = 1.0
+			f._update_observations()
+			AA.step(0.01,f)
+			check(not targets.has(first) and not targets.has(second),"Second interceptor skips target killed earlier in the same pass on "+side)
+			check(f.shots.size() == 2 and f.shots[0].to == at+Vector2(2,0) and f.shots[1].to == at+Vector2(-2,0),"Equal-priority targets retain roster order on "+side)
+			check(targets[ground].hp == ground_hp,"Ground units remain ineligible for interception")
+			AA.step(1.0,f)
+			var roster: Dictionary = f._enemies if red else f._units
+			var key := "drone_defense_cooldown" if defense else "aa_cooldown"
+			var remaining := 1.0 if defense else 3.0
+			check(f.shots.size() == 2 and is_equal_approx(float(roster[shooters[0]][key]),remaining),"Cooldown advances even with no eligible targets on "+side)
+	Data.reset()
+
 func _run() -> void:
+	multiple_interceptors()
 	mobile_radar_rules()
 	await mobile_radar_world()
 	rules()

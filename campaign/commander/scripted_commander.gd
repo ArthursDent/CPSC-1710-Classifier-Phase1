@@ -143,14 +143,16 @@ func _probe(observation: Dictionary, context: Dictionary) -> Dictionary:
 	if _initial_strength <= 0.0:
 		_initial_strength = strength
 	var share := strength/maxf(_initial_strength,0.001)
-	var scouts := own.filter(func(u): return u.kind == "technical").map(func(u): return u.id)
-	var assault := own.filter(func(u): return u.kind != "technical").map(func(u): return u.id)
+	var fighters := own.filter(func(u): return u.get("role","combat") != "artillery")
+	var scouts: Array = [_scout_pick(fighters).id] if phase == "start" and fighters.size() > 1 else fighters.filter(func(u): return u.id == scout).map(func(u): return u.id)
+	var assault := fighters.map(func(u): return u.id).filter(func(id): return not scouts.has(id))
 	var everyone := own.map(func(u): return u.id)
 	var orders := []
 	var note := ""
 	match phase:
 		"start":
 			if not scouts.is_empty():
+				scout = scouts[0]
 				orders.append({"type":"scout_area","units":scouts,"target":_objective(observation)})
 				note = "Scout the enemy base before committing."
 			phase = "scouting"
@@ -171,6 +173,17 @@ func _probe(observation: Dictionary, context: Dictionary) -> Dictionary:
 				note = "Strength %d%% is below %d%%: withdraw." % [roundi(share*100.0),roundi(float(personality.withdraw_at)*100.0)]
 	return {"orders":orders,"annotation":note}
 
+# Technicals first, then infantry, then armor; {} when none of these is available. Drones scout through _drones.
+const SCOUTS := ["technical","infantry","bradley","bmp2","abrams"]
+func _scout_pick(units: Array) -> Dictionary:
+	for wanted: String in SCOUTS:
+		for unit: Dictionary in units:
+			if unit.get("product","") == wanted or unit.get("kind","") == wanted: return unit
+	return {}
+
+func _hauls_mortar(unit: Dictionary) -> bool:
+	return unit.get("product","") == "mortar_technical" and int(unit.get("cargo_load",0)) > 0
+
 # ---------------------------------------------------------------- slice 2
 
 func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -> Dictionary:
@@ -183,7 +196,7 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 	var orders := _policy(observation,budget,notes)
 	orders.append_array(_trade(observation,budget,notes))
 	orders.append_array(_structures(observation,budget,notes))
-	orders.append_array(_research(observation,budget,notes))
+	orders.append_array(_research(observation,budget,notes,orders))
 	orders.append_array(_works(observation,budget,notes))
 	var vehicle_level := 1
 	for product: String in personality.mix:
@@ -196,18 +209,18 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 			break
 	orders.append_array(_builds(observation,actions,budget,notes))
 	orders.append_array(_active_abilities(observation,budget,notes,orders))
-	if personality.get("focus","") == "drones":
+	if observation.own.units.any(func(u): return u.get("has_drone",false)):
 		orders.append_array(_drones(observation,notes))
 	var garrisoned := {}
 	orders.append_array(_garrison(observation,garrisoned,notes))
-	var combat := own.filter(func(u): return u.role == "combat" and not u.get("aircraft",false) and not garrisoned.has(u.id))
+	var combat := own.filter(func(u): return u.role == "combat" and not u.get("aircraft",false) and not garrisoned.has(u.id) and not _hauls_mortar(u))
 	orders.append_array(_air(observation,by_id,garrisoned,notes))
 	orders.append_array(_expand(observation,by_id,garrisoned,notes))
-	# Scout once with the first technical.
-	if phase == "start":
-		var technicals := combat.filter(func(u): return u.product == "technical")
-		if not technicals.is_empty():
-			scout = technicals[0].id
+	# Scout once before committing, as soon as there is a fighter to send.
+	if phase == "start" and not combat.is_empty():
+		var found := _scout_pick(combat)
+		if not found.is_empty():
+			scout = found.id
 			orders.append({"type":"scout_area","units":[scout],"target":_objective(observation)})
 			notes.append("Scout the enemy base with %s." % scout)
 		phase = "massing"
@@ -327,7 +340,8 @@ func _structures(observation: Dictionary, budget: Array, notes: Array) -> Array:
 			budget[0] -= float(item.cost)
 			notes.append("%s builds a %s (%dg)." % [dozers[0].id,item.kind,roundi(item.cost)])
 			return [{"type":"build_structure","units":[dozers[0].id],"kind":item.kind}]
-		if (item.error == "" or (str(item.error).begins_with("Needs ") and str(item.error).ends_with("g"))) and float(observation.time) >= CHAIN_AFTER:
+		# Without a Bulldozer there is nothing to save for: leave the gold so _builds can buy one.
+		if (item.error == "" or (str(item.error).begins_with("Needs ") and str(item.error).ends_with("g"))) and float(observation.time) >= CHAIN_AFTER 				and observation.own.units.any(func(u): return u.role == "builder"):
 			budget[0] = 0.0 # Save for the next link before buying more units.
 			notes.append("Save for the %s." % item.kind)
 		break
@@ -420,27 +434,29 @@ func _drones(observation: Dictionary, notes: Array) -> Array:
 			continue
 		if unit.moving:
 			continue
+		var size: String = unit.get("drone_size","small")
 		var target := ""
-		var nearest := 270.0
+		var nearest := float(unit.get("drone_range",0.0))
+		if nearest <= 0.0: nearest = 270.0
 		for report: Dictionary in observation.reports:
 			var distance: float = unit.position.distance_to(report.position)
 			if observation.contacts.has(report.id) and distance < nearest:
 				nearest = distance
 				target = "contact:"+report.id
-		var fpv_role := "fiber" if "fiber_fpv" in observation.own.economy.get("research",{}).get("completed",[]) and nearest <= 200.0 else "fpv"
+		var fpv_role := "fiber" if "fiber_fpv" in observation.own.economy.get("research",{}).get("completed",[]) and size == "small" and nearest <= 200.0 else "fpv"
 		for role: String in ["isr",fpv_role]:
-			var key := Data.uav_stock_key("small","isr" if role == "isr" else "attack")
+			var key := Data.uav_stock_key(size,"isr" if role == "isr" else "attack")
 			if airborne.has("isr" if role == "isr" else "fpv") or int(stocks.get(key,0)) < 1 or (role != "isr" and target == ""):
 				continue
 			stocks[key] -= 1
-			out.append({"type":"launch_uav","units":[unit.id],"role":role,"size":"small",
+			out.append({"type":"launch_uav","units":[unit.id],"role":role,"size":size,
 				"target":_objective(observation) if role == "isr" else target})
 	if not out.is_empty():
 		notes.append("Position drone operators; scout the objective and strike observed targets.")
 	return out
 
 # Trigger Subsidize Birthrate when working-age population runs low and surplus Gold allows.
-func _research(observation: Dictionary, budget: Array, notes: Array) -> Array:
+func _research(observation: Dictionary, budget: Array, notes: Array, planned: Array) -> Array:
 	var out := []
 	var econ: Dictionary = observation.own.economy
 	var res: Dictionary = econ.get("research",{})
@@ -450,7 +466,8 @@ func _research(observation: Dictionary, budget: Array, notes: Array) -> Array:
 	var buildings: Array = econ.get("buildings",[])
 	var has_facility := buildings.any(func(b): return b.kind == "research_facility")
 	var has_prod := buildings.any(func(b): return b.kind in ["barracks","vehicle_factory","uav_factory"] and float(b.get("build_remaining",0.0)) <= 0.0)
-	if not has_facility and has_prod:
+	# One building per decision: a second would reuse the Bulldozer or the same open spot.
+	if not has_facility and has_prod and not planned.any(func(o): return o.type == "build_structure"):
 		var builders: Array = observation.own.units.filter(func(u): return u.role == "builder" and not u.moving and u.order.get("type","") != "build_structure")
 		if not builders.is_empty():
 			for s: Dictionary in econ.get("structures",[]):
@@ -724,7 +741,7 @@ func _builds(observation: Dictionary, actions: Dictionary, budget: Array, notes:
 			choice = "miner"
 		elif int(counts.get("engineer",0)) < int(personality.get("engineers",0)) and legal.has("engineer"):
 			choice = "engineer"
-		elif int(counts.get("bulldozer",0)) < 1 and legal.has("bulldozer") and (personality.get("air",false) or _base_missing(observation)):
+		elif int(counts.get("bulldozer",0)) < 1 and (legal.has("bulldozer") or waiting.get("bulldozer","") == "gold") and (personality.get("air",false) or _base_missing(observation)):
 			choice = "bulldozer"
 		else:
 			choice = _gap(counts,legal,waiting)

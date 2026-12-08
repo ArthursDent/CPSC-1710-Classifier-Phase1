@@ -268,7 +268,7 @@ func crest(y: float) -> float:
 
 func terrain_case() -> void:
 	await open_fronts()
-	check(Map.fronts and Map.REVISION == "two_site_fronts_ridgeback_v1","The fronts start uses the ridgeback terrain")
+	check(Map.fronts and Map.REVISION == "two_site_fronts_ridgeback_v2","The fronts start uses the ridgeback terrain")
 	check(crest(900.0) > 25.0 and crest(2600.0) > 25.0,"A forward ridge stands between the lanes (%.1f, %.1f m)" % [crest(900.0),crest(2600.0)])
 	check(crest(1750.0) < crest(900.0)-8.0,"The middle lane crosses at a saddle (%.1f m)" % crest(1750.0))
 	check(World.on_hill(Map.point([700,900])) and Field.terrain_at(Map.point([700,900])) in ["Hills","Woods"],"The ridge is high ground in the rules")
@@ -288,6 +288,12 @@ func terrain_case() -> void:
 		for i in 20:
 			if Map.terrain_at(origin.lerp(target,float(i)/20.0)) != "Woods": open += 1
 		check(open >= 18,"Field strip links %s to its nearest neutral site" % site.id)
+	for site: Dictionary in Map.definition().layout.sites: # 100 m open lane from each outpost to the neutral area.
+		var wooded := 0
+		for x in range(int(site.center[0]),1415,10 if site.center[0] < 1415 else -10):
+			for dy in [-48.0,-24.0,0.0,24.0,48.0]:
+				if Map.terrain_at(Map.point([x,site.center[1]+dy])) != "Open" and Map.terrain_at(Map.point([x,site.center[1]+dy])) != "Hills": wooded += 1
+		check(wooded == 0,"%s has an open lane to the neutral area (%d blocked samples)" % [site.id,wooded])
 	var pad: float = Map.fronts_terrain().capture_pad_height_m
 	for centre: Array in Map.definition().layout.capture_points:
 		check(absf(height(centre[0],centre[1])-pad) < 0.5 and Map.terrain_at(Map.point(centre)) != "Woods","Capture point %s is an open pad at %.0f m" % [centre,pad])
@@ -368,8 +374,11 @@ func _elevation_case() -> void:
 	gun.position = high
 	enemy.position = low
 	check(game.hover_text(gun).contains("Elevation:"),"Normal world hover explains elevation")
+	check(not f.field._sight_heights.is_empty() and f.field._sight_height_generation == Map.generation,"Normal Fronts combat populates current terrain sight samples")
+	var generation_before := Map.generation
 	var saved := Save.snapshot(game)
 	check(Save.restore(game,saved) == "" and Save.VERSION >= 115,"Elevation build saves and restores through normal world state")
+	check(Map.generation != generation_before and f.field._sight_height_generation == Map.generation,"World load rebuilds sight samples for the new map generation")
 	if "render" in OS.get_cmdline_user_args():
 		game.focus = World.to_metres(high)
 		game.altitude = 350.0

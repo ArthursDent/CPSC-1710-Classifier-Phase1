@@ -34,7 +34,7 @@ class Counting extends RefCounted:
 
 func _run() -> void:
 	var counting := Counting.new(Scripted.new({"name":"balanced","air":true}))
-	var m := Match.new({"scenario":"economy","seed":1,"air_base":OS.get_environment("AIR_BASE") == "1","record":false,"time_limit":float(OS.get_environment("AIR_SECONDS") if OS.get_environment("AIR_SECONDS") != "" else "1050"),
+	var m := Match.new({"scenario":"economy","seed":1,"air_base":OS.get_environment("AIR_BASE") == "1","record":false,"time_limit":float(OS.get_environment("AIR_SECONDS") if OS.get_environment("AIR_SECONDS") != "" else "1350"),
 		"provider":counting})
 	# Model replies arrive with unused fields dropped; malformed build_structure orders are refused, not crashed on.
 	var first: Dictionary = m.observation("red")

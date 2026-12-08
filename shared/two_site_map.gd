@@ -4,7 +4,7 @@ extends RefCounted
 const BOUNDS := Rect2(0,0,2400,1440) # 10 x 6 km: a 2 km rear strip with a hub added to each side (2026-11-27).
 const METRES_PER_UNIT := 4000.0/960.0
 const TRANSLATION := Vector2(3585,1250)
-const REVISION := "two_site_fronts_ridgeback_v1" # Fronts terrain from shared/fronts_terrain.* (2026-12-04).
+const REVISION := "two_site_fronts_ridgeback_v2" # Reshaped organic mountain massifs and sharp-spined ridges/hills.
 static var enabled := false
 static var fronts := false # The fronts start: no deposits or rock outcrops round the forward outposts.
 static var generation := 0
@@ -13,6 +13,8 @@ static var _mountains: Array = []
 static var _hills: Array = []
 static var _woods: Array = []
 static var _mountain_boxes: Array[Rect2] = []
+static var _mountain_polys: Array[PackedVector2Array] = []
+static var _mountain_meta: Array = []
 static var _hill_ellipses: Array = []
 static var _wood_ellipses: Array = []
 static var _wood_shapes: Array = [] # [bounding box, outline] for the drawn woods.
@@ -20,7 +22,9 @@ static var _clear_rects: Array[Rect2] = [] # No drawn woods in build clearings o
 static var _clear_points: Array[Vector2] = [] # nor within CLEAR_M of a mineral, well or mine entrance,
 static var _clear_lines: Array = [] # nor along the hub roads, rail corridors and Export Hub links: [from, to, radius] in map units.
 const CLEAR_M := 100.0
-static var _terrain_cache: Dictionary = {} # Point -> terrain: the geography is static and units ask every tick.
+const OUTPOST_LANE_M := 100.0 # Fronts: width of the open ground from each outpost to the neutral area.
+static var _terrain_cache: Dictionary = {} # Grid cell -> woods/hill/open: static, and units ask every tick.
+const TERRAIN_CELL := 2.0/METRES_PER_UNIT # 2 m; wood and hill edges snap to it.
 const TERRAIN_CACHE_MAX := 50000
 # The fronts start's ridges, hills, ravines and woods (tools/generate_fronts_variants.py --bake): 10 m cells from the
 # map's north-west corner, a float32 height each, then a byte each, 255 a ravine else hill strength x 254.
@@ -37,6 +41,8 @@ static func configure(value: bool, fronts_start := false) -> void:
 	_hills.clear()
 	_woods.clear()
 	_mountain_boxes.clear()
+	_mountain_polys.clear()
+	_mountain_meta.clear()
 	_hill_ellipses.clear()
 	_wood_ellipses.clear()
 	_wood_shapes.clear()
@@ -70,11 +76,16 @@ static func _grid_sample(metres: Vector2, kind := false) -> float:
 	var x1 := mini(x0+1,size.x-1)
 	var y1 := mini(y0+1,size.y-1)
 	var t := (at-Vector2(x0,y0)).clamp(Vector2.ZERO,Vector2.ONE)
-	var values: Array[float] = []
-	for index: int in [y0*size.x+x0,y0*size.x+x1,y1*size.x+x0,y1*size.x+x1]:
-		if not kind: values.append(_grid_height[index])
-		else: values.append(0.0 if _grid_kind[index] == RAVINE else _grid_kind[index]/254.0)
-	return lerpf(lerpf(values[0],values[1],t.x),lerpf(values[2],values[3],t.x),t.y)
+	# No temporary arrays: this runs for every uncached terrain height.
+	var row0 := y0*size.x
+	var row1 := y1*size.x
+	if not kind:
+		return lerpf(lerpf(_grid_height[row0+x0],_grid_height[row0+x1],t.x),lerpf(_grid_height[row1+x0],_grid_height[row1+x1],t.x),t.y)
+	var a := _grid_kind[row0+x0]
+	var b := _grid_kind[row0+x1]
+	var c := _grid_kind[row1+x0]
+	var d := _grid_kind[row1+x1]
+	return lerpf(lerpf(0.0 if a == RAVINE else a/254.0,0.0 if b == RAVINE else b/254.0,t.x),lerpf(0.0 if c == RAVINE else c/254.0,0.0 if d == RAVINE else d/254.0,t.x),t.y)
 
 static func _in_ravine(at: Vector2) -> bool:
 	var info := fronts_terrain()
@@ -116,14 +127,48 @@ static func site_anchor(site_id: String) -> Vector2:
 		if site.id == site_id: return point(site.center)
 	return Vector2(INF,INF)
 
-static func _ellipse(shape: Dictionary) -> Array:
+static func _hill_lobe(ax: float, ay: float) -> float:
+	return 1.0-0.13*absf(sin((ax*2.3-ay*1.9)*PI))-0.06*absf(sin((ax+ay*2.7)*PI))
+
+static func _ellipse(shape: Dictionary, lobed := false) -> Array:
 	var result: Array = []
 	var centre := point(shape.center)
 	var radii := Vector2(shape.radii[0],shape.radii[1])/METRES_PER_UNIT
 	for i in 48:
 		var angle := TAU*i/48.0
-		result.append(centre+Vector2(cos(angle),sin(angle))*radii)
+		var dir := Vector2(cos(angle),sin(angle))
+		var scale := _hill_lobe(absf(dir.x),absf(dir.y)) if lobed else 1.0
+		result.append(centre+dir*radii*scale)
 	return result
+
+# Organic serrated mountain massif inside `proposed_mountain_extent_m`, preserving exact 4-way mirror
+# symmetry around (1415, 1750) and keeping Rare-Earth deposit edges flush with their open approach.
+static func _mountain_shape(node: Dictionary) -> PackedVector2Array:
+	var extent: Array = node.proposed_mountain_extent_m
+	var cx := (float(extent[0])+float(extent[2]))*0.5
+	var cy := (float(extent[1])+float(extent[3]))*0.5
+	var rx := (float(extent[2])-float(extent[0]))*0.5
+	var ry := (float(extent[3])-float(extent[1]))*0.5
+	var wide := rx > 400.0
+	var has_dep := node.has("position_m")
+	var dep := Vector2(node.position_m[0],node.position_m[1]) if has_dep else Vector2.ZERO
+	var poly := PackedVector2Array()
+	for i in 48:
+		var angle := TAU*i/48.0
+		var dir := Vector2(cos(angle),sin(angle))
+		var box_scale := 1.0/maxf(absf(dir.x),absf(dir.y))
+		var box_pt := Vector2(cx+rx*dir.x*box_scale,cy+ry*dir.y*box_scale)
+		var px := cx+rx*signf(dir.x)*pow(absf(dir.x),0.70 if wide else 0.80)
+		var py := cy+ry*signf(dir.y)*pow(absf(dir.y),0.86 if wide else 0.80)
+		var sx := absf(box_pt.x-1415.0)
+		var sy := absf(box_pt.y-1750.0)
+		var jag := 0.5+0.26*sin(sx*0.037+sy*0.023)+0.16*cos(sx*0.079-sy*0.061)+0.10*sin(sx*0.131+sy*0.107)
+		var indent := 0.04+0.22*clampf(jag,0.0,1.0)
+		if wide: indent *= 1.0-smoothstep(0.91,0.985,absf(dir.x))
+		var organic := Vector2(cx,cy).lerp(Vector2(px,py),1.0-indent)
+		if has_dep: organic = organic.lerp(box_pt,1.0-smoothstep(22.0,62.0,box_pt.distance_to(dep)))
+		poly.append(point([organic.x,organic.y]))
+	return poly
 
 static func _prepare() -> void:
 	if not _mountains.is_empty(): return
@@ -138,11 +183,19 @@ static func _prepare() -> void:
 	outcrops.append_array(hub_edit().resources.filter(func(r): return r.kind == "rare_earth"))
 	for node: Dictionary in outcrops:
 		var extent: Array = node.proposed_mountain_extent_m
-		_mountains.append([point([extent[0],extent[1]]),point([extent[2],extent[1]]),point([extent[2],extent[3]]),point([extent[0],extent[3]])])
-		_mountain_boxes.append(Rect2(point([extent[0],extent[1]]),point([extent[2],extent[3]])-point([extent[0],extent[1]])))
+		var poly := _mountain_shape(node)
+		var box := Rect2(poly[0],Vector2.ZERO)
+		for v: Vector2 in poly: box = box.expand(v)
+		_mountains.append(Array(poly))
+		_mountain_polys.append(poly)
+		_mountain_boxes.append(box)
+		_mountain_meta.append([(float(extent[0])+float(extent[2]))*0.5,(float(extent[1])+float(extent[3]))*0.5,
+			(float(extent[2])-float(extent[0]))*0.5,(float(extent[3])-float(extent[1]))*0.5,
+			point([(float(extent[0])+float(extent[2]))*0.5,(float(extent[1])+float(extent[3]))*0.5]),
+			Vector2(float(extent[2])-float(extent[0]),float(extent[3])-float(extent[1]))*0.5/METRES_PER_UNIT])
 	for area: Dictionary in ([] if fronts else definition().layout.capture_area_terrain): # fronts: the grid's relief
 		for hill: Dictionary in area.hilltops:
-			_hills.append(_ellipse(hill))
+			_hills.append(_ellipse(hill,true))
 			_hill_ellipses.append([point(hill.center),Vector2(hill.radii[0],hill.radii[1])/METRES_PER_UNIT])
 		for wood: Dictionary in area.woodland_patches:
 			_woods.append(_ellipse(wood))
@@ -174,6 +227,8 @@ static func _prepare_drawn_woods(placement: Dictionary) -> void:
 	var layout: Dictionary = definition().layout
 	if fronts: # capture pads stay open
 		for centre: Array in layout.capture_points: _clear_points.append(point(centre))
+		for site: Dictionary in layout.sites: # Straight east or west to the capture pad level with the outpost.
+			_clear_lines.append([site_anchor(site.id),point([layout.capture_points[0][0],site.center[1]]),OUTPOST_LANE_M*0.5/METRES_PER_UNIT+TERRAIN_CELL*0.71]) # Plus the grid snap error.
 	var half := float(layout.build_area_side)*0.5
 	# The approved friendly corridor between each side's two bases stays drivable (user, 2026-11-26).
 	var lane := float(layout.open_corridor_width)*0.5
@@ -230,10 +285,40 @@ static func woods() -> Array:
 	_prepare()
 	return _woods
 
+# Fast star-shaped polar wedge lookup on the 48-vertex mountain polygon (<0 when outside, >=0 edge distance in metres).
+static func _mountain_edge_m(index: int, at: Vector2, need_distance := false) -> float:
+	if not _mountain_boxes[index].has_point(at): return -1.0
+	var meta: Array = _mountain_meta[index]
+	var centre: Vector2 = meta[4]
+	var radii: Vector2 = meta[5]
+	var r := at-centre
+	var poly := _mountain_polys[index]
+	if r.length_squared() < 1e-8:
+		return minf(radii.x,radii.y)*METRES_PER_UNIT
+	var phi := fposmod(atan2(r.y/radii.y,r.x/radii.x),TAU)
+	var k0 := int(phi/TAU*48.0)%48
+	var inside := false
+	for dk: int in [0,-1,1,-2,2]:
+		var k := posmod(k0+dk,48)
+		var a := poly[k]-centre
+		var b := poly[(k+1)%48]-centre
+		if a.cross(r) >= -1e-5 and r.cross(b) >= -1e-5:
+			if (b-a).cross(r-a) < 0.0: return -1.0
+			inside = true
+			break
+	if not inside:
+		if not Geometry2D.is_point_in_polygon(at,poly): return -1.0
+	if not need_distance: return 0.0
+	var best := INF
+	for dk in range(-3,4):
+		var k := posmod(k0+dk,48)
+		best = minf(best,at.distance_to(Geometry2D.get_closest_point_to_segment(at,poly[k],poly[(k+1)%48])))
+	return best*METRES_PER_UNIT
+
 static func kind_at(at: Vector2) -> String:
 	_prepare()
-	for box: Rect2 in _mountain_boxes:
-		if box.has_point(at): return "Mountain"
+	for i in _mountain_boxes.size():
+		if _mountain_boxes[i].has_point(at) and _mountain_edge_m(i,at,false) >= 0.0: return "Mountain"
 	# A ravine behaves as the old map's rivers: infantry wade, vehicles need an engineer's bridge.
 	if fronts and _in_ravine(at): return "River"
 	return ""
@@ -244,8 +329,13 @@ static func hill_strength(at: Vector2) -> float:
 	var best := 0.0
 	for ellipse: Array in _hill_ellipses:
 		var offset: Vector2 = (at-ellipse[0])/ellipse[1]
-		# Cosine dome: horizontal at crest and edge, at most 11.3 degrees.
-		if offset.length_squared() < 1.0: best = maxf(best,(1.0+cos(PI*offset.length()))*0.5)
+		var ax := absf(offset.x)
+		var ay := absf(offset.y)
+		var r := offset.length()/_hill_lobe(ax,ay)
+		if r < 1.0:
+			var spine := Vector2(ax*1.18,maxf(0.0,ay-0.36)/0.64).length()
+			var spur := 1.0+0.14*(0.5-absf(sin(ay*9.5)))*smoothstep(0.08,0.35,ax)*(1.0-smoothstep(0.65,0.95,r))
+			best = maxf(best,clampf((1.0-minf(spine,1.0)*0.68)*(1.0-pow(r,1.45))*spur,0.0,1.0))
 	return best
 
 static func on_hill(at: Vector2) -> bool:
@@ -253,29 +343,50 @@ static func on_hill(at: Vector2) -> bool:
 
 # Runtime rendered metres, already translated; output height is metres.
 static func height_at(metres: Vector2) -> float:
+	_prepare()
 	var at := metres/METRES_PER_UNIT
 	var relief := _grid_sample(metres) if fronts else hill_strength(at)*15.0
-	for box: Rect2 in _mountain_boxes:
-		if box.has_point(at):
-			var edge := minf(minf(at.x-box.position.x,box.end.x-at.x),minf(at.y-box.position.y,box.end.y-at.y))
-			# The large mountains rise gently (under 45 degrees), so a mine on a north face is not hidden
-			# from the camera, which always looks north.
-			var ramp := 150.0 if box.size.x*METRES_PER_UNIT > 500.0 else 30.0
-			relief = maxf(relief,smoothstep(0.0,ramp,edge*METRES_PER_UNIT)*90.0)
+	for i in _mountain_boxes.size():
+		if not _mountain_boxes[i].has_point(at): continue
+		var edge_m := _mountain_edge_m(i,at,true)
+		if edge_m < 0.0: continue
+		var meta: Array = _mountain_meta[i]
+		var lm := metres-TRANSLATION
+		var sx := absf(lm.x-1415.0)
+		var sy := absf(lm.y-1750.0)
+		var out_x := (lm.x-float(meta[0]))*(1.0 if float(meta[0]) >= 1415.0 else -1.0)
+		var out_y := (lm.y-float(meta[1]))*(1.0 if float(meta[1]) >= 1750.0 else -1.0)
+		if float(meta[2]) > 400.0:
+			# Sharp E-W arête spine with ribbed lateral spurs and serrated peaks (no flat plateau).
+			var spine_y := 18.0*sin(sx*0.011+sy*0.003)
+			var d_spine := absf(out_y-spine_y)
+			var wall := pow(clampf(edge_m/112.0,0.0,1.0),0.80)
+			var crest_peak := 1.0-0.36*clampf(d_spine/maxf(float(meta[3]),1.0),0.0,1.0)
+			var spurs := 1.0+0.20*(0.55-absf(sin(sx*0.028+out_y*0.013)))*clampf(edge_m/32.0,0.0,1.0)
+			var crags := 92.0+22.0*(1.0-absf(sin(sx*0.013+0.4)))+9.0*(0.5-absf(sin(sx*0.047+sy*0.031)))
+			relief = maxf(relief,wall*crest_peak*spurs*crags)
+		else:
+			var d_crag := Vector2((out_x-14.0)*0.75,out_y+10.0*sin(sx*0.03)).length()
+			var wall := pow(clampf(edge_m/70.0,0.0,1.0),0.84)
+			var crest_peak := 1.0-0.40*clampf(d_crag/120.0,0.0,1.0)
+			var spurs := 1.0+0.20*(0.55-absf(sin(sx*0.041-sy*0.037)))*clampf(edge_m/20.0,0.0,1.0)
+			relief = maxf(relief,wall*crest_peak*spurs*76.0)
 	return relief
 
 static func terrain_at(at: Vector2) -> String:
-	var known: Variant = _terrain_cache.get(at)
-	if known != null: return known
-	if _terrain_cache.size() >= TERRAIN_CACHE_MAX: _terrain_cache.clear()
-	var found := _find_terrain(at)
-	_terrain_cache[at] = found
-	return found
-
-static func _find_terrain(at: Vector2) -> String:
 	if not at.is_finite() or not BOUNDS.has_point(at): return ""
+	# Mountains and ravines stay exact: the router tests them with kind_at, so snapping them would strand vehicles.
 	var kind := kind_at(at)
 	if kind != "": return kind
+	var cell := Vector2i((at/TERRAIN_CELL).floor())
+	var known: Variant = _terrain_cache.get(cell)
+	if known != null: return known
+	if _terrain_cache.size() >= TERRAIN_CACHE_MAX: _terrain_cache.clear()
+	var found := _ground_cover((Vector2(cell)+Vector2(0.5,0.5))*TERRAIN_CELL)
+	_terrain_cache[cell] = found
+	return found
+
+static func _ground_cover(at: Vector2) -> String:
 	for ellipse: Array in _wood_ellipses:
 		var offset: Vector2 = (at-ellipse[0])/ellipse[1]
 		if offset.length_squared() <= 1.0: return "Woods"

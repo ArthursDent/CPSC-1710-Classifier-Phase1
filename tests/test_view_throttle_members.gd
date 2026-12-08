@@ -95,6 +95,18 @@ func run() -> void:
 		game._update_camera()
 		await frame()
 	await watch("back on screen after a pan",id,200)
+	# A still building or vehicle skips pose work once settled, and any change brings it straight back.
+	var view := {"members":[]}
+	var parked := {"kind":"armored_car","position":Vector2.ZERO,"destination":null,"hp":10.0}
+	var skipped := 0
+	for i in 180: skipped += int(game._still(view,parked,1.0/30.0)) # 6 s at 30 Hz.
+	check(skipped > 45 and skipped < 60,"a still unit settles for 4 s, then is mostly skipped (%d of 180)" % skipped)
+	parked.volleys = 1
+	check(not game._still(view,parked,1.0/30.0),"a new volley re-poses at once")
+	for i in 180: game._still(view,parked,1.0/30.0)
+	parked.destination = Vector2.ONE
+	check(not game._still(view,parked,1.0/30.0),"a move order re-poses at once")
+	check(not game._still(game.unit_nodes[id],f._units[id],1.0/30.0),"infantry keep their own idle rule")
 	game.free()
 	current_scene = null
 	await process_frame

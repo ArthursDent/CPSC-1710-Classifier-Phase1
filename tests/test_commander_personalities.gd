@@ -141,13 +141,13 @@ func _personalities() -> void:
 		if o.order.type == "build_unit" and o.status == "accepted":
 			products[o.order.product] = true
 	check(not attacks.is_empty() and attacks[0].time <= 90.0 and attacks.size() >= 2,"Rush attacks early and again (%s)" % [attacks.map(func(o): return o.time)])
-	check(products.keys().all(func(p): return p in ["infantry","miner"]) and products.has("miner"),"Rush buys infantry and Miners only: %s" % [products.keys()])
+	check(products.keys().all(func(p): return p in ["infantry","miner"] or p.begins_with("mortar_")) and products.has("miner"),"Rush buys infantry, Miners and a mortar team only: %s" % [products.keys()])
 	check(not orders.any(func(o): return o.order.type in ["trade","build_work"]),"Rush neither trades nor builds works")
 	var last: Dictionary = Recorder.read_lines(rush.folder.path_join("decisions.jsonl"))[-1].observation
 	check(last.own.units.filter(func(u): return u.role == "miner").size() >= 3,"Rush keeps at least three Miners")
 
 	# Turtle: works, garrisoned bunkers, Steel by trade, heavy units, no attack yet.
-	var turtle := _play("turtle",300.0)
+	var turtle := _play("turtle",500.0) # Bradleys wait for the Vehicle Factory upgrade.
 	orders = _orders_of(turtle.folder)
 	last = Recorder.read_lines(turtle.folder.path_join("decisions.jsonl"))[-1].observation
 	var by_id := {}
@@ -159,7 +159,7 @@ func _personalities() -> void:
 	check(orders.any(func(o): return o.order.type == "trade" and o.order.action == "negotiate" and o.status == "accepted") \
 		and orders.any(func(o): return o.order.type == "trade" and o.order.action == "import" and o.status == "accepted"),"Turtle meets the Steel supplier and imports")
 	check(last.own.units.any(func(u): return u.product in ["abrams","bradley","artillery_105"]),"Turtle fields Steel-built heavy units")
-	check(not orders.any(func(o): return o.order.type == "attack_objective"),"Turtle holds back before its push time")
+	check(not orders.any(func(o): return o.order.type == "attack_objective" and o.time < 420.0),"Turtle holds back before its push time")
 
 	# Balanced: some of each, and it replays exactly.
 	var balanced := _play("balanced",240.0)

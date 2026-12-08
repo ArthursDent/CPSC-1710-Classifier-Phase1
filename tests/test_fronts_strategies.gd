@@ -143,6 +143,30 @@ func supplier_saving() -> void:
 	scripted._structures(view,budget,[])
 	check(budget[0] == 150.0,"A lost builder leaves funds available for its replacement")
 
+func medium_saving() -> void:
+	var view := {"time":100.0,"own":{"units":[{"role":"builder","moving":false,"order":{}}],"economy":{"gold":100.0,
+		"buildings":["barracks","gold_mine","vehicle_factory"].map(func(k): return {"kind":k,"build_remaining":0.0}),
+		"structures":[{"kind":"iron_mine","cost":300.0,"error":""}]}}}
+	var budget := [100.0]
+	Fronts.provider_for("helicopter_flank","medium")._structures(view,budget,[])
+	check(budget[0] == 0.0,"Medium saves for its next planned building instead of recruiting with the gold")
+
+func lift_rally() -> void:
+	await start("helicopter_flank","helicopter_flank")
+	for side: String in ["red","blue"]:
+		var barracks: Dictionary = producer(side).buildings.values().filter(func(b): return b.kind == "barracks")[0]
+		var pickup: Vector2 = barracks.position+Vector2(0,18)
+		for id: String in roster(side).keys():
+			if roster(side)[id].get("variant","") in ["infantry","chinook"]: roster(side).erase(id)
+		game.commander._set_rallies(side)
+		check(barracks.rally == game.commander.staging(side),side+" infantry marches forward while no Chinook exists")
+		add(side,"chinook",pickup)
+		game.commander._set_rallies(side)
+		check(barracks.rally == pickup,side+" infantry gathers at the hub for a Chinook")
+		for i in 2: add(side,"infantry",pickup+Vector2(i*8,0))
+		game.commander._set_rallies(side)
+		check(barracks.rally == game.commander.staging(side),side+" only one Chinook load waits at the hub")
+
 func natural_start() -> void:
 	await start("drone_raid","drone_raid")
 	var original_red: Array = roster("red").keys()
@@ -345,9 +369,12 @@ func raid_strikes() -> void:
 
 func _run() -> void:
 	check(Fronts.names() == ["balanced","infantry_technical","armor","air","turtle","infantry_rush","helicopter_flank","drone_raid"],"Old and new fronts names stay available")
+	check(is_equal_approx(Fronts.Strategy.PARADROP_AFTER,60.0),"C-130 paradrop waits 60 s")
 	production_choices()
 	lift_capacity()
 	supplier_saving()
+	medium_saving()
+	await lift_rally()
 	await natural_start()
 	await armor_breaches()
 	await raid_strikes()

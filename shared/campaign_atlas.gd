@@ -14,10 +14,10 @@ const BORDERS := {
 }
 const DEFAULT_RIDGES := {
 	"north":[
-		[Vector2(154,0),Vector2(729,0),Vector2(718,36),Vector2(651,63),Vector2(607,58),Vector2(549,119),Vector2(481,122),Vector2(427,180),Vector2(369,192),Vector2(337,160),Vector2(302,149),Vector2(260,103),Vector2(211,92),Vector2(185,44)],
-		[Vector2(365,540),Vector2(374,496),Vector2(414,466),Vector2(438,416),Vector2(491,405),Vector2(530,349),Vector2(568,328),Vector2(609,309),Vector2(646,322),Vector2(667,372),Vector2(635,426),Vector2(659,472),Vector2(690,540)]
+		[Vector2(154,0),Vector2(729,0),Vector2(720,34),Vector2(686,44),Vector2(651,65),Vector2(626,56),Vector2(607,61),Vector2(578,94),Vector2(549,121),Vector2(514,114),Vector2(481,124),Vector2(454,158),Vector2(427,182),Vector2(396,181),Vector2(369,194),Vector2(337,160),Vector2(318,159),Vector2(302,149),Vector2(279,118),Vector2(260,105),Vector2(234,94),Vector2(211,94),Vector2(185,44)],
+		[Vector2(365,540),Vector2(374,496),Vector2(395,486),Vector2(414,464),Vector2(426,436),Vector2(438,414),Vector2(466,415),Vector2(491,403),Vector2(512,372),Vector2(530,347),Vector2(551,341),Vector2(568,326),Vector2(591,321),Vector2(609,307),Vector2(631,319),Vector2(648,320),Vector2(669,372),Vector2(649,402),Vector2(635,426),Vector2(651,449),Vector2(661,472),Vector2(674,508),Vector2(690,540)]
 	],
-	"south":[[Vector2(748,0),Vector2(960,0),Vector2(960,75),Vector2(913,92),Vector2(883,71),Vector2(829,96),Vector2(796,66),Vector2(764,54)]]
+	"south":[[Vector2(748,0),Vector2(960,0),Vector2(960,75),Vector2(936,79),Vector2(913,94),Vector2(897,76),Vector2(883,69),Vector2(856,88),Vector2(829,98),Vector2(811,78),Vector2(796,64),Vector2(779,63),Vector2(764,52)]]
 }
 const DEFAULT_WATER := {
 	"north":[[Vector2(707,81),Vector2(764,91),Vector2(811,129),Vector2(868,141),Vector2(911,174),Vector2(960,181),Vector2(960,198),Vector2(902,188),Vector2(859,154),Vector2(803,143),Vector2(754,103)]],

@@ -204,7 +204,10 @@ func _run() -> void:
 		p._post(party_seen)
 		var moves: Array = p._prepare(party_seen)
 		check(p.prep.escort.size() > 2 and p.prep.spotter != "" and not p.prep.escort.has(p.prep.spotter),"Preparation draws the main force and a spotter, "+side)
-		check(moves.size() == p.prep.escort.size()+2 and moves.all(func(o): return o.target == ("gunline:" if o.units == ["gun-0"] else "station:")+target.id and Orders.validate(o,party_seen) == ""),"Gun moves to the gun line, escort and spotter to the gun's station, "+side)
+		check(moves.size() == p.prep.escort.size()+1 and moves.all(func(o): return o.units != ["gun-0"] and o.target == "station:"+target.id and Orders.validate(o,party_seen) == ""),"Escort and spotter go first; the gun waits for a screen, "+side)
+		var screened_seen: Dictionary = party_seen.duplicate(true)
+		screened_seen.own.units.filter(func(u): return u.id == p.prep.escort[0])[0].position = target.position+back*100.0
+		check(p._prepare(screened_seen).any(func(o): return o.units == ["gun-0"] and o.target == "gunline:"+target.id),"Screened gun moves to the gun line, "+side)
 		# The station moves with the gun: an escort with an accepted station order is sent on again.
 		var follower: Dictionary = party_seen.own.units.filter(func(u): return u.id == p.prep.escort[0])[0]
 		follower.order = {"type":"defend_position","target":"station:"+target.id,"status":"accepted"}

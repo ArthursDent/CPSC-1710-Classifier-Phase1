@@ -221,6 +221,10 @@ func _test_scripted_research() -> void:
 	m.red_economy.gold = 2000.0
 	m.red_economy.population = 300.0
 	m.red_economy.working_age = 200.0
+	# One building per decision: while the base plan still lacks the Embassy, that goes first.
+	var early: Array = cmd.decide(m.observation(side,null,orders),Orders.available(m.observation(side,null,orders)),{"events":[]}).orders.filter(func(o): return o.type == "build_structure")
+	check(early.size() == 1 and early[0].kind == "embassy","Scripted commander orders one building at a time: %s" % [early])
+	f.add_enemy_structure(m.red_production.buildings[m.red_production.add_building("embassy",open_near(home+Vector2(-25,25)),true)])
 	# Before building Research Facility, scripted commander orders one.
 	var obs := m.observation(side,null,orders)
 	var actions := Orders.available(obs)

@@ -28,6 +28,7 @@ const FuelRules = preload("res://campaign/fuel.gd")
 const Data = preload("res://campaign/production_data.gd")
 const Knowledge = preload("res://campaign/commander/knowledge.gd")
 const Orders = preload("res://campaign/commander/orders.gd")
+const ScriptedProvider = preload("res://campaign/commander/scripted_commander.gd")
 const Recorder = preload("res://campaign/commander/recorder.gd")
 const BlueDefender = preload("res://campaign/commander/blue_defender.gd")
 const WorldSave = preload("res://world/world_save.gd")
@@ -452,10 +453,16 @@ func _red_units(side := "red") -> Dictionary:
 
 # ---------------------------------------------------------------- red decisions
 
+# Whether decisions need replay fingerprints and the full prompt fields; headless matches always do (replays compare hashes).
+func _recording() -> bool:
+	return true
+
 func observation(side := "red", faction_knowledge = null, faction_orders = null) -> Dictionary:
 	var known = knowledge if faction_knowledge == null else faction_knowledge
 	var issued = orders if faction_orders == null else faction_orders
 	var units := []
+	# Scripted commanders never read the prompt-only fields added below.
+	var prompt := _recording() or not ((provider if side == "red" else blue_provider) is ScriptedProvider)
 	for unit: Dictionary in _red_units(side).values():
 		var role := "combat"
 		if unit.kind == "delivery_truck" or unit.get("cargo_truck",false):
@@ -471,8 +478,6 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 		elif unit.get("unarmed",false):
 			role = "support"
 		units.append({"id":unit.id,"kind":unit.kind,"product":unit.get("variant",""),"role":role,"position":unit.position,
-			"ground_height_m":forces.Map.height_at(forces.World.to_metres(unit.position)) if forces.Map.enabled else 0.0,
-			"maximum_downhill_range":forces.direct_reach(unit)*(1.0+forces.Combat.ELEVATION_RANGE) if forces.elevation_weapon(unit) else float(unit.get("fire_range",0.0)),
 			"gun_deployment":unit.get("gun_deployment",0.0),"gun_action":unit.get("gun_action",""),"fire_range":unit.get("fire_range",0.0),
 			"reload_s":unit.get("reload",0.0),"blast_radius":float(unit.get("artillery",{}).get("blast",0.0)),"fire_mission":unit.get("fire_mission",{}).duplicate(true),
 			"uav_launch_errors":_launch_errors(unit),
@@ -488,8 +493,12 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 			"paradrop":bool(forces.ProductionData.PRODUCTS.get(unit.get("variant",""),{}).get("paradrop",false)),"descending":forces.descending(unit),"ammo":unit.get("ammo",{}).duplicate(),
 			"carrying_goods":unit.get("cargo_truck",false) and not forces.Rail.clean_freight(unit.get("freight",{})).is_empty(),
 			"hp":unit.hp,"max_hp":unit.max_hp,"moving":unit.destination != null,"suppression":float(unit.get("suppression",0.0)),
-			"personal_vision_degrees":forces.Combat.vision_degrees(unit),"personal_vision_direction":unit.get("suppression_direction",unit.get("watch_direction",Vector2.LEFT)),
-			"order":issued.order_of(unit.id),"load":float(unit.get("mining",{}).get("load",0.0)),"cover":forces.cover_of(unit)})
+			"order":issued.order_of(unit.id),"load":float(unit.get("mining",{}).get("load",0.0))})
+		if prompt:
+			units[-1].merge({"ground_height_m":forces.Map.height_at(forces.World.to_metres(unit.position)) if forces.Map.enabled else 0.0,
+				"maximum_downhill_range":forces.direct_reach(unit)*(1.0+forces.Combat.ELEVATION_RANGE) if forces.elevation_weapon(unit) else float(unit.get("fire_range",0.0)),
+				"personal_vision_degrees":forces.Combat.vision_degrees(unit),"personal_vision_direction":unit.get("suppression_direction",unit.get("watch_direction",Vector2.LEFT)),
+				"cover":forces.cover_of(unit)})
 	var contacts := []
 	var reports := []
 	for id: String in known.reports:
@@ -776,8 +785,8 @@ func _open_near(producer, anchor: Vector2) -> Vector2:
 
 func _decide(trigger: String) -> void:
 	var seen := observation()
-	var actions := Orders.available(seen)
-	var fingerprint := state_hash()
+	var actions := Orders.available(seen,forces,not (provider is ScriptedProvider))
+	var fingerprint := state_hash() if _recording() else ""
 	hashes.append([tick,fingerprint])
 	var context := {"match_id":match_id,"time":time(),"tick":tick,"decision":decision,"trigger":trigger,
 		"events":_pending_events.duplicate(true)}
@@ -795,7 +804,8 @@ func _decide(trigger: String) -> void:
 		_record("execution",record)
 	_record("decisions",{"side":"red","context":context,"state_hash":fingerprint,"observation":seen,"available_actions":actions,"options":options,
 		"decision":{"orders":issued,"executions":executions},"annotation":choice.get("annotation",""),"provider":choice.get("meta",{})})
-	_record("evaluation",{"tick":tick,"decision":decision,"state_hash":fingerprint,"world":full_state()})
+	if _recording():
+		_record("evaluation",{"tick":tick,"decision":decision,"state_hash":fingerprint,"world":full_state()})
 	_record("inputs",{"tick":tick,"side":"red","decision":decision,"orders":issued})
 	decision += 1
 	_last_decision_tick = tick
@@ -843,7 +853,7 @@ func _blue_turn() -> void:
 
 func _decide_blue() -> void:
 	var seen := observation("blue",blue_knowledge,blue_orders)
-	var actions := Orders.available(seen)
+	var actions := Orders.available(seen,forces,not (blue_provider is ScriptedProvider))
 	var context := {"match_id":match_id+"/blue","side":"blue","time":time(),"tick":tick,"decision":blue_decision,"trigger":"tick",
 		"events":_blue_events.duplicate(true)}
 	var options := Orders.option_count(actions)

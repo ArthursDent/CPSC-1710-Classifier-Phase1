@@ -53,6 +53,7 @@ var fronts_name := ""
 # commander against commander. It commands the world's Blue units through blue_orders; the world still steps Blue's
 # economy and production. Its factories are the Blue hub's; Blue learns only through its own sight.
 var blue_name := ""
+var start_preset := ""
 var _blue_last_decision := -100000
 var _blue_last_look := -100000
 var blue_request := {}
@@ -89,9 +90,11 @@ static func provider_for(personality: String, tier := "easy", flag_spec = {}):
 func _init(config: Dictionary) -> void:
 	fronts_name = str(config.get("fronts_name","balanced"))
 	blue_name = str(config.get("blue_name",""))
+	start_preset = str(config.world.map_options.get("start","start_1"))
 	var settings := {"scenario":"fronts","record":false,"time_limit":float(config.get("time_limit",86400.0)),
 		"provider":config.get("provider",provider_for(fronts_name,str(config.world.map_options.get("red_difficulty","easy")),config.world.map_options.get("red_flags",{}))),"match_id":"fronts"}
 	super(config.merged(settings,true))
+	_configure_combined_arms(provider)
 	game = config.world
 	red_production.side = "red"
 	red_production.homed_aircraft = forces.homed_aircraft
@@ -132,7 +135,6 @@ func _init(config: Dictionary) -> void:
 		_start_blue(provider_for(blue_name,str(game.map_options.get("blue_difficulty","easy")),game.map_options.get("blue_flags",{})))
 	_red_ids = _red_units().keys()
 	_start_counts = {"red":_red_ids.size(),"blue":forces._units.size(),"red_hp":_hp(_red_units()),"blue_hp":_hp(forces._units)}
-	var start_preset := str(game.map_options.get("start","start_1"))
 	if start_preset != "" and start_preset != "start_1":
 		StartingPoints.apply(self,start_preset,game)
 
@@ -165,12 +167,15 @@ func targets(side := "red") -> Array:
 	return out
 
 # Just behind the outpost `side` holds nearest its current target; its hub when it holds none.
+# Combined Arms stages forward in the North open lane so forces engage there instead of pulling back.
 func staging(side := "red") -> Vector2:
 	var all := outposts()
 	var list := targets(side)
 	var hub := Map.hub_anchor(side)
 	var held := (ORDER if side == "red" else BLUE_ORDER).filter(func(s): return all.has(s) and all[s].owner == side)
 	if held.is_empty(): return hub
+	if start_preset == "combined_arms" and all.get(side+"_north",{}).get("owner","") == side:
+		return Map.point([940.0 if side == "blue" else 1890.0,0.0])
 	var aim: Vector2 = all[list[0]].position if not list.is_empty() else hub
 	held.sort_custom(func(a,b): return all[a].position.distance_to(aim) < all[b].position.distance_to(aim))
 	var zone: Vector2 = all[held[0]].position
@@ -259,12 +264,8 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 				# infantry sight (75) and beyond rifle and light armor reach.
 				view.waypoints["gunline:"+objective.id] = _open_ground(objective.position+back*gun_range*0.8)
 				view.waypoints["spot:"+objective.id] = _open_ground(objective.position+back*70.0)
-				# Main force station: ahead of the gun nearest this objective, stopping outside tank range.
-				if not guns.is_empty():
-					var lead: Vector2 = guns.reduce(func(best,u): return u if u.position.distance_to(objective.position) < best.position.distance_to(objective.position) else best).position
-					var ahead: Vector2 = lead.move_toward(objective.position,30.0)
-					if ahead.distance_to(objective.position) < 100.0: ahead = objective.position+back*100.0
-					view.waypoints["station:"+objective.id] = _open_ground(ahead)
+				# Main force station: ahead of the gun line, outside tank range. The guns follow once it is there.
+				view.waypoints["station:"+objective.id] = _open_ground(objective.position+back*100.0)
 			for outpost: Dictionary in view.outposts:
 				# Small ISR can observe beyond its 270-unit launch target; keep the crew behind the line.
 				view.waypoints["isr_stage:"+outpost.id] = _open_ground(outpost.position+outpost.position.direction_to(Map.hub_anchor(side))*300.0)
@@ -302,9 +303,14 @@ func _set_rallies(side := "red") -> void:
 	var point := staging(side)
 	var producer = red_production if side == "red" else production
 	var name: String = fronts_name if side == "red" else blue_name
+	var roster: Array = (forces._enemies if side == "red" else forces._units).values()
+	var lifts := name == "helicopter_flank" and roster.any(func(u): return u.get("variant","") == "chinook")
 	for building: Dictionary in producer.buildings.values():
 		if side == "red" or building.kind in RALLY_KINDS:
-			building.rally = building.position+Vector2(0,18) if name == "helicopter_flank" and building.kind == "barracks" else point
+			var pickup: Vector2 = building.position+Vector2(0,18)
+			# Only one Chinook load (two companies) waits at the hub; everyone else marches forward.
+			var waits: bool = lifts and building.kind == "barracks" and roster.filter(func(u): return u.get("variant","") == "infantry" 				and u.position.distance_to(pickup) <= Scripted.HOME_RADIUS).size() < 2
+			building.rally = pickup if waits else point
 			building.rally_set = true
 
 func _decide(trigger: String) -> void:
@@ -312,8 +318,14 @@ func _decide(trigger: String) -> void:
 	_set_rallies()
 	super(trigger)
 
+func _configure_combined_arms(scripted) -> void:
+	if start_preset != "combined_arms" or not (scripted is Scripted): return
+	scripted.personality["push_after"] = 0.0
+	scripted.personality["hold_works"] = false
+
 func _start_blue(scripted) -> void:
 	blue_provider = scripted
+	_configure_combined_arms(blue_provider)
 	blue_orders.faction = "blue"
 	blue_knowledge.side = "blue"
 	_blue_ids = _red_units("blue").keys()
@@ -351,7 +363,7 @@ func advance(delta: float, world) -> void:
 		if blue_request.is_empty() and Time.get_ticks_msec() >= _blue_retry_after and (scheduled or by_event) and not targets("blue").is_empty():
 			_set_rallies("blue")
 			var seen := blue_observation()
-			var actions := Orders.available(seen)
+			var actions := Orders.available(seen,forces)
 			var context := {"match_id":match_id+"/blue","side":"blue","time":time(),"tick":tick,"decision":blue_decision,
 				"trigger":"tick" if scheduled else "event","events":_blue_events.duplicate(true)}
 			blue_request = {"observation":seen,"actions":actions,"context":context}
@@ -399,7 +411,7 @@ func _blue_builders() -> void:
 
 func _decide_blue() -> void:
 	var seen := blue_observation()
-	var actions := Orders.available(seen)
+	var actions := Orders.available(seen,forces,not (blue_provider is Scripted))
 	var context := {"match_id":match_id+"/blue","side":"blue","time":time(),"tick":tick,"decision":blue_decision,"trigger":"tick",
 		"events":_blue_events.duplicate(true)}
 	var choice: Dictionary = blue_provider.decide(seen,actions,context)
@@ -455,6 +467,7 @@ func _structure_site(kind: String, side := "red") -> Dictionary:
 func export_live() -> Dictionary:
 	var data := super()
 	data["fronts"] = fronts_name
+	data["start"] = start_preset
 	data["tactics"] = provider.export_tactics() if provider.has_method("export_tactics") else {}
 	data.red_production.erase("oil") # The world saves the shared pipe network.
 	if blue_provider != null and not (blue_provider is External):
@@ -474,9 +487,11 @@ func restore_live(data: Dictionary) -> void:
 	red_production.oil = shared
 	Field.sync_pipes(shared.pipes) # The scratch import cleared the shared pipe cells vehicles path round.
 	fronts_name = str(data.get("fronts",fronts_name))
+	start_preset = str(data.get("start",start_preset))
 	if not data.get("external",false): # The base restore already rebuilt an external red helper.
 		provider = DifficultyStrategy.new(data.settings) if data.settings.get("difficulty","easy") != "easy" else Strategy.new(data.settings)
 		provider.restore_tactics(data.get("tactics",{}))
+		_configure_combined_arms(provider)
 	if not data.has("blue"): return
 	var saved: Dictionary = data.blue
 	blue_name = saved.name

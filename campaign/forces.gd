@@ -859,7 +859,7 @@ func _embed_in_train(unit_id: String, train_id: String) -> void:
 	var tr: Dictionary = rail.trains[train_id]
 	var unit: Dictionary = roster[unit_id].duplicate(true)
 	# Passengers arrive awaiting orders: nothing from before boarding carries over.
-	for key in ["focus","suppress_at","work_queue","work_queue_error","work_cell","rail_queue","rail_site","pipe_queue","freight_order","boarding_train","arrive_facing","flank_leg","boarding","returning","breach_task","disengage"]:
+	for key in ["focus","suppress_at","work_queue","work_queue_error","work_cell","rail_queue","rail_site","pipe_queue","freight_order","boarding_train","arrive_facing","flank_leg","boarding","returning","breach_task","disengage","attack_move","halt_s"]:
 		unit.erase(key)
 	unit.breach_cell = null
 	unit.sabotage_cell = null

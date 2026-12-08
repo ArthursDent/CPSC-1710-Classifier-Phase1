@@ -74,6 +74,7 @@ func _initialize() -> void:
 	check(not field.route(Vector2(120,2),Vector2(216,258),"technical").is_empty(),"The x = 120 corridor still reaches the base")
 	check(not field.route(Vector2(900,250),Vector2(216,258),"technical").is_empty() and not field.route(Vector2(900,330),Vector2(216,258),"technical").is_empty(),"Raid spawns still route to the base")
 	check(Landforms.MOUNTAINS.size() == 4 and Landforms.HILLS.size() == 4,"Four mountain massifs and four hills")
+	check(Landforms.HILLS[0].size() >= 14 and Landforms.MOUNTAINS[0].size() >= 20,"Hills and mountains use multi-spur organic outlines")
 	if failures == 0:
 		print("PASS: hills slow movement, give high-ground sight and block sight; woods connect; towns, deposits, base and corridor stay clear")
 	quit(1 if failures else 0)

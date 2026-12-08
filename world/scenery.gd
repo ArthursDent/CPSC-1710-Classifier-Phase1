@@ -5,6 +5,7 @@ extends RefCounted
 # the ground cover is split into chunks with a short visibility range so only nearby tufts draw.
 # Render-only: nothing here changes passability, cover or picking.
 const World = preload("res://shared/world.gd")
+const Landforms = preload("res://shared/landforms.gd")
 const TreeBuilder = preload("res://world/tree_builder.gd")
 const Assets = preload("res://world/scenery_assets.gd")
 const Ridge = preload("res://world/ridge_outcrops.gd")
@@ -122,21 +123,25 @@ static func rocks(parent: Node3D, height_at: Callable, rng: RandomNumberGenerato
 			var spot := Vector2(x,y)+Vector2(rng.randf(),rng.randf())*step
 			var ground := World.terrain_at(spot)
 			var near_mountain := ground == "Mountain" or World.terrain_at(spot+Vector2(10,0)) == "Mountain" or World.terrain_at(spot-Vector2(10,0)) == "Mountain"
-			var chance := 0.55 if ground == "Mountain" else (0.25 if near_mountain else (0.012 if ground == "Open" or ground == "Hills" else 0.0))
+			var hill_str := Landforms.hill_strength(spot) if ground == "Hills" else 0.0
+			var hill_chance := 0.38 if hill_str > 0.78 else (0.14 if hill_str > 0.42 else 0.025)
+			var chance := 0.62 if ground == "Mountain" else (0.28 if near_mountain else (hill_chance if ground == "Hills" else (0.010 if ground == "Open" else 0.0)))
 			if rng.randf() < chance:
 				var m := World.to_metres(spot)
-				var size := rng.randf_range(8.0,22.0) if near_mountain else rng.randf_range(1.5,3.5)
+				var size := rng.randf_range(9.0,23.0) if near_mountain else (rng.randf_range(7.5,14.5) if hill_str > 0.78 else (rng.randf_range(3.6,8.2) if ground == "Hills" else rng.randf_range(1.5,3.4)))
 				var variant := rng.randi()%ROCKS.size()
 				# Consume the same random draws in both art variants so all other
 				# scenery keeps its existing seeded placement.
 				var rotation := Vector3(rng.randf_range(-0.2,0.2),rng.randf()*TAU,rng.randf_range(-0.2,0.2))
 				var custom: bool = ridge_trial and Ridge.contains(spot)
-				var cliff: bool = custom and authored and (int(spot.x/step)+int(spot.y/step))%5 == 0
+				var cliff: bool = custom and authored and (int(spot.x/step)+int(spot.y/step))%3 == 0
 				var info := Assets.pair("cliff_%02d" % (variant+1)) if cliff else (Ridge.meshes(variant) if custom else rock_meshes(ROCKS[variant],authored))
-				var basis := Basis.from_euler(rotation).scaled(Vector3.ONE*size/info.extent)
-				var placed := Transform3D(basis,Vector3(m.x,height_at.call(m)-size*0.08,m.y))
+				var strike := Ridge.strike_yaw(m,height_at,rotation.x*1.1,PI*0.5) if (near_mountain or hill_str > 0.35) else rotation.y
+				var basis := Basis.from_euler(Vector3(rotation.x*0.5,strike,rotation.z*0.5)).scaled(Vector3(1.25 if hill_str > 0.65 else 1.0,1.0,0.85 if hill_str > 0.65 else 1.0)*(size/info.extent))
+				var placed := Transform3D(basis,Vector3(m.x,height_at.call(m)-size*0.10,m.y))
 				if custom:
-					placed = Ridge.transform(m,size*1.9,rotation.y,info.extent,height_at)
+					var ridge_yaw := Ridge.strike_yaw(m,height_at,rotation.x*1.1,PI*0.5 if cliff else 0.0)
+					placed = Ridge.transform(m,size*2.05,ridge_yaw,info.extent,height_at)
 					variant += ROCKS.size()+(Ridge.VARIANTS if cliff else 0)
 				var key := Vector2i(floori(m.x/COVER_CHUNK),floori(m.y/COVER_CHUNK))
 				if not chunks.has(key):

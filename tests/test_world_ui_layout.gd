@@ -113,6 +113,7 @@ func _run() -> void:
 	toolbar_bounds()
 	check(game.hud.get_node("CommanderReadout").visible,"Spectator status backing is visible")
 	inside(game.hud.get_node("CommanderReadout"),game.commander_label,"Spectator status fits backing")
+	check(game.commander_cards.cards.blue.panel.size == Vector2(130,130) and game.commander_cards.cards.red.panel.size == Vector2(130,130),"Commander squares are 130x130")
 	check(not game.hud.get_node("PopulationReadout").visible,"Spectator hides inactive population backing")
 	await snapshot("world-hud-final-spectator.png")
 	game.queue_free()

@@ -61,6 +61,10 @@ func run() -> void:
 	blue_id = game.forces._units.keys()[0]
 	game._refresh()
 	check("test-8811" in game.commander_label.text and "test-8812" in game.commander_label.text,"HUD identifies both actual helper models")
+	for side: String in ["blue","red"]:
+		var card: Dictionary = game.commander_cards.cards[side]
+		check(card.panel.size == Vector2(130,130),"The %s commander square is 130x130" % side)
+		check(game.commander_cards.visible and side.to_upper() in card.title.text and card.text.text.begins_with("Decision: mock"),"The %s commander square shows its model's latest decision: %s" % [side,card.text.text])
 	game.duel_pause.pressed.emit()
 	var paused_tick: int = c.tick
 	var paused_position: Vector2 = game.forces._units[blue_id].position

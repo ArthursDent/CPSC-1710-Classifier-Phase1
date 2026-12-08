@@ -85,8 +85,32 @@ def retrieve_hints(observation, actions, results=None, history=None, max_cards=M
                 seen_repairs.add("reject_rejoin_id")
                 candidates.append((
                     10, "reject_rejoin_id",
-                    "`build_structure` `rejoin` must be an unfinished BUILDING ID from `economy.buildings` "
-                    "(with `under_construction_s > 0`), never a Bulldozer ID. Use `rejoin: null` for a new building."
+                    "`build_structure` `option` (rejoin) must be an unfinished BUILDING ID from `economy.buildings` "
+                    "(with `under_construction_s > 0`), never a Bulldozer ID. Use `option: null` for a new building."
+                ))
+        elif otype == "suppress":
+            if "reject_suppress" not in seen_repairs:
+                seen_repairs.add("reject_suppress")
+                candidates.append((
+                    10, "reject_suppress",
+                    "`suppress` failed (%s). Pick units and target together from one current `LEGAL ORDERS.suppress` entry; "
+                    "if blocked by terrain or range, advance closer or use `attack_objective`." % (res.get("reason") or "rejected")
+                ))
+        elif otype == "flank":
+            if "reject_flank" not in seen_repairs:
+                seen_repairs.add("reject_flank")
+                candidates.append((
+                    10, "reject_flank",
+                    "`flank` needs >=2 eligible ground combat units from `LEGAL ORDERS.flank.units`, a currently visible "
+                    "ground `contact:<id>` from `LEGAL ORDERS.flank.targets`, and `item` (`\"left\"` or `\"right\"`)."
+                ))
+        elif otype in ("equip_unit", "select_research", "resupply"):
+            if "reject_tech_equip" not in seen_repairs:
+                seen_repairs.add("reject_tech_equip")
+                candidates.append((
+                    11, "reject_tech_equip",
+                    "`%s` failed (%s). Select only IDs and items currently listed in `LEGAL ORDERS.%s`."
+                    % (otype, res.get("reason") or "rejected", otype)
                 ))
         elif "is not available" in reason and "unit" in reason:
             for uid in (order or {}).get("units") or []:
@@ -105,8 +129,8 @@ def retrieve_hints(observation, actions, results=None, history=None, max_cards=M
                 seen_repairs.add("reject_fire_mission")
                 if "he needs a known contact" in reason:
                     text = (
-                        "HE `fire_mission` requires a `contact:<id>` target from live `contacts` or recent `reports`; "
-                        "scout a contact first, or use `ammo: \"smoke\"` on `outpost:`/`capture:`/`waypoint:` targets."
+                        "HE `fire_mission` requires a `contact:<id>` or `radar:<id>` target from `LEGAL ORDERS.fire_mission`; "
+                        "scout a contact first, or use `item: \"smoke\"` on `outpost:`/`capture:`/`waypoint:` targets."
                     )
                 elif "out of range" in reason:
                     text = (
@@ -130,8 +154,8 @@ def retrieve_hints(observation, actions, results=None, history=None, max_cards=M
                     )
                 else:
                     text = (
-                        "Check `LEGAL ORDERS` for `fire_mission`: live artillery `units`, `ammo` HE/smoke, "
-                        "`quantity` 1-10, a laid/in-range battery, and `contact:<id>` for HE."
+                        "Check `LEGAL ORDERS` for `fire_mission`: live artillery `units`, `item` HE/smoke, "
+                        "`quantity` 1-10, a laid/in-range battery, and `contact:<id>` or `radar:<id>` for HE."
                     )
                 candidates.append((10, "reject_fire_mission", text))
         elif "gold" in reason or "afford" in reason or "cost" in reason:
@@ -259,7 +283,7 @@ def retrieve_hints(observation, actions, results=None, history=None, max_cards=M
             candidates.append((
                 28, "econ_rejoin_unfinished",
                 "Unfinished building `%s` needs a Bulldozer to complete. Send `%s` with `build_structure` "
-                "and `rejoin: \"%s\"` (the building ID)."
+                "and `option: \"%s\"` (the unfinished building ID)."
                 % (bid, idle_bulldozers[0], bid)
             ))
 
@@ -270,8 +294,32 @@ def retrieve_hints(observation, actions, results=None, history=None, max_cards=M
                 candidates.append((
                     29, "econ_connect_pipeline",
                     "Completed Oil Well `%s` is unconnected. Send Bulldozer `%s` with `build_pipeline` "
-                    "and `site: \"%s\"` (%dg) to start refining fuel."
+                    "and `target: \"%s\"` (%dg) to start refining fuel."
                     % (cheapest.get("well", ""), idle_bulldozers[0], cheapest["id"], round(float(cheapest.get("cost", 0.0))))
+                ))
+
+        research = econ.get("research") or {}
+        has_research_fac = bool(research.get("operational")) or any(b.get("kind") == "research_facility" for b in buildings)
+        select_res_offer = next((e for e in actions.get("orders", []) if e.get("type") == "select_research"), None)
+        if select_res_offer and not research.get("active"):
+            candidates.append((
+                29, "research_pick_project",
+                "Research Facility is idle. Issue `select_research` (`item`: project ID from `LEGAL ORDERS.select_research`) "
+                "so research points accumulate."
+            ))
+        elif not has_research_fac and idle_bulldozers:
+            if "research_facility" in can_construct:
+                candidates.append((
+                    31, "econ_research_facility",
+                    "`research_facility` is available in `LEGAL ORDERS.build_structure`. Build it with `%s` "
+                    "(`item: \"research_facility\"`) to unlock squad equipment, drone tech, and unit upgrades."
+                    % idle_bulldozers[0]
+                ))
+            elif gold >= 180 and (working_age is None or working_age >= 20) and observation.get("time", 0) >= 60:
+                candidates.append((
+                    33, "econ_save_research_facility",
+                    "You have %dg and worker headroom. Pause one infantry queue to bank 250g and build `research_facility` "
+                    "so tech and equipment unlock." % gold
                 ))
 
         free_gold = [d for d in econ.get("deposits", [])
@@ -306,8 +354,8 @@ def retrieve_hints(observation, actions, results=None, history=None, max_cards=M
         if gold >= 400 and full_or_busy_barracks and idle_veh and "technical" in can_build:
             candidates.append((
                 32, "econ_use_vehicle_factory",
-                "You have %dg and a busy Barracks while `vehicle_factory` is idle. Queue `technical` (100g) or "
-                "`anti_armor` (150g) in parallel with infantry so gold converts into combat power faster."
+                "You have %dg and a busy Barracks while `vehicle_factory` is idle. Queue vehicles from `LEGAL ORDERS.build_unit` "
+                "(e.g. `technical` or `anti_armor`) in parallel with infantry so gold converts into combat power faster."
                 % gold
             ))
         elif gold >= 200 and barracks and any(len(b.get("queue", [])) == 0 for b in barracks) and "infantry" in can_build:
@@ -371,9 +419,36 @@ def retrieve_hints(observation, actions, results=None, history=None, max_cards=M
         standoff = round(gun_range * 0.8)
         candidates.append((
             38, "combat_artillery_standoff",
-            "Keep artillery (~%d units standoff, outside tank range 75) screened behind your main combat force; "
-            "use infantry or an ISR drone to spot, lay guns for preparatory `fire_mission` salvos, and never send guns into close assault."
+            "Keep artillery (~%d units standoff) screened behind your main combat force; "
+            "use infantry, radar or an ISR drone to spot, lay guns for preparatory `fire_mission` salvos, and never send guns into close assault."
             % standoff
+        ))
+
+    radar_fire = observation.get("radar_fire") or []
+    if radar_fire:
+        radar_ids = {r.get("id") for r in radar_fire if isinstance(r, dict)}
+        cb_offer = next((e for e in actions.get("orders", [])
+                         if e.get("type") in ("fire_mission", "suppress") and any(t in radar_ids for t in e.get("targets", []))), None)
+        if cb_offer:
+            candidates.append((
+                26, "combat_radar_counterbattery",
+                "Radar detected enemy artillery/mortar fire (`%s`). Counter-battery immediately with `%s` before the marker expires."
+                % (next(t for t in cb_offer["targets"] if t in radar_ids), cb_offer["type"])
+            ))
+
+    resupply_offer = next((e for e in actions.get("orders", []) if e.get("type") == "resupply"), None)
+    sniper_offer = next((e for e in actions.get("orders", []) if e.get("type") == "attach_sniper"), None)
+    if resupply_offer:
+        candidates.append((
+            34, "combat_resupply_squads",
+            "Squad(s) %s are out of consumable munitions near a depot; issue `resupply` to refill grenades/missiles."
+            % ", ".join(resupply_offer["units"][:3])
+        ))
+    elif sniper_offer:
+        candidates.append((
+            35, "combat_attach_sniper",
+            "Free sniper team(s) %s can join a nearby infantry squad via `attach_sniper`."
+            % ", ".join(sniper_offer["units"][:3])
         ))
 
     if not lost_home:

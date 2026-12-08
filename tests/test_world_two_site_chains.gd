@@ -19,7 +19,7 @@ func mineral_chain(resource: String, site: String) -> void:
 	var deposits: Array = game.mining.deposits.filter(func(d): return d.resource == resource and d.home_site_id == site)
 	var deposit: Dictionary = deposits[0]
 	var kind := "gold_mine" if resource == "gold" else "iron_mine"
-	var at: Vector2 = legal_spot(kind,deposit.position) if resource == "gold" else deposit.position
+	var at: Vector2 = legal_spot(kind,deposit.position) # Mines stand beside their ore.
 	var mine := await finish_place(kind,at)
 	if mine.is_empty(): return
 	if resource == "iron":

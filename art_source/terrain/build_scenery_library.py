@@ -217,53 +217,103 @@ def grass(seed, height, far=False):
 
 def stone(seed, variant, far=False, cliff=False):
     geo = Geometry(['Stone'])
+    rng = random.Random(seed * 31 + variant * 17)
     if not cliff:
+        # Planar-cleaved angular crag block: slice an icosphere against deterministic fracture planes
+        # so every boulder has flat cleavage faces, sharp ridge edges and facet contrast instead of a potato shape.
+        planes = []
+        for k in range(9):
+            yaw = math.tau * k / 9.0 + rng.uniform(-0.28, 0.28)
+            pitch = rng.uniform(-0.55, 0.78)
+            nx = math.cos(pitch) * math.cos(yaw)
+            ny = math.cos(pitch) * math.sin(yaw)
+            nz = math.sin(pitch)
+            planes.append((Vector((nx, ny, nz)).normalized(), rng.uniform(0.58, 0.80)))
+        planes.append((Vector((0.22 * (variant - 1.5), 0.18, 1.0)).normalized(), 0.64))
         bm = bmesh.new()
-        bmesh.ops.create_icosphere(bm,subdivisions=2 if far else 3,radius=1)
+        bmesh.ops.create_icosphere(bm, subdivisions=2 if far else 3, radius=1.08)
+        scales = [(6.5, 4.4, 4.8), (8.2, 3.8, 3.4), (5.4, 6.2, 6.4), (9.6, 4.2, 4.1)][variant]
+        def sculpt(co):
+            p = Vector((co.x, co.y, co.z))
+            for normal, dist in planes:
+                over = p.dot(normal) - dist
+                if over > 0:
+                    p -= normal * (over * 0.92)
+            # Pinch upper Z slightly into a sharp ridge spine along X.
+            if p.z > 0.1:
+                p.y *= max(0.38, 1.0 - 0.48 * p.z)
+            return Vector((p.x * scales[0], p.y * scales[1], max(p.z * scales[2], -scales[2] * .62) + scales[2] * .56))
         for face in bm.faces:
-            points=[]
-            for vertex in face.verts:
-                x,y,z = vertex.co
-                perturb = 1+.12*math.sin(x*3+seed)+.10*math.cos(y*4-seed)+.07*math.sin(z*5+seed*.4)
-                scales = [(6,5,4.5),(7,4,3),(5,5.5,6),(9,4.5,3.7)][variant]
-                points.append(Vector((x*scales[0]*perturb,y*scales[1]*perturb,max(z*scales[2]*perturb,-scales[2]*.65)+scales[2]*.6)))
-            normal = (points[1]-points[0]).cross(points[2]-points[0]).normalized()
+            points = [sculpt(v.co) for v in face.verts]
+            e1, e2 = points[1] - points[0], points[2] - points[0]
+            cross = e1.cross(e2)
+            normal = cross.normalized() if cross.length > 1e-6 else Vector((0, 0, 1))
             def coords(p):
-                return (p.x/7,p.y/7) if abs(normal.z)>.65 else ((p.y/7,p.z/7) if abs(normal.x)>abs(normal.y) else (p.x/7,p.z/7))
-            geo.face(points,[coords(p) for p in points],'Stone',(.86,.88,.85,1))
+                return (p.x/6.5, p.y/6.5) if abs(normal.z) > .65 else ((p.y/6.5, p.z/6.5) if abs(normal.x) > abs(normal.y) else (p.x/6.5, p.z/6.5))
+            z_avg = sum(p.z for p in points) / len(points)
+            sun = max(-0.32, min(0.34, normal.x * -0.42 + normal.y * -0.35 + normal.z * 0.58))
+            tone = max(0.38, min(0.96, 0.72 + sun * 0.44 + (0.08 if normal.z > 0.55 else (-0.14 if normal.z < -0.1 else 0.0))))
+            if z_avg < 0.2:
+                tone *= 0.78
+            geo.face(points, [coords(p) for p in points], 'Stone', (min(0.98, tone * 1.02), tone, tone * 0.94, 1))
         bm.free()
     else:
         segments = 8 if far else 16
-        rings = [(-3,1),(0,1.02),(5,.97),(5.3,1.02),(10,.94),(10.3,.99),(16,.90)]
+        # Chunky stepped cliff buttress (no curved banana thin blades): solid rock depth + angular dogleg facets.
+        rings = [(-3.4, 1.08, 0.0), (0.0, 1.05, 0.0), (4.6, 0.94, 0.3), (5.2, 1.02, 0.25),
+                 (9.8, 0.86, 0.65), (10.5, 0.94, 0.6), (16.2, 0.66, 1.1)]
         if far:
-            rings = [rings[i] for i in [0,1,3,5,6]]
-        vertices=[]
-        for ring,(z,scale) in enumerate(rings):
+            rings = [rings[i] for i in [0, 1, 3, 5, 6]]
+        buttress = [rng.uniform(0.80, 1.18) for _ in range(16)]
+        crest_jag = [rng.uniform(-1.7, 2.0) for _ in range(16)]
+        vertices = []
+        for ring, (z, scale, lean) in enumerate(rings):
+            t = max(0.0, z / 16.2)
             for k in range(segments):
-                angle = math.tau*k/segments
-                c,s = math.cos(angle),math.sin(angle)
-                x = math.copysign(abs(c)**.55,c)*(14+variant*1.2)*scale
-                y = math.copysign(abs(s)**.6,s)*(4+variant*.4)*scale
-                y += math.sin(x*.4+seed)*.7
+                j = k * (16 // segments)
+                angle = math.tau * j / 16
+                c, s = math.cos(angle), math.sin(angle)
+                rib = buttress[j] * (1.0 + 0.11 * (1.0 - 2.0 * abs(math.sin(angle * 3 + seed))))
+                x = math.copysign(abs(c) ** .68, c) * (13.5 + variant * 1.3) * scale * rib
+                scarp = 0.78 if s > 0 else 1.15
+                y = math.copysign(abs(s) ** .72, s) * (7.2 + variant * .65) * scale * scarp * (1.0 - 0.24 * t) + lean
                 if variant == 1:
-                    y += .025*x*x
+                    y += (2.2 - 2.6 * abs(x) / 14.0)  # Angular chevron prow instead of a curved banana fin!
                 elif variant == 2:
-                    y += max(0,1-abs(x)/10)*4
+                    y += max(0.0, 1.0 - abs(x - 2.5) / 9.0) * 3.2
                 elif variant == 3:
-                    x += z*.25
-                vertices.append(Vector((x,y,z+math.sin(angle*3+seed)*min(1,z/8))))
-        polygons=[]
-        for ring in range(len(rings)-1):
+                    x += z * .18
+                zf = z + (crest_jag[j] * (t ** 1.15)) + (1.1 - 1.5 * abs(c)) * (t ** 1.4)
+                vertices.append(Vector((x, y, zf)))
+        polygons = []
+        for ring in range(len(rings) - 1):
             for k in range(segments):
-                a=ring*segments+k
-                b=ring*segments+(k+1)%segments
-                polygons.append([a,b,b+segments,a+segments])
-        polygons.extend([list(reversed(range(segments))),[(len(rings)-1)*segments+k for k in range(segments)]])
+                a = ring * segments + k
+                b = ring * segments + (k + 1) % segments
+                polygons.append([a, b, b + segments, a + segments])
+        polygons.append(list(reversed(range(segments))))
+        # Triangulate the top cap along the long X ridge spine instead of one curved 16-gon!
+        top = (len(rings) - 1) * segments
+        for k in range(segments // 2 - 1):
+            a, b = top + k, top + k + 1
+            c_idx, d_idx = top + (segments - 1 - k), top + (segments - 2 - k)
+            if a == d_idx or b == c_idx:
+                break
+            polygons.append([a, b, d_idx, c_idx] if b != d_idx else [a, b, c_idx])
+        polygons.append([top + segments // 2 - 1, top + segments // 2, top + segments // 2 + 1])
+        polygons.append([top, top + segments - 1, top + 1])
         for polygon in polygons:
-            points=[vertices[i] for i in polygon]
-            n=(points[1]-points[0]).cross(points[2]-points[0]).normalized()
-            coords=[(p.x/8,p.y/8) if abs(n.z)>.65 else ((p.y/8,p.z/8) if abs(n.x)>abs(n.y) else (p.x/8,p.z/8)) for p in points]
-            geo.face(points,coords,'Stone',(.85,.87,.84,1))
+            points = [vertices[i] for i in polygon]
+            cross = (points[1] - points[0]).cross(points[2] - points[0])
+            n = cross.normalized() if cross.length > 1e-6 else Vector((0, 0, 1))
+            coords = [(p.x/7.5, p.y/7.5) if abs(n.z) > .65 else ((p.y/7.5, p.z/7.5) if abs(n.x) > abs(n.y) else (p.x/7.5, p.z/7.5)) for p in points]
+            z_avg = sum(p.z for p in points) / len(points)
+            sun = max(-0.35, min(0.35, n.x * -0.38 + n.y * -0.45 + n.z * 0.55))
+            strata = 0.06 * math.sin(z_avg * 1.7 + variant)
+            tone = max(0.34, min(0.95, 0.68 + sun * 0.44 + strata + (0.12 if z_avg > 11.0 else 0.0) + (-0.15 if n.z < -0.08 else 0.0)))
+            if z_avg < -0.3:
+                tone *= 0.72
+            geo.face(points, coords, 'Stone', (min(0.98, tone * 1.03), tone, tone * 0.93, 1))
     return geo
 
 
@@ -383,11 +433,12 @@ for obj in bpy.context.selected_objects:
 for obj in all_objects:
     obj.select_set(True)
 bpy.context.view_layer.objects.active=all_objects[0]
-for area in bpy.context.screen.areas:
-    if area.type=='VIEW_3D':
-        area.spaces.active.shading.type='MATERIAL'
-        area.spaces.active.region_3d.view_location=Vector((80,80,7))
-        area.spaces.active.region_3d.view_distance=210
+if bpy.context.screen:
+    for area in bpy.context.screen.areas:
+        if area.type=='VIEW_3D':
+            area.spaces.active.shading.type='MATERIAL'
+            area.spaces.active.region_3d.view_location=Vector((80,80,7))
+            area.spaces.active.region_3d.view_distance=210
 (DEST/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
 bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'art_source/terrain/scenery_library.blend'))
 result={'blend':bpy.data.filepath,'assets':len(specs),'triangles':{a['id']:{k:v['triangles'] for k,v in a['lods'].items()} for a in manifest['assets']},

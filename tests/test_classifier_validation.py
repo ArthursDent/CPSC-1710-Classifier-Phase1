@@ -1,5 +1,7 @@
 """Offline unit & leakage-contract tests for validate_classifiers.py (pure numpy + PIL)."""
 import importlib.util
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import sys
@@ -18,6 +20,8 @@ spec_c.loader.exec_module(comparison)
 spec_v = importlib.util.spec_from_file_location("validator", TOOLS / "validate_classifiers.py")
 validator = importlib.util.module_from_spec(spec_v)
 spec_v.loader.exec_module(validator)
+
+import compare_origins as origins
 
 
 def make_record(step, model, side="red", aggressive=True):
@@ -73,6 +77,114 @@ def write_match(root: Path, name: str, condition: str, seed: int, records, colle
 
 
 class ClassifierValidationTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec('torch'), 'Use neural-practice venv for transfer checks')
+    def test_sc2_classifier_transfer_is_causal_and_preserves_target_initialization(self):
+        import torch
+        sys.path.insert(0, str(TOOLS.parents[1] / 'experiments/neural-network-practice'))
+        import sc2_classifier as transfer
+        torch.set_num_threads(2)
+        torch.manual_seed(4)
+        original = transfer.practice.SmallTransformerClassifier(7, 4, 12).eval()
+        torch.manual_seed(4)
+        model = transfer.TransferClassifier(7, 4, 12, 28).eval()
+        x = torch.randn(3, 12, 7)
+        mask = torch.ones((3, 12), dtype=torch.bool)
+        torch.testing.assert_close(original(x, mask), model(x, mask), rtol=0, atol=0)
+        source = torch.randn(6, 9, 28)
+        source_mask = torch.ones((6, 9), dtype=torch.bool)
+        changed = source.clone()
+        changed[:, 5:] += 1000
+        torch.testing.assert_close(model.source_logits(source, source_mask)[:, :5],
+                                   model.source_logits(changed, source_mask)[:, :5])
+        initial = {k: v.clone() for k, v in model.state_dict().items()}
+        part = {'x': source, 'mask': source_mask, 'y': torch.rand(6, 9, 9).round()}
+        with redirect_stdout(io.StringIO()):
+            transfer.pretrain(model, {'train': part, 'dev': part}, 1, 3, 0)
+        self.assertFalse(torch.equal(initial['encoder.layers.0.self_attn.in_proj_weight'],
+                                     model.state_dict()['encoder.layers.0.self_attn.in_proj_weight']))
+        for key, value in initial.items():
+            if key.startswith(('input_projection.', 'classifier.', 'cls_token')):
+                torch.testing.assert_close(value, model.state_dict()[key], rtol=0, atol=0)
+        import evaluate_sc2_classifier as frozen_test
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            checkpoint = directory/'scratch-seed0.pt'
+            saved = {'state_dict': model.state_dict(), 'classes': ['a', 'b', 'c', 'd'],
+                     'input_dim': 7, 'max_steps': 12, 'sc2_dim': 28}
+            torch.save(saved, checkpoint)
+            before = checkpoint.read_bytes()
+            with torch.inference_mode():
+                labels = model(x, mask).argmax(-1).numpy()
+            part = {'sequence': x, 'mask': mask, 'y': labels,
+                    'windows': [{'run_id': str(i), 'group': 'g'} for i in range(3)]}
+            with redirect_stdout(io.StringIO()):
+                result, hashes = frozen_test.evaluate_checkpoints(directory, ['scratch-seed0'], part, saved['classes'])
+            self.assertEqual(result['scratch-seed0']['window']['accuracy'], 1.0)
+            self.assertEqual(checkpoint.read_bytes(), before)
+            self.assertEqual(hashes['scratch-seed0'], transfer.fingerprint(checkpoint))
+            with self.assertRaisesRegex(ValueError, 'class order'):
+                frozen_test.evaluate_checkpoints(directory, ['scratch-seed0'], part, list(reversed(saved['classes'])))
+
+    def test_origin_comparison_normal_entry_point_and_saved_predictions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            match_ids = []
+            labels = list(origins.ORIGINS)
+            groups = []
+            for seed, partition in [(1, 'train'), (2, 'dev'), (3, 'test')]:
+                groups.append({'group': 'cond', 'seed': seed, 'partition': partition})
+                for i, label in enumerate(labels):
+                    name = f'm-{seed}-{i}'
+                    write_match(root/'matches', name, 'cond', seed,
+                                [make_record(step, label, 'blue', origins.ORIGINS[label] == 'US')
+                                 for step in range(9)])
+                    match_ids.append(name)
+            comparison.prepare(root/'matches', match_ids, root/'export', window=6, stride=3)
+            plan = {'groups': groups}
+            (root/'plan.json').write_text(json.dumps(plan))
+            dataset = validator.load_datasets([root/'export'])
+            data, scaler, cols = origins.prepare(dataset, plan)
+            # Excluded test values must never influence either scaling or fitting.
+            for row in dataset['baseline_rows']:
+                if row['group'] == 'cond-seed3':
+                    for col in cols:
+                        row[col] = 'nan'
+            _, other_scaler, _ = origins.prepare(dataset, plan)
+            np.testing.assert_array_equal(scaler.mean_, other_scaler.mean_)
+            with redirect_stdout(io.StringIO()):
+                report = origins.run(root/'export', root/'plan.json', root/'out')
+            self.assertFalse(report['test_evaluated'])
+            self.assertEqual(set(report['partitions']), {'train', 'dev'})
+            self.assertGreater(report['scores']['dev']['classifier']['run']['balanced_accuracy'], .9)
+            saved = np.load(root/'out/classifier.npz', allow_pickle=False)
+            probs = validator.predict_softmax_linear(data['dev']['x'], saved['W'], saved['b'])
+            self.assertEqual(probs.shape, (8, 2))
+            self.assertEqual(saved['classes'].tolist(), ['China', 'US'])
+            np.testing.assert_array_equal(saved['mean'], scaler.mean_)
+            saved.close()
+            # A corrupted plan/export must not allow the same decision into both partitions.
+            a = next(w for w in dataset['windows'] if w['group'] == 'cond-seed1')
+            b = next(w for w in dataset['windows'] if w['group'] == 'cond-seed2')
+            b['sample_ids'][0] = a['sample_ids'][0]
+            with self.assertRaisesRegex(ValueError, 'leakage: sample_ids'):
+                origins.prepare(dataset, plan)
+
+    def test_origin_weights_balance_classes_models_and_runs(self):
+        windows = []
+        for i, label in enumerate(origins.ORIGINS):
+            for run in range(i+1):
+                for step in range(run+2):
+                    windows.append({'label': label, 'run_id': f'{i}-{run}'})
+        weights = origins.balanced_weights(windows)
+        mass = {c: sum(w for row, w in zip(windows, weights) if origins.ORIGINS[row['label']] == c)
+                for c in origins.CLASSES}
+        self.assertAlmostEqual(mass['China'], mass['US'])
+        china = [sum(w for row, w in zip(windows, weights) if row['label'] == label)
+                 for label in origins.ORIGINS if origins.ORIGINS[label] == 'China']
+        np.testing.assert_allclose(china, [china[0]]*3)
+        with self.assertRaisesRegex(KeyError, 'unknown'):
+            origins.balanced_weights([{'label': 'unknown', 'run_id': 'r'}])
+
     def test_end_to_end_four_models_group_disjoint_cv(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

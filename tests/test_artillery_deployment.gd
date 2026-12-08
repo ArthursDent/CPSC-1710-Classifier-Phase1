@@ -89,6 +89,21 @@ func run() -> void:
 	commander.phase = "start"
 	check(not commander.decide(seen,{}, {"events":[]}).orders.any(func(o): return o.type == "lay_guns"),"Scripted commander leaves an ongoing deployment alone")
 
+	var fronts = load("res://campaign/commander/fronts_strategy.gd").new()
+	var lone := {"id":"lone","role":"artillery","position":P,"moving":false,"fire_range":200.0}
+	var view := {"objectives":[{"id":"outpost:x","position":P+Vector2(500,0)}],"own":{"units":[lone]},"reports":[],"contacts":[]}
+	var support: Array = []
+	fronts._support(view,{"orders":[]},support)
+	check(support.is_empty(),"A gun with nobody ahead of it stays put")
+	view.own.units.append({"id":"screen","role":"combat","position":P+Vector2(400,0)})
+	fronts._support(view,{"orders":[]},support)
+	check(support.any(func(o): return o.type == "attack_objective" and o.units == ["lone"]),"A screened gun moves up")
+	check(commander._scout_pick([{"id":"a","product":"abrams"},{"id":"i","product":"infantry"}]).id == "i","Infantry scouts ahead of armor")
+
+	fronts.personality.mix = {"infantry":6}
+	var shop := {"infantry":50.0,"abrams":350.0}
+	check(fronts._gap({"infantry":6},shop,{}) == "infantry" and fronts._gap({"infantry":30},shop,{}) == "abrams","Every script adds other arms once its own mix is filled")
+
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(game)
 	current_scene = game
@@ -155,6 +170,18 @@ func run() -> void:
 	check(gun.gun_action == "recover" and is_equal_approx(gun.gun_deployment,0.5),"Recovery progress survives save")
 	advance(0.25)
 	check(gun.gun_deployment == 0.0 and gun.gun_action == "","Recovery completes packed")
+	var rifle: Dictionary = f._units[observer]
+	rifle.position = P
+	f._enemies[enemy].position = P+Vector2(20,0)
+	rifle["attack_move"] = true
+	f._assign_route(rifle,P+Vector2(120,0))
+	advance(1.0)
+	var halted: Vector2 = rifle.position
+	advance(1.0)
+	check(rifle.position == halted and rifle.destination != null,"An attacking formation halts while it has a target")
+	f._enemies.clear()
+	advance(2.0)
+	check(rifle.position != halted,"It moves on once the target is gone")
 	state.version = 39
 	check(Save.restore(game,state).contains("not supported"),"Previous development saves rejected")
 	game.free()
