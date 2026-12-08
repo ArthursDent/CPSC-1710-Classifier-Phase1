@@ -57,9 +57,12 @@ func sight_height_cache_case() -> void:
 			var expected := uncached_sight(field,start,target)
 			if not expected: blocked += 1
 			check(field.clear_sight(start,target) == expected and field.clear_sight(start,target) == expected,"Cached sight matches exact terrain sampling on cold/repeated rays")
-		check(field._sight_height_generation == Map.generation,"Sight samples follow the current map generation")
-		for point: Vector2 in field._sight_heights:
-			check(field._sight_heights[point] == Map.height_at(point),"Reconfigured terrain never retains an old height")
+		check(field._sight_generation == Map.generation,"Sight rays follow the current map generation")
+		# The C# kernel repeats the map's relief: off the mountains it must equal the GDScript hill/grid values.
+		for i in 200:
+			var at := Vector2(rng.randf_range(0,2400),rng.randf_range(0,1440))
+			if Map.kind_at(at) == "Mountain": continue
+			if not fronts: check(is_equal_approx(Map.height_at(at*Map.METRES_PER_UNIT),Map.hill_strength(at)*15.0),"Kernel hill relief matches the map's hills")
 	check(blocked > 0,"Parity rays include blocked terrain")
 	# Even a warmed clear ray must still test a newly built wall.
 	var a := Vector2(100,100)
@@ -67,16 +70,16 @@ func sight_height_cache_case() -> void:
 	var expected := field.clear_sight(a,b)
 	var key := Field.fine_key(a.lerp(b,0.5))
 	field.structures[key] = "wall"
-	check(not field.clear_sight(a,b),"Height cache never caches wall visibility")
+	check(not field.clear_sight(a,b),"Ray cache never caches wall visibility")
 	field.structures.erase(key)
 	check(field.clear_sight(a,b) == expected,"Removing a wall restores the terrain-only sight result")
 	Map.configure(true,true)
 	# Seed the capacity boundary directly so this check does not trace 50,000 rays.
-	field._sight_heights.clear()
-	field._sight_height_generation = Map.generation
-	for i in Field.SIGHT_HEIGHT_CACHE_MAX: field._sight_heights[Vector2(i,-1)] = 0.0
+	field._sight_rays.clear()
+	field._sight_generation = Map.generation
+	for i in Field.SIGHT_RAY_CACHE_MAX: field._sight_rays[Vector4(i,-1,0,0)] = true
 	field.clear_sight(Vector2.ZERO,Vector2.ZERO)
-	check(field._sight_heights.size() <= Field.SIGHT_HEIGHT_CACHE_MAX,"Moving sight rays have a bounded height cache")
+	check(field._sight_rays.size() <= Field.SIGHT_RAY_CACHE_MAX,"Moving sight rays have a bounded cache")
 	Map.configure(false)
 
 # Exact building and snapped defensive-work footprints respect all three 50m flag circles without rejecting clear footprints.

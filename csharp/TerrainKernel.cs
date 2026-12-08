@@ -1,0 +1,168 @@
+using System;
+using Godot;
+
+// Terrain height and line-of-sight rays for the two-site/Fronts maps (shared/two_site_map.gd loads it per map).
+// Matches the GDScript this replaced to within the last bits of sin/pow (.NET links another maths library): Vector2 maths is single precision, while anything
+// GDScript did on a lone float or a vector component is double. Keep the casts where they are.
+public partial class TerrainKernel : RefCounted
+{
+    private const int Sides = 48;
+    private const int Ravine = 255;
+
+    private float _unit;
+    private double _unitExact;
+    private Vector2 _translation;
+    private Rect2[] _boxes;
+    private Vector2[] _polys; // Sides vertices per mountain.
+    private Vector2[] _centres, _radii;
+    private double[] _extents; // cx, cy, rx, ry in layout metres, four per mountain.
+    private Vector2[] _hills; // Centre, radii pairs.
+    private float[] _grid; // Fronts height grid; empty on the other map.
+    private int _width, _height;
+    private float _cell;
+
+    public void Load(double metresPerUnit, Vector2 translation, Vector2[] boxes, Vector2[] polys, Vector2[] centres,
+        Vector2[] radii, double[] extents, Vector2[] hills, float[] grid, Vector2I gridSize, double cellMetres)
+    {
+        _unitExact = metresPerUnit;
+        _unit = (float)metresPerUnit;
+        _translation = translation;
+        _boxes = new Rect2[boxes.Length / 2];
+        for (int i = 0; i < _boxes.Length; i++) _boxes[i] = new Rect2(boxes[i * 2], boxes[i * 2 + 1]);
+        _polys = polys;
+        _centres = centres;
+        _radii = radii;
+        _extents = extents;
+        _hills = hills;
+        _grid = grid;
+        _width = gridSize.X;
+        _height = gridSize.Y;
+        _cell = (float)cellMetres;
+    }
+
+    // Runtime rendered metres, already translated; output height is metres.
+    public double HeightAt(Vector2 metres)
+    {
+        Vector2 at = metres / _unit;
+        double relief = _grid.Length > 0 ? GridSample(metres) : HillStrength(at) * 15.0;
+        for (int i = 0; i < _boxes.Length; i++)
+        {
+            if (!_boxes[i].HasPoint(at)) continue;
+            double edge = MountainEdge(i, at);
+            if (edge < 0.0) continue;
+            double cx = _extents[i * 4], cy = _extents[i * 4 + 1], rx = _extents[i * 4 + 2], ry = _extents[i * 4 + 3];
+            Vector2 lm = metres - _translation;
+            double sx = Math.Abs(lm.X - 1415.0);
+            double sy = Math.Abs(lm.Y - 1750.0);
+            double outX = (lm.X - cx) * (cx >= 1415.0 ? 1.0 : -1.0);
+            double outY = (lm.Y - cy) * (cy >= 1750.0 ? 1.0 : -1.0);
+            if (rx > 400.0)
+            {
+                // Sharp E-W arête spine with ribbed lateral spurs and serrated peaks (no flat plateau).
+                double spineY = 18.0 * Math.Sin(sx * 0.011 + sy * 0.003);
+                double spine = Math.Abs(outY - spineY);
+                double wall = Math.Pow(Math.Clamp(edge / 112.0, 0.0, 1.0), 0.80);
+                double peak = 1.0 - 0.36 * Math.Clamp(spine / Math.Max(ry, 1.0), 0.0, 1.0);
+                double spurs = 1.0 + 0.20 * (0.55 - Math.Abs(Math.Sin(sx * 0.028 + outY * 0.013))) * Math.Clamp(edge / 32.0, 0.0, 1.0);
+                double crags = 92.0 + 22.0 * (1.0 - Math.Abs(Math.Sin(sx * 0.013 + 0.4))) + 9.0 * (0.5 - Math.Abs(Math.Sin(sx * 0.047 + sy * 0.031)));
+                relief = Math.Max(relief, wall * peak * spurs * crags);
+            }
+            else
+            {
+                double crag = new Vector2((float)((outX - 14.0) * 0.75), (float)(outY + 10.0 * Math.Sin(sx * 0.03))).Length();
+                double wall = Math.Pow(Math.Clamp(edge / 70.0, 0.0, 1.0), 0.84);
+                double peak = 1.0 - 0.40 * Math.Clamp(crag / 120.0, 0.0, 1.0);
+                double spurs = 1.0 + 0.20 * (0.55 - Math.Abs(Math.Sin(sx * 0.041 - sy * 0.037))) * Math.Clamp(edge / 20.0, 0.0, 1.0);
+                relief = Math.Max(relief, wall * peak * spurs * 76.0);
+            }
+        }
+        return relief;
+    }
+
+    // Terrain only, eye height 1.7 m at both ends, sampled every 5 m. Map units.
+    public bool ClearRay(Vector2 start, Vector2 target)
+    {
+        double a = HeightAt(start * _unit) + 1.7;
+        double b = HeightAt(target * _unit) + 1.7;
+        int steps = Math.Max(1, (int)Math.Ceiling(start.DistanceTo(target) * _unitExact / 5.0));
+        for (int i = 1; i < steps; i++)
+        {
+            double fraction = (double)i / steps;
+            if (HeightAt(start.Lerp(target, (float)fraction) * _unit) > Lerp(a, b, fraction)) return false;
+        }
+        return true;
+    }
+
+    private static double Lerp(double from, double to, double weight) => from + (to - from) * weight;
+
+    // Bilinear sample of the Fronts grid at runtime metres.
+    private double GridSample(Vector2 metres)
+    {
+        Vector2 at = metres / _cell - new Vector2(0.5f, 0.5f);
+        int x0 = Math.Clamp((int)Math.Floor(at.X), 0, _width - 1);
+        int y0 = Math.Clamp((int)Math.Floor(at.Y), 0, _height - 1);
+        int x1 = Math.Min(x0 + 1, _width - 1);
+        int y1 = Math.Min(y0 + 1, _height - 1);
+        Vector2 t = (at - new Vector2(x0, y0)).Clamp(Vector2.Zero, Vector2.One);
+        int row0 = y0 * _width, row1 = y1 * _width;
+        return Lerp(Lerp(_grid[row0 + x0], _grid[row0 + x1], t.X), Lerp(_grid[row1 + x0], _grid[row1 + x1], t.X), t.Y);
+    }
+
+    // Same shape as two_site_map.gd::hill_strength, which still decides hill cover.
+    private double HillStrength(Vector2 at)
+    {
+        double best = 0.0;
+        for (int i = 0; i < _hills.Length; i += 2)
+        {
+            Vector2 offset = (at - _hills[i]) / _hills[i + 1];
+            double ax = Math.Abs(offset.X);
+            double ay = Math.Abs(offset.Y);
+            double lobe = 1.0 - 0.13 * Math.Abs(Math.Sin((ax * 2.3 - ay * 1.9) * Math.PI)) - 0.06 * Math.Abs(Math.Sin((ax + ay * 2.7) * Math.PI));
+            double r = offset.Length() / lobe;
+            if (r >= 1.0) continue;
+            double spine = new Vector2((float)(ax * 1.18), (float)(Math.Max(0.0, ay - 0.36) / 0.64)).Length();
+            double spur = 1.0 + 0.14 * (0.5 - Math.Abs(Math.Sin(ay * 9.5))) * Smooth(0.08, 0.35, ax) * (1.0 - Smooth(0.65, 0.95, r));
+            best = Math.Max(best, Math.Clamp((1.0 - Math.Min(spine, 1.0) * 0.68) * (1.0 - Math.Pow(r, 1.45)) * spur, 0.0, 1.0));
+        }
+        return best;
+    }
+
+    private static double Smooth(double from, double to, double value)
+    {
+        double s = Math.Clamp((value - from) / (to - from), 0.0, 1.0);
+        return s * s * (3.0 - 2.0 * s);
+    }
+
+    // Star-shaped polar wedge lookup on the mountain polygon: below 0 outside, else edge distance in metres.
+    private double MountainEdge(int index, Vector2 at)
+    {
+        Vector2 centre = _centres[index], radii = _radii[index];
+        Vector2 r = at - centre;
+        int first = index * Sides;
+        if (r.LengthSquared() < 1e-8) return Math.Min((double)radii.X, radii.Y) * _unitExact;
+        double phi = Math.Atan2((double)r.Y / radii.Y, (double)r.X / radii.X) % Math.Tau;
+        if (phi < 0.0) phi += Math.Tau;
+        int k0 = (int)(phi / Math.Tau * Sides) % Sides;
+        bool inside = false;
+        foreach (int dk in stackalloc[] { 0, -1, 1, -2, 2 })
+        {
+            int k = (k0 + dk + Sides) % Sides;
+            Vector2 a = _polys[first + k] - centre;
+            Vector2 b = _polys[first + (k + 1) % Sides] - centre;
+            if (a.Cross(r) >= -1e-5 && r.Cross(b) >= -1e-5)
+            {
+                if ((b - a).Cross(r - a) < 0.0) return -1.0;
+                inside = true;
+                break;
+            }
+        }
+        if (!inside && !Geometry2D.IsPointInPolygon(at, _polys.AsSpan(first, Sides).ToArray())) return -1.0;
+        double best = double.PositiveInfinity;
+        for (int dk = -3; dk < 4; dk++)
+        {
+            int k = (k0 + dk + Sides) % Sides;
+            best = Math.Min(best, at.DistanceTo(Geometry2D.GetClosestPointToSegment(at, _polys[first + k], _polys[first + (k + 1) % Sides])));
+        }
+        return best * _unitExact;
+    }
+}

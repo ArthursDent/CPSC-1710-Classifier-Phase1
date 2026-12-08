@@ -374,11 +374,11 @@ func _elevation_case() -> void:
 	gun.position = high
 	enemy.position = low
 	check(game.hover_text(gun).contains("Elevation:"),"Normal world hover explains elevation")
-	check(not f.field._sight_heights.is_empty() and f.field._sight_height_generation == Map.generation,"Normal Fronts combat populates current terrain sight samples")
+	check(not f.field._sight_rays.is_empty() and f.field._sight_generation == Map.generation,"Normal Fronts combat populates current terrain sight rays")
 	var generation_before := Map.generation
 	var saved := Save.snapshot(game)
 	check(Save.restore(game,saved) == "" and Save.VERSION >= 115,"Elevation build saves and restores through normal world state")
-	check(Map.generation != generation_before and f.field._sight_height_generation == Map.generation,"World load rebuilds sight samples for the new map generation")
+	check(Map.generation != generation_before and f.field._sight_generation == Map.generation,"World load rebuilds sight samples for the new map generation")
 	if "render" in OS.get_cmdline_user_args():
 		game.focus = World.to_metres(high)
 		game.altitude = 350.0

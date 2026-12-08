@@ -29,7 +29,7 @@ From `planning/M1.md` (GTX 1650, `gl_compatibility`, Combined Arms):
 | Slice | Goal | Status | Owner Files | Key Metric / Check |
 | :--- | :--- | :--- | :--- | :--- |
 | **1A** | Godot 4.7 .NET setup + build/test parity | `done` 2026-12-08: 213 suites on .NET (212 in the full run, 1 fixed and rerun) | `project.godot`, `*.csproj`, `tools/run_regression.py` | 213/213 regression passes on Godot .NET binary; `addons/terrain_3d` loads cleanly |
-| **1B** | C# Terrain height & LOS kernel | `pending` | `shared/two_site_map.gd`, `campaign/battlefield.gd`, `csharp/TerrainKernel.cs` | Zero state/RNG/height diff vs GDScript; `clear_sight` + `height_at` ≥ 5x faster |
+| **1B** | C# Terrain height & LOS kernel | `done` 2026-12-08: sight rays ~9-11x faster; single `height_at` calls only 2.3-3.5x (call overhead); state/RNG/shot hashes identical over 200 s; some heights differ by ≤ 3e-14 m (different maths library); no batch API | `shared/two_site_map.gd`, `campaign/battlefield.gd`, `csharp/TerrainKernel.cs` | Zero state/RNG/height diff vs GDScript; `clear_sight` + `height_at` ≥ 5x faster |
 | **1C** | C# Combat & observation solver | `pending` | `campaign/forces_core.gd`, `csharp/CombatKernel.cs` | Zero state/RNG/shot diff; developed `physics` ≤ 6 ms/tick |
 | **1D** | C# MultiMesh buffer packer | `pending` | `world/infantry_crowd.gd`, `world/unit_underlay.gd`, `csharp/CrowdPacker.cs` | `_sync_units` ≤ 4 ms/frame; visual parity screenshot |
 | **1E** | ACES tonemapping, Sky IBL, HDR Bloom & renderer check | `pending` | `world/world.gd`, `project.godot` | A/B benchmark `gl_compatibility` vs `mobile` vs `forward_plus` on GTX 1650; GPU ≤ 10 ms |

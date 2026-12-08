@@ -31,6 +31,7 @@ const TERRAIN_CACHE_MAX := 50000
 static var _fronts_terrain: Dictionary = {}
 static var _grid_height := PackedFloat32Array()
 static var _grid_kind := PackedByteArray()
+static var _kernel = preload("res://csharp/TerrainKernel.cs").new() # Heights and sight rays.
 const RAVINE := 255
 
 static func configure(value: bool, fronts_start := false) -> void:
@@ -66,8 +67,8 @@ static func fronts_terrain() -> Dictionary:
 		_grid_kind = bytes.slice(cells*4)
 	return _fronts_terrain
 
-# Bilinear sample of the fronts grid at runtime metres; `kind` samples hill strength (ravines count as none).
-static func _grid_sample(metres: Vector2, kind := false) -> float:
+# Bilinear hill strength of the fronts grid at runtime metres (ravines count as none).
+static func _grid_hill(metres: Vector2) -> float:
 	var info := fronts_terrain()
 	var size := Vector2i(int(info.size[0]),int(info.size[1]))
 	var at := metres/float(info.cell_m)-Vector2(0.5,0.5)
@@ -76,11 +77,8 @@ static func _grid_sample(metres: Vector2, kind := false) -> float:
 	var x1 := mini(x0+1,size.x-1)
 	var y1 := mini(y0+1,size.y-1)
 	var t := (at-Vector2(x0,y0)).clamp(Vector2.ZERO,Vector2.ONE)
-	# No temporary arrays: this runs for every uncached terrain height.
 	var row0 := y0*size.x
 	var row1 := y1*size.x
-	if not kind:
-		return lerpf(lerpf(_grid_height[row0+x0],_grid_height[row0+x1],t.x),lerpf(_grid_height[row1+x0],_grid_height[row1+x1],t.x),t.y)
 	var a := _grid_kind[row0+x0]
 	var b := _grid_kind[row0+x1]
 	var c := _grid_kind[row1+x0]
@@ -201,6 +199,26 @@ static func _prepare() -> void:
 			_woods.append(_ellipse(wood))
 			_wood_ellipses.append([point(wood.center),Vector2(wood.radii[0],wood.radii[1])/METRES_PER_UNIT])
 	_prepare_drawn_woods(placement)
+	_load_kernel()
+
+static func _load_kernel() -> void:
+	var boxes := PackedVector2Array()
+	for box: Rect2 in _mountain_boxes: boxes.append_array([box.position,box.size])
+	var polys := PackedVector2Array()
+	for poly: PackedVector2Array in _mountain_polys: polys.append_array(poly)
+	var centres := PackedVector2Array()
+	var radii := PackedVector2Array()
+	var extents := PackedFloat64Array()
+	for meta: Array in _mountain_meta:
+		extents.append_array(meta.slice(0,4))
+		centres.append(meta[4])
+		radii.append(meta[5])
+	var ellipses := PackedVector2Array()
+	for ellipse: Array in _hill_ellipses: ellipses.append_array(ellipse)
+	var info: Dictionary = fronts_terrain() if fronts else {}
+	_kernel.Load(METRES_PER_UNIT,TRANSLATION,boxes,polys,centres,radii,extents,ellipses,
+		_grid_height if fronts else PackedFloat32Array(),Vector2i(int(info.size[0]),int(info.size[1])) if fronts else Vector2i.ZERO,
+		float(info.get("cell_m",1.0)))
 
 static func _rect(extent: Array) -> Rect2:
 	var from := point([extent[0],extent[1]])
@@ -285,47 +303,35 @@ static func woods() -> Array:
 	_prepare()
 	return _woods
 
-# Fast star-shaped polar wedge lookup on the 48-vertex mountain polygon (<0 when outside, >=0 edge distance in metres).
-static func _mountain_edge_m(index: int, at: Vector2, need_distance := false) -> float:
-	if not _mountain_boxes[index].has_point(at): return -1.0
+# Fast star-shaped polar wedge lookup on the 48-vertex mountain polygon.
+static func _in_mountain(index: int, at: Vector2) -> bool:
 	var meta: Array = _mountain_meta[index]
 	var centre: Vector2 = meta[4]
 	var radii: Vector2 = meta[5]
 	var r := at-centre
 	var poly := _mountain_polys[index]
-	if r.length_squared() < 1e-8:
-		return minf(radii.x,radii.y)*METRES_PER_UNIT
+	if r.length_squared() < 1e-8: return true
 	var phi := fposmod(atan2(r.y/radii.y,r.x/radii.x),TAU)
 	var k0 := int(phi/TAU*48.0)%48
-	var inside := false
 	for dk: int in [0,-1,1,-2,2]:
 		var k := posmod(k0+dk,48)
 		var a := poly[k]-centre
 		var b := poly[(k+1)%48]-centre
 		if a.cross(r) >= -1e-5 and r.cross(b) >= -1e-5:
-			if (b-a).cross(r-a) < 0.0: return -1.0
-			inside = true
-			break
-	if not inside:
-		if not Geometry2D.is_point_in_polygon(at,poly): return -1.0
-	if not need_distance: return 0.0
-	var best := INF
-	for dk in range(-3,4):
-		var k := posmod(k0+dk,48)
-		best = minf(best,at.distance_to(Geometry2D.get_closest_point_to_segment(at,poly[k],poly[(k+1)%48])))
-	return best*METRES_PER_UNIT
+			return (b-a).cross(r-a) >= 0.0
+	return Geometry2D.is_point_in_polygon(at,poly)
 
 static func kind_at(at: Vector2) -> String:
 	_prepare()
 	for i in _mountain_boxes.size():
-		if _mountain_boxes[i].has_point(at) and _mountain_edge_m(i,at,false) >= 0.0: return "Mountain"
+		if _mountain_boxes[i].has_point(at) and _in_mountain(i,at): return "Mountain"
 	# A ravine behaves as the old map's rivers: infantry wade, vehicles need an engineer's bridge.
 	if fronts and _in_ravine(at): return "River"
 	return ""
 
 static func hill_strength(at: Vector2) -> float:
 	_prepare()
-	if fronts: return _grid_sample(at*METRES_PER_UNIT,true)
+	if fronts: return _grid_hill(at*METRES_PER_UNIT)
 	var best := 0.0
 	for ellipse: Array in _hill_ellipses:
 		var offset: Vector2 = (at-ellipse[0])/ellipse[1]
@@ -344,34 +350,12 @@ static func on_hill(at: Vector2) -> bool:
 # Runtime rendered metres, already translated; output height is metres.
 static func height_at(metres: Vector2) -> float:
 	_prepare()
-	var at := metres/METRES_PER_UNIT
-	var relief := _grid_sample(metres) if fronts else hill_strength(at)*15.0
-	for i in _mountain_boxes.size():
-		if not _mountain_boxes[i].has_point(at): continue
-		var edge_m := _mountain_edge_m(i,at,true)
-		if edge_m < 0.0: continue
-		var meta: Array = _mountain_meta[i]
-		var lm := metres-TRANSLATION
-		var sx := absf(lm.x-1415.0)
-		var sy := absf(lm.y-1750.0)
-		var out_x := (lm.x-float(meta[0]))*(1.0 if float(meta[0]) >= 1415.0 else -1.0)
-		var out_y := (lm.y-float(meta[1]))*(1.0 if float(meta[1]) >= 1750.0 else -1.0)
-		if float(meta[2]) > 400.0:
-			# Sharp E-W arête spine with ribbed lateral spurs and serrated peaks (no flat plateau).
-			var spine_y := 18.0*sin(sx*0.011+sy*0.003)
-			var d_spine := absf(out_y-spine_y)
-			var wall := pow(clampf(edge_m/112.0,0.0,1.0),0.80)
-			var crest_peak := 1.0-0.36*clampf(d_spine/maxf(float(meta[3]),1.0),0.0,1.0)
-			var spurs := 1.0+0.20*(0.55-absf(sin(sx*0.028+out_y*0.013)))*clampf(edge_m/32.0,0.0,1.0)
-			var crags := 92.0+22.0*(1.0-absf(sin(sx*0.013+0.4)))+9.0*(0.5-absf(sin(sx*0.047+sy*0.031)))
-			relief = maxf(relief,wall*crest_peak*spurs*crags)
-		else:
-			var d_crag := Vector2((out_x-14.0)*0.75,out_y+10.0*sin(sx*0.03)).length()
-			var wall := pow(clampf(edge_m/70.0,0.0,1.0),0.84)
-			var crest_peak := 1.0-0.40*clampf(d_crag/120.0,0.0,1.0)
-			var spurs := 1.0+0.20*(0.55-absf(sin(sx*0.041-sy*0.037)))*clampf(edge_m/20.0,0.0,1.0)
-			relief = maxf(relief,wall*crest_peak*spurs*76.0)
-	return relief
+	return _kernel.HeightAt(metres)
+
+# True when no terrain stands between two map points (walls are the battlefield's job).
+static func clear_ray(start: Vector2, target: Vector2) -> bool:
+	_prepare()
+	return _kernel.ClearRay(start,target)
 
 static func terrain_at(at: Vector2) -> String:
 	if not at.is_finite() or not BOUNDS.has_point(at): return ""

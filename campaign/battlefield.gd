@@ -42,10 +42,9 @@ var structure_positions: Dictionary = {} # Bunker cell -> chosen position inside
 var structure_sides: Dictionary = {} # Minefield cell -> owning side ("blue" or "red"); missing defaults to "blue".
 var _vehicle_solids: Array[Vector2i] = []
 var _map_generation := -1
-const SIGHT_HEIGHT_CACHE_MAX := 50000
-var _sight_heights := {} # Exact terrain samples only; walls/smoke/visibility are never cached.
+const SIGHT_RAY_CACHE_MAX := 50000
 var _sight_rays := {} # Exact terrain-ray results only; walls/smoke/visibility are never cached.
-var _sight_height_generation := -1
+var _sight_generation := -1
 static var _road_generation := 0 # Legacy startup must not discard a fixture's explicitly seeded roads.
 # Mountain road pieces built by Bulldozers (economy design, 2026-11-14; 5 m pieces since 2026-11-22). Each finished
 # piece (a fine key) is a vehicle-passable Road; a road is a chain of orthogonally touching pieces that starts at
@@ -653,32 +652,16 @@ func mine_on_segment(start: Vector2, end: Vector2, walker_side: String = "red") 
 func clear_sight(start: Vector2, target: Vector2) -> bool:
 	if not clear_segment(start,target): return false
 	if not Map.enabled: return true
-	if _sight_height_generation != Map.generation:
-		_sight_heights.clear()
+	if _sight_generation != Map.generation:
 		_sight_rays.clear()
-		_sight_height_generation = Map.generation
+		_sight_generation = Map.generation
 	var ray_key := Vector4(start.x,start.y,target.x,target.y)
 	var cached: Variant = _sight_rays.get(ray_key)
 	if cached != null: return cached
-	if _sight_rays.size() >= SIGHT_HEIGHT_CACHE_MAX: _sight_rays.clear()
-	var a := _sight_height(start*Map.METRES_PER_UNIT)+1.7
-	var b := _sight_height(target*Map.METRES_PER_UNIT)+1.7
-	var steps := maxi(1,ceili(start.distance_to(target)*Map.METRES_PER_UNIT/5.0))
-	for i in range(1,steps):
-		var fraction := float(i)/steps
-		if _sight_height(start.lerp(target,fraction)*Map.METRES_PER_UNIT) > lerpf(a,b,fraction):
-			_sight_rays[ray_key] = false
-			return false
-	_sight_rays[ray_key] = true
-	return true
-
-func _sight_height(metres: Vector2) -> float:
-	var known: Variant = _sight_heights.get(metres)
-	if known != null: return known
-	if _sight_heights.size() >= SIGHT_HEIGHT_CACHE_MAX: _sight_heights.clear()
-	var height := Map.height_at(metres)
-	_sight_heights[metres] = height
-	return height
+	if _sight_rays.size() >= SIGHT_RAY_CACHE_MAX: _sight_rays.clear()
+	var clear := Map.clear_ray(start,target)
+	_sight_rays[ray_key] = clear
+	return clear
 
 func clear_segment(start: Vector2, target: Vector2) -> bool:
 	if not Map.enabled and Landforms.hill_blocks(start,target):
