@@ -20,9 +20,10 @@ public partial class TerrainKernel : RefCounted
     private float[] _grid; // Fronts height grid; empty on the other map.
     private int _width, _height;
     private float _cell;
+    private byte[] _kinds; // Fronts ground kind per grid cell (Ravine marks a ravine); empty on the other map.
 
     public void Load(double metresPerUnit, Vector2 translation, Vector2[] boxes, Vector2[] polys, Vector2[] centres,
-        Vector2[] radii, double[] extents, Vector2[] hills, float[] grid, Vector2I gridSize, double cellMetres)
+        Vector2[] radii, double[] extents, Vector2[] hills, float[] grid, Vector2I gridSize, double cellMetres, byte[] kinds)
     {
         _unitExact = metresPerUnit;
         _unit = (float)metresPerUnit;
@@ -38,6 +39,18 @@ public partial class TerrainKernel : RefCounted
         _width = gridSize.X;
         _height = gridSize.Y;
         _cell = (float)cellMetres;
+        _kinds = kinds;
+    }
+
+    // two_site_map.gd::kind_at: 1 Mountain, 2 River (a Fronts ravine), 0 neither.
+    public int KindAt(Vector2 at)
+    {
+        for (int i = 0; i < _boxes.Length; i++)
+            if (_boxes[i].HasPoint(at) && MountainEdge(i, at) >= 0.0) return 1;
+        if (_kinds.Length == 0) return 0;
+        Vector2 cell = (at * _unit / _cell).Floor();
+        if (cell.X < 0 || cell.Y < 0 || cell.X >= _width || cell.Y >= _height) return 0;
+        return _kinds[(int)cell.Y * _width + (int)cell.X] == Ravine ? 2 : 0;
     }
 
     // Runtime rendered metres, already translated; output height is metres.

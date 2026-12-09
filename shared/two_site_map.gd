@@ -85,12 +85,6 @@ static func _grid_hill(metres: Vector2) -> float:
 	var d := _grid_kind[row1+x1]
 	return lerpf(lerpf(0.0 if a == RAVINE else a/254.0,0.0 if b == RAVINE else b/254.0,t.x),lerpf(0.0 if c == RAVINE else c/254.0,0.0 if d == RAVINE else d/254.0,t.x),t.y)
 
-static func _in_ravine(at: Vector2) -> bool:
-	var info := fronts_terrain()
-	var cell := Vector2i((at*METRES_PER_UNIT/float(info.cell_m)).floor())
-	if cell.x < 0 or cell.y < 0 or cell.x >= int(info.size[0]) or cell.y >= int(info.size[1]): return false
-	return _grid_kind[cell.y*int(info.size[0])+cell.x] == RAVINE
-
 # The drawn wood outlines in use: the fronts start replaces the old forward woods with its own.
 static func wood_outlines() -> Array:
 	var front: Array = fronts_terrain().woods_m if fronts else definition().placement.map_edit_20261126.woods_m
@@ -218,7 +212,7 @@ static func _load_kernel() -> void:
 	var info: Dictionary = fronts_terrain() if fronts else {}
 	_kernel.Load(METRES_PER_UNIT,TRANSLATION,boxes,polys,centres,radii,extents,ellipses,
 		_grid_height if fronts else PackedFloat32Array(),Vector2i(int(info.size[0]),int(info.size[1])) if fronts else Vector2i.ZERO,
-		float(info.get("cell_m",1.0)))
+		float(info.get("cell_m",1.0)),_grid_kind if fronts else PackedByteArray())
 
 static func _rect(extent: Array) -> Rect2:
 	var from := point([extent[0],extent[1]])
@@ -303,31 +297,11 @@ static func woods() -> Array:
 	_prepare()
 	return _woods
 
-# Fast star-shaped polar wedge lookup on the 48-vertex mountain polygon.
-static func _in_mountain(index: int, at: Vector2) -> bool:
-	var meta: Array = _mountain_meta[index]
-	var centre: Vector2 = meta[4]
-	var radii: Vector2 = meta[5]
-	var r := at-centre
-	var poly := _mountain_polys[index]
-	if r.length_squared() < 1e-8: return true
-	var phi := fposmod(atan2(r.y/radii.y,r.x/radii.x),TAU)
-	var k0 := int(phi/TAU*48.0)%48
-	for dk: int in [0,-1,1,-2,2]:
-		var k := posmod(k0+dk,48)
-		var a := poly[k]-centre
-		var b := poly[(k+1)%48]-centre
-		if a.cross(r) >= -1e-5 and r.cross(b) >= -1e-5:
-			return (b-a).cross(r-a) >= 0.0
-	return Geometry2D.is_point_in_polygon(at,poly)
-
+# A ravine behaves as the old map's rivers: infantry wade, vehicles need an engineer's bridge.
+const KINDS := ["","Mountain","River"]
 static func kind_at(at: Vector2) -> String:
 	_prepare()
-	for i in _mountain_boxes.size():
-		if _mountain_boxes[i].has_point(at) and _in_mountain(i,at): return "Mountain"
-	# A ravine behaves as the old map's rivers: infantry wade, vehicles need an engineer's bridge.
-	if fronts and _in_ravine(at): return "River"
-	return ""
+	return KINDS[_kernel.KindAt(at)]
 
 static func hill_strength(at: Vector2) -> float:
 	_prepare()

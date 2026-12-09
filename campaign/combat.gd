@@ -230,8 +230,16 @@ static func damage_per_hit(shooter: Dictionary, rate: float, interval: float) ->
 static func step_suppression(unit: Dictionary, clock: float, delta: float, stopped := FIRE_STOPPED) -> void:
 	if not suppressible(unit):
 		return
-	step_sources(unit,clock)
 	var events: Array = unit.get("fire_events",[])
+	if events.is_empty() and unit.get("suppression_sources",[]).is_empty() and float(unit.get("suppression",0.0)) <= 0.0:
+		# Unfired-on and unsuppressed: the same writes as the full pass below, without its lookups.
+		unit.erase("suppression_sources")
+		unit["fire_events"] = events
+		unit["suppression"] = 0.0
+		unit.erase("suppression_direction")
+		unit.erase("suppression_source")
+		return
+	step_sources(unit,clock)
 	var total := 0.0
 	var weighted_rate := 0.0
 	var latest := -INF

@@ -63,6 +63,12 @@ func sight_height_cache_case() -> void:
 			var at := Vector2(rng.randf_range(0,2400),rng.randf_range(0,1440))
 			if Map.kind_at(at) == "Mountain": continue
 			if not fronts: check(is_equal_approx(Map.height_at(at*Map.METRES_PER_UNIT),Map.hill_strength(at)*15.0),"Kernel hill relief matches the map's hills")
+		# kind_at runs in the kernel too: mountains on both maps, ravines (River) only on the Fronts grid it was loaded with.
+		check(Map.kind_at(Map._mountain_meta[0][4]) == "Mountain","Kernel kind_at finds a mountain centre (fronts=%s)" % fronts)
+		var info := Map.fronts_terrain()
+		var ravine: int = Map._grid_kind.find(Map.RAVINE)
+		var cell_at := (Vector2(ravine%int(info.size[0]),ravine/int(info.size[0]))+Vector2(0.5,0.5))*float(info.cell_m)/Map.METRES_PER_UNIT
+		check(Map.kind_at(cell_at) == ("River" if fronts else ""),"Kernel kind_at reads a ravine cell as River only on the Fronts map (fronts=%s)" % fronts)
 	check(blocked > 0,"Parity rays include blocked terrain")
 	# Even a warmed clear ray must still test a newly built wall.
 	var a := Vector2(100,100)

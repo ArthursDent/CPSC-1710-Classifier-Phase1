@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Between 30 Hz view syncs, unit groups and symbols ease toward the latest simulated position. Explicit
+# Between view syncs (one per physics tick), unit groups and symbols ease toward the latest simulated position. Explicit
 # syncs (delta 0) and large jumps snap, so tests, teleports and spawns never drift. Each sync eases on from the
 # previous target, so a group still advances when every frame syncs (30 fps or slower).
 const World = preload("res://shared/world.gd")
@@ -35,33 +35,28 @@ func run() -> void:
 	var target_x: float = World.to_metres(unit.position).x
 	game._sync_units(0.05)
 	check(is_equal_approx(view.group.position.x,start.x),"A timed sync does not jump the group")
-	game.view_wait = game.VIEW_PERIOD*0.5
-	game._interpolate_views()
+	game._interpolate_views(0.5)
 	var mid: float = view.group.position.x
 	check(mid > start.x and mid < target_x and absf(mid-(start.x+target_x)*0.5) < 0.01,"Halfway through the period the group is halfway: %.3f in (%.3f, %.3f)" % [mid,start.x,target_x])
 	var symbol_mid: float = view.symbol.position.x
 	check(absf(symbol_mid-mid) < 0.001,"The symbol follows the group")
-	game.view_wait = game.VIEW_PERIOD
-	game._interpolate_views()
+	game._interpolate_views(1.0)
 	check(is_equal_approx(view.group.position.x,target_x),"At the end of the period the group is at the target")
-	game.view_wait = game.VIEW_PERIOD*10.0
-	game._interpolate_views()
+	game._interpolate_views(10.0)
 	check(is_equal_approx(view.group.position.x,target_x),"Waiting longer never overshoots")
 	# A second sync eases on from the previous target (the previous ease is due complete by then), and
 	# one period later the group is at the new target.
 	unit.position += Vector2(8,0)
 	game._sync_units(0.05)
 	check(is_equal_approx(view.glerp_from.x,target_x),"The next sync eases on from the previous target")
-	game.view_wait = game.VIEW_PERIOD
-	game._interpolate_views()
+	game._interpolate_views(1.0)
 	check(is_equal_approx(view.group.position.x,World.to_metres(unit.position).x),"One period after the next sync the group is at the new target")
 	# Every frame a sync (30 fps or slower): the group must still advance each frame, not stay where it was shown.
 	for frame in 5:
 		var before: float = view.group.position.x
 		unit.position += Vector2(8,0)
 		game._sync_units(0.05)
-		game.view_wait = 0.0
-		game._interpolate_views()
+		game._interpolate_views(0.0)
 		# The first frame shows the previous target (one sync of lag), which is where the group already is.
 		check(frame == 0 or view.group.position.x > before+1.0,"Syncing every frame still moves the group (frame %d: %.2f -> %.2f)" % [frame,before,view.group.position.x])
 	# A jump beyond the interpolation limit snaps, as does an explicit sync.
@@ -71,11 +66,10 @@ func run() -> void:
 	check(is_equal_approx(view.group.position.x,far_target),"A large jump snaps instead of sliding across the map")
 	unit.position += Vector2(8,0)
 	game._sync_units(0.0)
-	game.view_wait = 0.0
-	game._interpolate_views()
+	game._interpolate_views(0.0)
 	check(is_equal_approx(view.group.position.x,World.to_metres(unit.position).x),"An explicit sync snaps and stays snapped")
 	game.free()
 	current_scene = null
 	await process_frame
-	if failures == 0: print("PASS: 30 Hz view interpolation eases groups and symbols, never overshoots, ease on from the previous target (also when every frame syncs), and snap on explicit syncs and large jumps")
+	if failures == 0: print("PASS: View interpolation eases groups and symbols, never overshoots, ease on from the previous target (also when every frame syncs), and snap on explicit syncs and large jumps")
 	quit(0 if failures == 0 else 1)

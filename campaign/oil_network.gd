@@ -134,10 +134,25 @@ func placement_error(at: Vector2i) -> String:
 		return "Pipes need accessible land; route around water and mountains"
 	return ""
 
+# Passability changes only with the map, roads and bridges: the commander's oil view floods the whole
+# network several times per decision, so edges are remembered until one of those changes.
+static var _edges := {}
+static var _edges_key := []
 static func edge_clear(from: Vector2i, to: Vector2i) -> bool:
+	var key := [Map.enabled,Map.generation,Field.road_revision,Field.road_cells.size(),Field.bridge_cells.size()]
+	if key != _edges_key:
+		_edges.clear()
+		_edges_key = key
+	var edge := Vector4i(from.x,from.y,to.x,to.y)
+	var known: Variant = _edges.get(edge)
+	if known != null: return known
+	var clear := true
 	for fraction in [0.25,0.5,0.75]:
-		if not World.passable(centre(from).lerp(centre(to),fraction),"technical"): return false
-	return true
+		if not World.passable(centre(from).lerp(centre(to),fraction),"technical"):
+			clear = false
+			break
+	_edges[edge] = clear
+	return clear
 
 # Cardinal route of 5 m pieces: a dog-leg when it is clear, else a search in a window grown until a way round is found.
 func route(from: Vector2i, to: Vector2i) -> Array[Vector2i]:

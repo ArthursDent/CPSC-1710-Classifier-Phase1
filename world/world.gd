@@ -1703,7 +1703,7 @@ var sim_only := false # Headless batch drivers (tools/fronts_match.gd): direct c
 func _place(view: Dictionary, group_to: Vector3, symbol_to: Vector3, delta: float) -> void:
 	var group: Node3D = view.group
 	var symbol: Node3D = view.symbol
-	# Ease from the previous target, not the shown position: a sync runs only once VIEW_PERIOD has passed, so the
+	# Ease from the previous target, not the shown position: a sync runs once per new physics tick, when the
 	# previous ease is due complete. Starting from the shown position froze units whenever every frame synced
 	# (30 fps or slower): t restarted at 0 each frame and the group never moved until it snapped 60 m on.
 	if delta > 0.0 and not view_snap and view.has("glerp_to") and (view.glerp_to as Vector3).distance_to(group_to) <= INTERPOLATE_MAX:
@@ -1717,9 +1717,11 @@ func _place(view: Dictionary, group_to: Vector3, symbol_to: Vector3, delta: floa
 	view["glerp_to"] = group_to
 	view["slerp_to"] = symbol_to
 
-# Each rendered frame: ease every view from where it was shown at the last sync to its latest position.
-func _interpolate_views() -> void:
-	var t := clampf(view_wait/VIEW_PERIOD,0.0,1.0)
+# Each rendered frame: ease every view from the previous tick's position to the latest, by how far the clock
+# is towards the next tick (one tick of display lag). Frame time used to drive this: frames that summed to just
+# under a tick held t at 1, then the late sync restarted at 0 on the same spot, so units stood still a frame.
+func _interpolate_views(t := Engine.get_physics_interpolation_fraction()) -> void:
+	t = clampf(t,0.0,1.0)
 	for roster: Dictionary in [unit_nodes,enemy_nodes,neutral_nodes]:
 		for view: Dictionary in roster.values():
 			if not view.has("glerp_to"):
@@ -2652,12 +2654,9 @@ func _physics_process(delta: float) -> void:
 		_sync_units(delta)
 		view_snap = false
 
-# The deferred view update for the physics ticks that ran since the last rendered frame.
-# Rendered frames faster than VIEW_PERIOD share one view update: the simulated time of the skipped frames
-# stays in view_delta, so animation catches up. Slow frames (below 30 fps) still update every frame.
+# The deferred view update for the physics ticks that ran since the last rendered frame: frames with no new
+# tick only interpolate, and several ticks in one slow frame share one update (their time sums in view_delta).
 const VEHICLE_TURN_RATE := 4.0 # rad/s a vehicle hull is drawn turning
-const VIEW_PERIOD := 1.0/30.0 # Never 0: interpolation divides by it.
-var view_wait := 0.0
 
 func _process(delta: float) -> void:
 	# Per rendered frame, not per physics step: camera stays smooth and responsive while paused, at any battle speed.
@@ -2666,9 +2665,7 @@ func _process(delta: float) -> void:
 	if pan != Vector2.ZERO:
 		focus += pan*delta*altitude*0.9
 		_update_camera()
-	view_wait = minf(view_wait+delta,1.0) # A long pause cannot bank an unbounded wait.
-	if view_delta > 0.0 and view_wait >= VIEW_PERIOD:
-		view_wait = 0.0
+	if view_delta > 0.0:
 		var elapsed := view_delta
 		view_delta = 0.0
 		_sync_units(elapsed)
