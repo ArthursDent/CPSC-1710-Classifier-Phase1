@@ -246,6 +246,25 @@ func _test_building_logistics_upgrade() -> void:
 		"Level 3 building has 1.5x speed and 3 bays")
 	check(p.logistics_upgrade_error(mill, e) != "", "Level 3 is maximum logistics level")
 
+	# An upgrade is a queue item: it waits behind earlier units and holds up later ones.
+	var vf := p.add_building("barracks", Vector2(380, 450), true)
+	e.gold = 1000.0
+	check(p.queue(vf, "infantry", e) and p.upgrade_logistics(vf, e) and p.queue(vf, "infantry", e),
+		"Unit, upgrade, unit queue in order")
+	check(p.logistics_upgrade_error(vf, e) == "Upgrade queued", "A second upgrade waits for the queued one")
+	var first_unit: float = p.buildings[vf].queue[0].remaining
+	p.step(first_unit, null, e)
+	check(Production.logistics_level(p.buildings[vf]) == 1 and p.buildings[vf].queue[0].product == Production.UPGRADE,
+		"Upgrade starts only after the unit ahead of it")
+	var done := p.step(20.0, null, e)
+	check(Production.logistics_level(p.buildings[vf]) == 2 and done.is_empty() and p.buildings[vf].queue.size() == 1,
+		"Upgrade completes in its turn and the later unit has not finished")
+	var steel_before := int(e.stockpiles["steel"])
+	var gold_before := e.gold
+	check(p.upgrade_logistics(vf, e) and p.cancel(vf, 1, e) and is_equal_approx(e.gold, gold_before)
+		and int(e.stockpiles["steel"]) == steel_before and Production.logistics_level(p.buildings[vf]) == 2,
+		"Cancelling a queued upgrade refunds its gold and Steel")
+
 	# Verify +50% production speed on an actual queued item at L3 vs L1.
 	var b_l1 := p.add_building("barracks", Vector2(300, 350), true)
 	var b_l3 := p.add_building("barracks", Vector2(340, 350), true)

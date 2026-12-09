@@ -44,10 +44,10 @@ func contact(id: String) -> void:
 		expected_figures = range(view.members.size()).filter(func(i): return i%maxi(1,view.members.size()/game.FAR_MEMBERS) == 0 and i < game.alive_members(unit)).size()
 	check(view.members.filter(func(m):return m.visible).size() == expected_figures,"Current casualties reflected before models reappear "+id)
 	var at := World.to_metres(unit.position)
-	for member: Node3D in view.members:
+	for member: Node3D in view.members.filter(func(m: Node3D): return m.visible): # Casualties are not drawn or kept in place.
 		var offset := Vector2(member.position.x,member.position.z)
 		var expected: float = game.height_at(at+offset)-view.group.position.y+(game.DRONE_HEIGHT if unit.kind == "large_drone" else 0.0)
-		check(absf(member.position.y-expected) < 0.001,"Visible member remains on terrain / flight height")
+		check(absf(member.position.y-expected) < 0.001,"Visible member remains on terrain / flight height (%s: %.3f vs %.3f, visible %s)" % [id,member.position.y,expected,member.visible])
 
 func run() -> void:
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()

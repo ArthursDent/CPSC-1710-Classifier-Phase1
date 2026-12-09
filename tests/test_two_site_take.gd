@@ -208,6 +208,7 @@ func take_case() -> void:
 	check(registry.records.blue_north.production.buildings.is_empty() and red_structures("blue_north") == ["logistics_center"],"Its Logistics Center becomes Red's: %s %s" % [registry.records.blue_north.production.buildings.keys(),red_structures("blue_north")])
 	check(registry.held_outposts() == 1,"Blue holds one outpost")
 	check(game.notice.contains("Blue North outpost lost"),"The player is told: "+game.notice)
+	check(game.notice.contains("lose Blue South too and you are defeated"),"The player is warned which outpost is left: "+game.notice)
 	seen.clear()
 	for i in 3:
 		game.switch_site()
@@ -239,6 +240,8 @@ func take_case() -> void:
 	tick(30.5)
 	check(registry.outposts.blue_south.owner == "red" and game.fronts_result() == "defeat","Losing both outposts is a defeat")
 	check(game.notice.begins_with("DEFEAT"),"The defeat is announced: "+game.notice)
+	game._refresh()
+	check(game.commander_label.text.contains("Blue North Jan, Year 1") and game.commander_label.text.contains("enemy infantry inside"),"The top line says what fell, when, and how: "+game.commander_label.text)
 	var mover: String = game.forces.add_product("infantry",registry.outposts.blue_south.position+Vector2(-30,0))
 	var before: Vector2 = game.forces._units[mover].position
 	game.forces.submit_move(mover,before+Vector2(-20,0))

@@ -98,6 +98,27 @@ static func set_ferry(station: Dictionary, good: String, mode: int) -> void:
 		station["ferry"] = {}
 	station.ferry[good] = mode
 
+# Automatic station ferrying (user, 2026-12-09): `demand` is what trains about to load here are told to take,
+# `keep` what an export waiting for its train holds, and `hold_all` is set while a train here loads "everything
+# available" (nothing is returned then). Hubs are left to the trade system.
+static func auto_plan(forces, side: String, station: Dictionary) -> Dictionary:
+	var plan := {"demand":{},"keep":{},"hold_all":false,"skip":bool(station.get("export_hub",false))}
+	for train: Dictionary in forces.rail.trains.values():
+		var order: Dictionary = train.get("order",{})
+		if order.get("source","") != station.id or String(order.get("phase","")) not in ["move_load","load"]:
+			continue
+		if order.manifest.is_empty():
+			plan.hold_all = true
+		for line: Dictionary in order.manifest:
+			plan.demand[line.good] = int(plan.demand.get(line.good,0))+int(line.amount)
+	var site: String = station.get("home_site_id","")
+	var book = forces.trade_book(site)
+	if book != null and forces.rail_link(side,site) == station.id:
+		for entry: Dictionary in book.orders:
+			if entry.get("train",false):
+				plan.keep[entry.resource] = int(plan.keep.get(entry.resource,0))+int(entry.get("staged",0))
+	return plan
+
 static func priority(building: Dictionary) -> int:
 	return clampi(int(building.get("haul_priority",NORMAL)),0,PRIORITY_NAMES.size()-1)
 
@@ -220,11 +241,20 @@ static func _jobs(forces, local: Array, trucks: Array, bank, from: Vector2, cent
 		var wanted := {} # Goods to take there: {good: [short, target]}.
 		if station:
 			var inventory: Dictionary = forces.rail.stations.get(building.id,{}).get("inventory",{})
+			var plan := auto_plan(forces,building.get("side","blue"),building)
 			for good: String in Rail.CARGO_GOODS:
-				if ferry(building,good) < 0 and int(inventory.get(good,0)) > 0:
+				var mode := ferry(building,good)
+				if mode < 0 and int(inventory.get(good,0)) > 0:
 					out[good] = int(inventory[good])
-				elif ferry(building,good) > 0:
+				elif mode > 0:
 					wanted[good] = [1000000,0]
+				elif mode == 0 and not plan.skip: # Auto: bring what trains here need, return what nobody needs.
+					var held := int(inventory.get(good,0))
+					var need := int(plan.demand.get(good,0))
+					if need > held:
+						wanted[good] = [need-held,need]
+					elif not plan.hold_all and held-need-int(plan.keep.get(good,0)) > 0:
+						out[good] = held-need-int(plan.keep.get(good,0))
 		else:
 			out = collectable(building)
 			wanted = shortfall(building)

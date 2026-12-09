@@ -33,14 +33,7 @@ static func _buildings(world, bars: Array[Dictionary]) -> void:
 				_add(bars,world,"build:"+id,building.position,lift,production.progress(id))
 			continue
 		var station: Dictionary = world.forces.rail.stations.get(id,{})
-		if float(building.get("training_upgrade_remaining",0.0)) > 0.0:
-			var total := Training.upgrade_seconds(int(building.get("training_level",1)))
-			_add(bars,world,"upgrade:"+id,building.position,lift,1.0-float(building.training_upgrade_remaining)/maxf(0.1,total))
-		elif float(building.get("complex_upgrade_remaining",0.0)) > 0.0:
-			_add(bars,world,"upgrade:"+id,building.position,lift,1.0-float(building.complex_upgrade_remaining)/maxf(0.1,production.complex_upgrade_seconds()))
-		elif float(building.get("upgrade_remaining",0.0)) > 0.0:
-			_add(bars,world,"upgrade:"+id,building.position,lift,1.0-float(building.upgrade_remaining)/production.uav_upgrade_seconds(int(building.get("uav_level",1))))
-		elif not building.get("queue",[]).is_empty():
+		if not building.get("queue",[]).is_empty():
 			var item: Dictionary = building.queue[0]
 			_add(bars,world,"queue:"+id,building.position,lift,1.0-float(item.remaining)/maxf(0.1,float(item.duration)))
 		elif float(station.get("purchase_remaining",-1.0)) > 0.0:

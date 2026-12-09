@@ -30,12 +30,9 @@ func run() -> void:
 	if factory == "": factory = p.add_building("uav_factory",Map.site_anchor("blue_north")+Vector2(40,40),true)
 	game.diplomacy.agreements.erase("uas")
 	await step(0.2)
-	check(p.uav_rates(factory,"isr").small == 0.0,"No Small ISR before UAV import")
-	check(p.set_uav_allocation(factory,"isr",{"small":3}) != "","Small ISR cannot be raised before UAV import")
-	check(p.uav_rates(factory,"attack").small == 10.0,"Small Attack unchanged")
-	game.diplomacy.agreements["uas"] = true
-	await step(0.2)
-	check(p.uav_rates(factory,"isr").small == 5.0,"Small ISR runs at 5/min after UAV import")
+	# User playtest 2026-12-09: the world drops the UAS Supplier lock, so Small ISR builds from the start.
+	check(p.uav_rates(factory,"isr").small == 5.0,"Small ISR runs at 5/min without UAV import: %s" % [p.uav_rates(factory,"isr")])
+	check(p.uav_rates(factory,"attack").small == 10.0,"Small Attack unchanged: %s" % [p.uav_rates(factory,"attack")])
 
 	# 10: one Commander per site, whether queued, walking, embedded or carried.
 	check(_commander_error() == "","First Commander can be ordered: "+_commander_error())

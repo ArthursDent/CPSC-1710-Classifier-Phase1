@@ -27,7 +27,7 @@ func _run() -> void:
 	var line_cost := f.line_cost("wall",cells)
 	check(f.order_line("wall",sappers,line_start,line_end,gold) == "","The engineer takes the wall line")
 	check(f.work_sites.size() == 7 and is_equal_approx(gold.gold,500.0-line_cost),"Seven sites placed, charged once")
-	for i in 60*60:
+	for i in 240*60:
 		if f.work_sites.is_empty(): break
 		f.step(1.0/60)
 	check(f.work_sites.is_empty() and cells.all(func(c): return f.field.structures.get(c) == "wall"),"Every piece of the line is built")
@@ -61,7 +61,7 @@ func _run() -> void:
 	until_idle(f,diggers)
 	var dig_spot: Vector2 = f._units[diggers].position
 	var wandered := 0.0
-	for i in 60*60:
+	for i in 240*60:
 		if f.work_sites.is_empty(): break
 		f.step(1.0/60)
 		wandered = maxf(wandered,f._units[diggers].position.distance_to(dig_spot))
@@ -78,7 +78,7 @@ func _run() -> void:
 	var mine_at := at+Vector2(0,-50)
 	var layer := f.add_product("engineer",mine_at+Vector2(-20,0))
 	check(f.order_work(layer,"minefield",mine_at) == "","Minefield piece ordered")
-	for i in 60*60:
+	for i in 240*60:
 		if f.work_sites.is_empty(): break
 		f.step(1.0/60)
 	var mine_key := Field.fine_key(mine_at)

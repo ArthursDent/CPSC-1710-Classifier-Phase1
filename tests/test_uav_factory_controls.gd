@@ -19,16 +19,10 @@ func _run() -> void:
 		check(root.get_visible_rect().encloses(view.upgrade_button.get_global_rect()),"Upgrade control stays on screen")
 		await snap("world-uav-level-%d.png" % level)
 		await press(view.upgrade_button)
-		check(float(p.buildings[id].get("upgrade_remaining",0.0)) > 0.0,"Normal mouse click starts factory upgrade")
+		check(Production.upgrade_remaining(p.buildings[id],"uav_level") > 0.0,"Normal mouse click queues factory upgrade")
 		for i in ceili(Production.uav_upgrade_seconds(level)*60.0): game._physics_process(1.0/60.0)
 		check(p.uav_level() == level+1,"Factory completes next level through normal world tick")
-		check(float(p.buildings[id].get("upgrade_remaining",0.0)) == 0.0,"Completed upgrade timer is exactly zero")
-		if level == 1:
-			p.buildings[id]["upgrade_remaining"] = Production.EPSILON*0.5
-			view.refresh()
-			check(not view.upgrade_button.disabled,"Existing completed fractional timer does not disable Level 3")
-			game._physics_process(1.0/60.0)
-			check(p.uav_level() == 2 and p.buildings[id].upgrade_remaining == 0.0,"Stale completion remainder clears without granting an extra level")
+		check(p.buildings[id].queue.is_empty(),"Completed upgrade leaves the queue")
 	check(p.uav_level() == 3,"Level 3 is unlocked")
 	game.free()
 	current_scene = null

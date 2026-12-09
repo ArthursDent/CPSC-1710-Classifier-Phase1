@@ -74,3 +74,7 @@ As built (choices made while building; change if wrong):
 - Payment is per truckload on arrival. A destroyed truck loses its load. A truck given other orders keeps its goods and the amount waits again. Cancel drops only what no truck carries.
 - Only automatic hauling counts as an export. Goods a train or a manually ordered truck unloads at the hub stay in its inventory like at any station.
 - Delivery trucks still bring imports.
+
+## Automatic station ferrying (user, 2026-12-09)
+
+Station ferry buttons now default to **Auto** (setting 0). Auto brings Steel/Chips/Munitions/Fuel/Gold/UAVs to a station only for trains about to load there (their explicit manifest, less what the station holds), and returns to the Center any stock no train here needs. A train loading "everything available" keeps the station stock in place; staged train exports at the hub's linked station are protected; the Export Hub is left to the trade system. "To station" and "To Center" remain as manual overrides. Limit: delivery is just in time, so a train ordered at a station that holds nothing may load part of its manifest. `Hauling.auto_plan`, `test_logistics_step3`.

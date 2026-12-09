@@ -17,7 +17,7 @@ const SPACING := 14.0 # Minimum distance between buildings, in map units.
 const OUTPOST := Vector2(240,285) # Centre of the build area.
 const BUILD_RADIUS := 220.0
 const BUILD_REACH := 30.0 # A builder this close (map units) to a site advances its construction.
-const UAV_ISR_START := 5 # Small ISR per minute once UAV imports are unlocked (user, 2026-11-26).
+const UAV_ISR_START := 5 # Small ISR per minute from a new UAV Factory (user, 2026-11-26; no longer waits for imports, 2026-12-09).
 const BAY_GAP_M := 5.0 # Metres between a building's front and its production bay (the bay pad's centre is 4 m further).
 const RALLY_DISTANCE := 16.0 # Map units from the bay to the automatic rally point.
 const JAVELIN_RADIUS := 100.0 # Infantry can rearm within this distance of an operational Barracks.
@@ -64,7 +64,7 @@ static func work_cost(kind: String) -> float:
 	return float(Data.WORKS[kind].cost)*(Battlefield.PIECE_FRACTION if Battlefield.is_fine_kind(kind) else 1.0)
 
 static func work_seconds(kind: String) -> float:
-	return float(Data.WORKS[kind].seconds)*(Battlefield.PIECE_FRACTION if Battlefield.is_fine_kind(kind) else 1.0)
+	return float(Data.WORKS[kind].seconds)*(Data.ENGINEER_WORK_TIME_SCALE if kind in Data.WORK_ORDER else 1.0)*(Battlefield.PIECE_FRACTION if Battlefield.is_fine_kind(kind) else 1.0)
 
 func refund_materials(id: String, inputs: Dictionary, economy) -> void:
 	if not buildings.has(id) or not uses_store(buildings[id]):
@@ -401,8 +401,9 @@ func upgrade_error(id: String, gold: float) -> String:
 	var level := int(building.get("uav_level",1))
 	if level >= 3:
 		return "Factory is at maximum level"
-	if float(building.get("upgrade_remaining",0.0)) > EPSILON:
-		return "Upgrade in progress"
+	var busy := upgrade_slot_error(building,"uav_level")
+	if busy != "":
+		return busy
 	var cost := uav_upgrade_cost(level)
 	if gold < cost:
 		return "Needs %dg" % ceili(cost)
@@ -415,7 +416,7 @@ func upgrade(id: String, economy) -> bool:
 	var cost := uav_upgrade_cost(level)
 	if not economy.spend(cost):
 		return false
-	buildings[id]["upgrade_remaining"] = uav_upgrade_seconds(level)
+	queue_upgrade(id,"uav_level",level+1,uav_upgrade_seconds(level),cost)
 	return true
 
 # Military Training Complex: level 1 when built, level 2 after its one upgrade (350g, 30s).
@@ -443,15 +444,14 @@ func complex_upgrade_error(id: String, gold: float) -> String:
 	var building: Dictionary = buildings[id]
 	if not operational(id): return "Under construction"
 	if int(building.get("complex_level",1)) >= 2: return "Complex is fully upgraded"
-	if float(building.get("complex_upgrade_remaining",0.0)) > EPSILON: return "Upgrade in progress"
+	var busy := upgrade_slot_error(building,"complex_level")
+	if busy != "": return busy
 	if gold < complex_upgrade_cost(): return "Needs %dg" % ceili(complex_upgrade_cost())
 	return ""
 
 func upgrade_complex(id: String, economy) -> bool:
 	if complex_upgrade_error(id,economy.gold) != "" or not economy.spend(complex_upgrade_cost()): return false
-	buildings[id]["complex_upgrade_remaining"] = complex_upgrade_seconds()
-	if complex_upgrade_seconds() <= EPSILON:
-		buildings[id]["complex_level"] = 2
+	queue_upgrade(id,"complex_level",2,complex_upgrade_seconds(),complex_upgrade_cost())
 	return true
 
 const LOGISTICS_UPGRADE_KINDS := [
@@ -484,8 +484,9 @@ func logistics_upgrade_error(id: String, economy) -> String:
 	var level := logistics_level(building)
 	if level >= 3:
 		return "Building is at maximum logistics level"
-	if float(building.get("logistics_upgrade_remaining",0.0)) > EPSILON:
-		return "Upgrade in progress"
+	var busy := upgrade_slot_error(building,"logistics_level")
+	if busy != "":
+		return busy
 	var spec := logistics_upgrade_spec(level)
 	if economy.gold < float(spec.gold):
 		return "Needs %dg" % ceili(float(spec.gold))
@@ -502,9 +503,38 @@ func upgrade_logistics(id: String, economy) -> bool:
 	var spec := logistics_upgrade_spec(logistics_level(building))
 	if not economy.spend(float(spec.gold)):
 		return false
-	economy.spend_stockpile({"steel":int(spec.steel),"semiconductor_chips":int(spec.semiconductor_chips)})
-	building["logistics_upgrade_remaining"] = float(spec.seconds)
+	var stock := {"steel":int(spec.steel),"semiconductor_chips":int(spec.semiconductor_chips)}
+	economy.spend_stockpile(stock)
+	queue_upgrade(id,"logistics_level",logistics_level(building)+1,float(spec.seconds),float(spec.gold),stock)
 	return true
+
+# Building upgrades wait in the production queue like units (user, 2026-12-09):
+# paid when ordered, they hold up later items and refund when cancelled.
+const UPGRADE := "upgrade"
+
+# The queued item raising `field` (uav_level, complex_level, logistics_level, training_level), or {}.
+static func queued_upgrade(building: Dictionary, field: String) -> Dictionary:
+	for item: Dictionary in building.get("queue",[]):
+		if item.product == UPGRADE and item.field == field:
+			return item
+	return {}
+
+static func upgrade_remaining(building: Dictionary, field: String) -> float:
+	return float(queued_upgrade(building,field).get("remaining",0.0))
+
+static func upgrade_slot_error(building: Dictionary, field: String) -> String:
+	if not queued_upgrade(building,field).is_empty():
+		return "Upgrade queued"
+	if building.get("queue",[]).size() >= Data.MAX_QUEUE:
+		return "Queue full"
+	return ""
+
+func queue_upgrade(id: String, field: String, level: int, seconds: float, cost: float, stock := {}) -> void:
+	if seconds <= EPSILON: # Workbook zero-time upgrades complete at once.
+		buildings[id][field] = level
+		return
+	buildings[id].queue.append({"product":UPGRADE,"field":field,"level":level,"remaining":seconds,"duration":seconds,
+		"gold_cost":cost,"stock":stock,"inputs":{},"personnel":0})
 
 # Names of the operational buildings `kind` still needs, in the sheet's order.
 func missing_requirements(kind: String) -> Array[String]:
@@ -560,7 +590,7 @@ func queue_error(id: String, product: String, gold: float, stockpiles: Dictionar
 	if spec.get("sim",{}).get("commander",false) and commander_check.is_valid() \
 			and (commander_check.call() or buildings.values().any(func(b): return b.queue.any(func(item): return item.product == product))):
 		return "One Commander per site"
-	if building.kind == "air_factory" and (homed_aircraft.call(id) if homed_aircraft.is_valid() else 0)+building.queue.size() >= Data.AIR_SLOTS:
+	if building.kind == "air_factory" and (homed_aircraft.call(id) if homed_aircraft.is_valid() else 0)+building.queue.filter(func(q): return q.product != UPGRADE).size() >= Data.AIR_SLOTS:
 		return "Airfield full: %d aircraft" % Data.AIR_SLOTS
 	if building.queue.size() >= Data.MAX_QUEUE:
 		return "Queue full"
@@ -705,6 +735,8 @@ func refund(id: String, item: Dictionary, economy) -> void:
 	if item.get("product","") == "miner" and "miners_bought" in economy:
 		economy.miners_bought = maxi(0,economy.miners_bought-1) # A cancelled Miner frees its price tier.
 	refund_materials(id,item.get("inputs",{}),economy)
+	if not item.get("stock",{}).is_empty():
+		economy.refund_stockpile(item.stock) # Upgrade materials came from the treasury stockpile.
 	if economy.has_method("refund_working_age"):
 		economy.refund_working_age(int(item.get("personnel",0)),self)
 	elif economy.has_method("refund_population"):
@@ -739,7 +771,6 @@ func step(delta: float, builders: Variant = null, economy = null) -> Array:
 	var finished := []
 	if delta <= 0.0 or not is_finite(delta):
 		return finished
-	Training.step_buildings(delta,self)
 	if economy != null:
 		_step_munitions(delta,economy)
 	# Each stopped worker may attend exactly one assigned project. Vector positions
@@ -747,31 +778,8 @@ func step(delta: float, builders: Variant = null, economy = null) -> Array:
 	var available: Array = [] if builders == null else builders.duplicate()
 	for building: Dictionary in buildings.values():
 		var work_delta := delta*staff_speed(building)
-		if building.kind == "training_complex" and building.build_remaining <= EPSILON and float(building.get("complex_upgrade_remaining",0.0)) > EPSILON:
-			building["complex_upgrade_remaining"] = maxf(0.0,float(building.complex_upgrade_remaining)-work_delta)
-			if building.complex_upgrade_remaining <= EPSILON:
-				building["complex_upgrade_remaining"] = 0.0
-				building["complex_level"] = 2
-		if building.kind == "uav_factory" and building.build_remaining <= EPSILON:
-			if economy != null:
-				_produce_uavs(building,work_delta,economy)
-			var upgrade_left := float(building.get("upgrade_remaining",0.0))
-			if upgrade_left > EPSILON:
-				upgrade_left = maxf(0.0,upgrade_left-work_delta)
-				building["upgrade_remaining"] = upgrade_left
-				if upgrade_left <= EPSILON:
-					building["upgrade_remaining"] = 0.0
-					building["uav_level"] = mini(3,int(building.get("uav_level",1))+1)
-			elif upgrade_left > 0.0:
-				# An already-completed fractional timer must not lock the next upgrade.
-				building["upgrade_remaining"] = 0.0
-		var log_left := float(building.get("logistics_upgrade_remaining",0.0))
-		if building.build_remaining <= EPSILON and log_left > EPSILON:
-			log_left = maxf(0.0,log_left-work_delta)
-			building["logistics_upgrade_remaining"] = log_left
-			if log_left <= EPSILON:
-				building["logistics_upgrade_remaining"] = 0.0
-				building["logistics_level"] = mini(3,logistics_level(building)+1)
+		if building.kind == "uav_factory" and building.build_remaining <= EPSILON and economy != null:
+			_produce_uavs(building,work_delta,economy)
 		var left := work_delta if building.build_remaining > EPSILON else work_delta*logistics_speed_scale(building)
 		building["attended"] = builders == null
 		var payer = economy # A visiting Bulldozer's home pays for its repair (user, 2026-11-25).
@@ -807,6 +815,9 @@ func step(delta: float, builders: Variant = null, economy = null) -> Array:
 			if item.remaining > EPSILON:
 				break
 			building.queue.pop_front()
+			if item.product == UPGRADE:
+				building[item.field] = int(item.level)
+				continue
 			var teams := int(Data.PRODUCTS[item.product].get("teams",1)) # 120 mm mortars: one item, two spawns sharing its price.
 			for team in teams:
 				finished.append({"building":building.id,"kind":building.kind,"product":item.product,"at":bay_point(building.kind,building.position),

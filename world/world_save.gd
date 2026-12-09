@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 139 # Live identity requires agreement between both windows; saves retain their individual labels.
+const VERSION := 142 # Outposts record the date they changed hands.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces

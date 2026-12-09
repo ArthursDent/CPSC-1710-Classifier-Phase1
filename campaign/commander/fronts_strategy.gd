@@ -293,7 +293,6 @@ func _drones(observation: Dictionary, notes: Array) -> Array:
 	for factory: Dictionary in observation.own.economy.get("uav_factories",[]):
 		if not factory.operational: continue
 		for role: String in ["isr","attack"]:
-			if role == "isr" and not observation.own.economy.get("trade",{}).get("suppliers",[]).any(func(s): return s.supplier == "uas" and s.agreed): continue
 			var rate := mini(int(factory.capacity.small),3 if role == "isr" else 10)
 			if int(factory.allocation[role].get("small",0)) != rate:
 				out.append({"type":"allocate_uav","role":role,"allocation":{"small":rate}})
@@ -351,6 +350,7 @@ func _screened(gun: Dictionary, at: Vector2, units: Array) -> bool:
 	var line := maxf(float(gun.fire_range)*Orders.ARTILLERY_STANDOFF,SCREEN_REACH)
 	return units.any(func(u): return u.role == "combat" and not u.get("aircraft",false) and not u.get("has_drone",false) and u.position.distance_to(at) <= line)
 
+const BREACH_ESCORT := 140.0 # A breaching vehicle goes in only once a ground fighter already stands this close to the obstacle.
 func _breach(observation: Dictionary, out: Array) -> void:
 	if phase != "attacking": return
 	var targets: Array = observation.get("breaches",[]).filter(func(b): return b.objective == _objective(observation))
@@ -358,7 +358,8 @@ func _breach(observation: Dictionary, out: Array) -> void:
 	for unit: Dictionary in observation.own.units:
 		if unit.product != "breacher" or unit.get("breaching",false): continue
 		targets.sort_custom(func(a,b): return unit.position.distance_to(a.position) < unit.position.distance_to(b.position))
-		out.append({"type":"breach","units":[unit.id],"target":targets[0].id})
+		var escorted: bool = observation.own.units.any(func(u): return u.role == "combat" and not u.get("aircraft",false) and not u.get("has_drone",false) and u.product != "breacher" and u.position.distance_to(targets[0].position) <= BREACH_ESCORT)
+		if escorted: out.append({"type":"breach","units":[unit.id],"target":targets[0].id})
 
 func export_tactics() -> Dictionary:
 	return {"phase":phase,"scout":scout,"wave":wave.duplicate(),"initial":_initial_strength,"wave_strength":_wave_strength,"wave_target":_wave_target,

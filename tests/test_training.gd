@@ -33,6 +33,8 @@ func rules() -> void:
 	check(p.queue_javelin_infantry(id,e) and p.buildings[id].queue[1].duration == 70,"Javelin adds unscaled 30s to 40s training")
 	check(not p.set_training_factor(id,2.1),"Duration cannot exceed level")
 	check(Training.upgrade(p,id,e,15),"Level 3 upgrade begins")
+	p.step(100)
+	check(p.buildings[id].training_level == 2,"Level 3 upgrade waits behind the two queued squads")
 	p.step(90)
 	check(p.buildings[id].training_level == 3 and e.gold == 1100,"Level 3 time and cost")
 	var f := Forces.new()
@@ -145,7 +147,7 @@ func world() -> void:
 	p.set_training_factor(id,1.5)
 	view.queue_product("engineer")
 	state = Save.snapshot(game)
-	check(Save.restore(game,state) == "" and p.buildings[id].training_upgrade_remaining == 80 and p.buildings[id].queue[0].duration == 30,"Save restores upgrade, selector and queued profile")
+	check(Save.restore(game,state) == "" and Production.upgrade_remaining(p.buildings[id],"training_level") == 80 and p.buildings[id].queue.back().duration == 30,"Save restores upgrade, selector and queued profile")
 	if "render" in OS.get_cmdline_user_args():
 		game.focus = World.to_metres(Vector2(300,333))
 		game.altitude = 240

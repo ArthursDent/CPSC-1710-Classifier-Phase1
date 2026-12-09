@@ -94,7 +94,7 @@ func _rules() -> void:
 	check(unit.position.distance_to(spot) <= Forces.WORK_REACH and Field.cell_at(unit.position) != cell,"They work from just outside the cell")
 	ticks(f,8.0)
 	var left: float = f.work_sites[cell].remaining
-	check(f.work_sites[cell].attended and absf(left-16.0) < 0.1, # Engineer Technical: half speed.
+	check(f.work_sites[cell].attended and absf(left-76.0) < 0.1, # Engineer Technical: half speed.
 		"Building while attended: %.1f s left" % left)
 	f.submit_move(et,unit.position+Vector2(-60,0))
 	until_idle(f,et)
@@ -102,7 +102,7 @@ func _rules() -> void:
 	check(not f.work_sites[cell].attended and is_equal_approx(f.work_sites[cell].remaining,left),"Paused while no engineer is there")
 	check(f.order_work(et,"bunker",spot) == "","Engineers resume the same site without a new site")
 	until_idle(f,et)
-	ticks(f,32.2)
+	ticks(f,152.2)
 	check(not f.work_sites.has(cell) and f.field.structures.get(cell) == "bunker" and not unit.has("work_cell"),"Bunker completes")
 	var squad := f.add_product("infantry",spot)
 	ticks(f,1.0/60)
@@ -116,7 +116,7 @@ func _rules() -> void:
 	var wall_cell := Field.fine_key(wall_spot)
 	var squatter := f.add_product("infantry",wall_spot)
 	until_idle(f,sappers)
-	ticks(f,10.5)
+	ticks(f,40.5)
 	check(f.work_sites.has(wall_cell) and f.work_sites[wall_cell].blocked,"A finished wall waits while a unit stands inside")
 	f._units.erase(squatter)
 	ticks(f,0.1)
@@ -126,7 +126,7 @@ func _rules() -> void:
 	var mine_spot := work_spot(f,"minefield",f._units[sappers].position+Vector2(40,-40),[cell,wall_cell])
 	check(f.order_work(sappers,"minefield",mine_spot) == "","Minefield ordered")
 	until_idle(f,sappers)
-	ticks(f,15.2)
+	ticks(f,60.2)
 	var mine_cell := Field.fine_key(mine_spot)
 	check(f.field.structures.get(mine_cell) == "minefield","Minefield completes")
 	f.add_garrison("M",mine_spot+Vector2(400,0),500.0)
@@ -190,7 +190,7 @@ func _world() -> void:
 		check(false,"Works bar: Wall, Trench, Bunker, Minefield (got %s); later world checks skipped" % [view.work_buttons.keys()])
 		return
 	check(view.work_buttons.values().all(func(b): return b.icon != null),"Works bar cards have icons")
-	check(view.work_buttons.wall.text == "Wall\n1.5g · 0.6s\nper 5 m" and view.work_buttons.bunker.text == "Bunker\n100g · 20s" and view.work_buttons.minefield.text == "Minefield\n3g · 0.9s\nper 5 m","Cards show placeholder costs and times")
+	check(view.work_buttons.wall.text == "Wall\n1.5g · 2.4s\nper 5 m" and view.work_buttons.bunker.text == "Bunker\n100g · 80s" and view.work_buttons.minefield.text == "Minefield\n3g · 3.6s\nper 5 m","Cards show placeholder costs and times")
 
 	# Carry a grey bunker, with fine placement inside its reserved cell.
 	view.begin_placing("bunker")
@@ -208,7 +208,7 @@ func _world() -> void:
 	check(view.work_nodes.has(cell) and view.work_nodes[cell].site and view.work_nodes[cell].root.scale.y < 0.3,"Site is drawn low and grey")
 	check(view._works_under("barracks",spot) != "","Buildings cannot go over engineer works")
 	var travel := 0.0
-	while forces.work_sites.has(cell) and travel < 120.0:
+	while forces.work_sites.has(cell) and travel < 240.0:
 		step(1.0)
 		travel += 1.0
 	check(forces.field.structures.get(cell) == "bunker" and view.work_nodes.has(cell) and not view.work_nodes[cell].site,"Bunker built and drawn (%d s)" % travel)

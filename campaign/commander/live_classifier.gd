@@ -13,7 +13,7 @@ var started_at := 0
 var startup_error := ""
 
 static func fresh_side() -> Dictionary:
-	return {"history":[],"identity":"","windows":[],"confidence":0.0,"classified":-1,"active":-1,
+	return {"history":[],"identity":"","confidence":0.0,"classified":-1,"active":-1,
 		"prediction":[],"predicted":-1,"displayed":false,"message":"Waiting for identification",
 		"correct":false,"scored":0,"error":""}
 
@@ -76,8 +76,8 @@ func complete(side: String, request: Dictionary, orders: Array, failed: bool) ->
 			history.clear()
 			clear_identification(state)
 		history.append(sample(request,orders))
-		while history.size() > WINDOW*2: history.pop_front()
-		if ready and history.size() == WINDOW*2: _classify(side)
+		while history.size() > WINDOW: history.pop_front()
+		if ready and history.size() == WINDOW: _classify(side)
 	state.active = -1
 	state.predicted = -1
 
@@ -116,7 +116,7 @@ func poll() -> void:
 				return
 			ready = true
 			for side: String in sides:
-				if sides[side].history.size() == WINDOW*2: _classify(side)
+				if sides[side].history.size() == WINDOW: _classify(side)
 		elif Time.get_ticks_msec()-started_at > 30000 or not OS.is_process_running(pid):
 			startup_error = "Local classifier failed to start"
 		return
@@ -135,13 +135,12 @@ func poll() -> void:
 
 static func clear_identification(state: Dictionary) -> void:
 	state.identity = ""
-	state.windows = []
 	state.confidence = 0.0
 	state.predicted = -1
 	state.displayed = false
 	state.prediction = []
 	state.correct = false
-	state.message = "Waiting for window agreement"
+	state.message = "Waiting for next decision"
 
 func apply_response(job: Dictionary, response: Dictionary) -> void:
 	var state: Dictionary = sides[job.side]
@@ -151,13 +150,11 @@ func apply_response(job: Dictionary, response: Dictionary) -> void:
 	state.error = ""
 	if job.kind == "classify" and job.decision > state.classified:
 		# Ignore results from a segment broken by a failed request.
-		if state.history.size() < WINDOW*2 or int(state.history.front().context.decision) > job.decision-(WINDOW*2-1): return
-		var windows: Array = response.get("windows",[])
-		var identity := str(windows[0]) if windows.size() == 2 and windows[0] == windows[1] else ""
-		if identity == "" or identity != state.identity: clear_identification(state)
-		state.windows = windows
+		if state.history.size() < WINDOW or int(state.history.front().context.decision) > job.decision-(WINDOW-1): return
+		var identity := str(response.get("identity",""))
+		if identity != state.identity: clear_identification(state)
 		state.identity = identity
-		state.confidence = float(response.confidence) if identity != "" else 0.0
+		state.confidence = float(response.get("confidence",0.0))
 		state.classified = job.decision
 	elif job.kind == "predict" and job.decision == state.active and state.identity != "" and job.identity == state.identity:
 		state.predicted = job.decision

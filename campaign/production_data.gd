@@ -265,7 +265,7 @@ const DEFAULT_WORKS := {
 # "road" is a Bulldozer-built mountain road (economy design, 2026-11-14): 5g and 5s per 20-unit
 # cell. It is not in WORK_ORDER, so no engineer menu offers it.
 const WORK_ORDER := ["wall","trench","bunker","minefield"]
-
+const ENGINEER_WORK_TIME_SCALE := 4.0 # User, 2026-12-09: engineer works take four times as long.
 # Live values: the defaults, possibly overlaid by the balance workbook.
 static var BUILDINGS: Dictionary = DEFAULT_BUILDINGS.duplicate(true)
 static var PRODUCTS: Dictionary = DEFAULT_PRODUCTS.duplicate(true)
@@ -365,6 +365,10 @@ static var SETTINGS: Dictionary = DEFAULT_SETTINGS.duplicate()
 # product data. Called after the workbook overlay; built-in defaults give the same numbers.
 # Products that share another's stats follow it, including workbook edits.
 static func apply_shared_stats() -> void:
+	# User balance pass 2026-12-09, applied over the workbook: the Technical shoots no farther than
+	# Infantry and hits infantry 50% harder (engineer works: see ENGINEER_WORK_TIME_SCALE).
+	PRODUCTS.technical.sheet.range = PRODUCTS.infantry.sheet.range
+	PRODUCTS.technical.sheet.attack = float(DEFAULT_PRODUCTS.technical.sheet.attack)*1.5
 	PRODUCTS.sniper_team.cost = float(SETTINGS.equipment_sniper_cost)
 	# The Commander marches at infantry pace (user, 2026-11-26).
 	var march: Variant = PRODUCTS.infantry.sheet.get("movement")

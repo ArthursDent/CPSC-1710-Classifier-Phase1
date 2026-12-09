@@ -12,7 +12,7 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
 
 [physics]
-common/physics_ticks_per_second=60
+common/physics_ticks_per_second=30
 
 [dotnet]
 project/assembly_name="Modern Drone RTS"

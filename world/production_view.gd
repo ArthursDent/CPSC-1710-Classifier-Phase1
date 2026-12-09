@@ -388,15 +388,15 @@ func decommission_selected() -> void:
 func upgrade_uav_factory() -> void:
 	var kind: String = production.buildings.get(selected,{}).get("kind","")
 	if kind == "training_complex":
-		world.notify("Training Complex upgrade started" if production.upgrade_complex(selected,world.economy) else production.complex_upgrade_error(selected,world.economy.gold))
+		world.notify("Training Complex upgrade queued" if production.upgrade_complex(selected,world.economy) else production.complex_upgrade_error(selected,world.economy.gold))
 		refresh()
 		return
 	if kind in Production.LOGISTICS_UPGRADE_KINDS:
-		world.notify("Logistics upgrade started" if production.upgrade_logistics(selected,world.economy) else production.logistics_upgrade_error(selected,world.economy))
+		world.notify("Logistics upgrade queued" if production.upgrade_logistics(selected,world.economy) else production.logistics_upgrade_error(selected,world.economy))
 		refresh()
 		return
 	if production.upgrade(selected,world.economy):
-		world.notify("UAV Factory upgrade started")
+		world.notify("UAV Factory upgrade queued")
 	else:
 		world.notify(production.upgrade_error(selected,world.economy.gold))
 	refresh()
@@ -874,7 +874,7 @@ func _order_cards() -> void:
 	for unit: Dictionary in _group():
 		drillers += 1 if world.forces.can_fall_back(unit) else 0
 		armed = armed or (world.forces.FIRE_RANGE.has(unit.get("kind","")) and not unit.get("unarmed",false) and not unit.has("artillery"))
-		infantry = infantry or (unit.get("kind","") == "rifle" and unit.get("drone_role","") == "")
+		infantry = infantry or (unit.get("kind","") == "rifle" and unit.get("drone_role","") == "" and not unit.get("engineer",false))
 		artillery = artillery or unit.has("artillery")
 	var breacher: bool = not world.Map.enabled and world.player_units().get(world.selected_id,{}).get("breacher",false)
 	var simple := _mixed_group()
@@ -2367,7 +2367,8 @@ func sync(_delta: float, refresh_due := true) -> void:
 func _queue_second_changed() -> bool:
 	if selected == "" or queue_labels.is_empty(): return false
 	var building: Dictionary = production.buildings.get(selected,{})
-	if building.is_empty() or building.queue.is_empty(): return false
+	if building.is_empty(): return false
+	if building.queue.is_empty(): return queue_labels[0].text != "" # The last item (or upgrade) just finished.
 	return queue_labels[0].text != "%ds" % ceili(float(building.queue[0].remaining))
 
 func _create(building: Dictionary) -> void:
@@ -4663,12 +4664,12 @@ func _update_building() -> void:
 		_update_ferry(building)
 	if building.kind in ["antiair_battery","rail_station"]: return
 	if building.kind == "training_complex":
-		var left := float(building.get("complex_upgrade_remaining",0.0))
+		var left := Production.upgrade_remaining(building,"complex_level")
 		var tier := int(building.get("complex_level",1))
 		var failure := production.complex_upgrade_error(selected,world.economy.gold)
 		upgrade_button.visible = true
 		if tier >= 2: upgrade_button.text = "Complex · fully upgraded"
-		elif left > Production.EPSILON: upgrade_button.text = "Upgrading · %ds" % ceili(left)
+		elif left > Production.EPSILON: upgrade_button.text = "Upgrade queued · %ds" % ceili(left)
 		else: upgrade_button.text = "Upgrade complex\n%dg · %ds" % [production.complex_upgrade_cost(),production.complex_upgrade_seconds()]
 		upgrade_button.disabled = failure != ""
 		upgrade_button.tooltip_text = "Upgrades the drill ground; unlocks Level 3 formations." if tier < 2 else "Level 3 formations unlocked."
@@ -4679,12 +4680,12 @@ func _update_building() -> void:
 		return
 	if building.kind == "uav_factory":
 		var level := int(building.get("uav_level",1))
-		var upgrade_left := float(building.get("upgrade_remaining",0.0))
+		var upgrade_left := Production.upgrade_remaining(building,"uav_level")
 		if level < 3:
 			upgrade_button.visible = true
 			upgrade_button.text = "Upgrade to Level %d\n%dg · %ds" % [level+1,Production.uav_upgrade_cost(level),Production.uav_upgrade_seconds(level)]
 			if upgrade_left > Production.EPSILON:
-				upgrade_button.text = "Upgrading to Level %d · %ds" % [level+1,ceili(upgrade_left)]
+				upgrade_button.text = "Level %d queued · %ds" % [level+1,ceili(upgrade_left)]
 			var error := production.upgrade_error(selected,world.economy.gold)
 			upgrade_button.disabled = upgrade_left > Production.EPSILON or error != ""
 			upgrade_button.tooltip_text = "Unlocks %s UAVs. Provisional upgrade balance." % ("Medium" if level == 1 else "Large")
@@ -4739,7 +4740,7 @@ func _update_building() -> void:
 	_update_haul(building)
 	if building.kind in Production.LOGISTICS_UPGRADE_KINDS and not building.get("export_hub",false):
 		var log_level := Production.logistics_level(building)
-		var log_left := float(building.get("logistics_upgrade_remaining",0.0))
+		var log_left := Production.upgrade_remaining(building,"logistics_level")
 		var log_error := production.logistics_upgrade_error(selected,world.economy)
 		upgrade_button.visible = true
 		if log_level >= 3:
@@ -4747,9 +4748,9 @@ func _update_building() -> void:
 			upgrade_button.disabled = true
 			upgrade_button.tooltip_text = _logistics_benefit(3)
 		elif log_left > Production.EPSILON:
-			upgrade_button.text = "Upgrading · %ds" % ceili(log_left)
+			upgrade_button.text = "Upgrade queued · %ds" % ceili(log_left)
 			upgrade_button.disabled = true
-			upgrade_button.tooltip_text = "Upgrading: "+_logistics_benefit(log_level+1)
+			upgrade_button.tooltip_text = "Queued: "+_logistics_benefit(log_level+1)
 		else:
 			var log_spec := Production.logistics_upgrade_spec(log_level)
 			var parts := ["%dg" % ceili(float(log_spec.gold))]
@@ -4816,9 +4817,12 @@ func _update_building() -> void:
 		var used: bool = i < building.queue.size()
 		var button := queue_slots[i]
 		button.disabled = not used
-		button.icon = Icons.icon(building.queue[i].upgrade+"_infantry" if used and building.queue[i].get("upgrade","") != "" else building.queue[i].product) if used else null
+		var is_upgrade: bool = used and building.queue[i].product == Production.UPGRADE
+		button.icon = Icons.icon(building.queue[i].upgrade+"_infantry" if used and building.queue[i].get("upgrade","") != "" else building.queue[i].product) if used and not is_upgrade else null
 		var item_name := ""
-		if used:
+		if is_upgrade:
+			item_name = "Upgrade to Level %d" % int(building.queue[i].level)
+		elif used:
 			item_name = Data.PRODUCTS[building.queue[i].product].name
 			if building.queue[i].get("upgrade","") != "": item_name += " + "+String(world.forces.KITS[building.queue[i].upgrade])
 			item_name += " · training +%d%%" % roundi(float(building.queue[i].get("training",0.0))*100)
@@ -4827,7 +4831,7 @@ func _update_building() -> void:
 		queue_names[i].text = item_name.split(" · ")[0] if used else "Empty"
 		queue_names[i].modulate = Color("#e5e8df") if used else Color("#7d827f")
 		queue_labels[i].text = ("%ds" % ceili(building.queue[i].remaining)) if used else ""
-		var duration: float = float(building.queue[0].get("duration",Data.PRODUCTS[building.queue[0].product].seconds)) if i == 0 and used else 1.0
+		var duration: float = (float(building.queue[0].duration) if building.queue[0].has("duration") else float(Data.PRODUCTS[building.queue[0].product].seconds)) if i == 0 and used else 1.0
 		queue_bars[i].value = 1.0-building.queue[0].remaining/duration if i == 0 and used else 0.0
 		queue_bars[i].modulate.a = 1.0 if i == 0 and used else 0.25
 
@@ -4889,7 +4893,7 @@ func _update_ferry(building: Dictionary) -> void:
 		if not is_instance_valid(button): continue
 		button.visible = production.hauled
 		var mode := int(building.get("ferry",{}).get(good,0))
-		button.text = "%s\n%s" % ["UAVs" if good == "uav" else Rail.CARGO_LABELS[good],"To station" if mode > 0 else ("To Center" if mode < 0 else "Not ferried")]
+		button.text = "%s\n%s" % ["UAVs" if good == "uav" else Rail.CARGO_LABELS[good],"To station" if mode > 0 else ("To Center" if mode < 0 else "Auto")]
 
 func cycle_ferry(good: String) -> void:
 	if not production.buildings.has(selected):
@@ -4910,7 +4914,7 @@ func cycle_haul_priority() -> void:
 # rises with the production progress; it disappears when the queue is empty.
 func _sync_bay(view: Dictionary, building: Dictionary, spec: Dictionary) -> void:
 	var bay: Node3D = view.bay
-	var front: Dictionary = building.queue[0] if production.operational(building.id) and not building.queue.is_empty() else {}
+	var front: Dictionary = building.queue[0] if production.operational(building.id) and not building.queue.is_empty() and building.queue[0].product != Production.UPGRADE else {}
 	bay.visible = not front.is_empty()
 	if front.is_empty():
 		view.bay_product = ""

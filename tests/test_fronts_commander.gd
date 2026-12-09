@@ -104,7 +104,7 @@ func balanced() -> void:
 		var ext_snap: Dictionary = loaded.export_live()
 		ext_snap["external"] = true
 		ext_snap["settings"] = {"name":"free","focus":"drones"}
-		ext_snap["provider_state"] = {"helper":{},"spent":0.0,"errors":0,"results":[],"host":"127.0.0.1","port":8765}
+		ext_snap["provider_state"] = {"helper":{},"spent":0.0,"errors":0,"results":[],"last_error":"","host":"127.0.0.1","port":8765}
 		ext_snap["tactics"] = {}
 		loaded.restore_live(ext_snap)
 		check(loaded.provider is FrontsCommander.External,"Fronts restore_live keeps an External provider")

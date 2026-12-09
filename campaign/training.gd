@@ -31,8 +31,9 @@ static func upgrade_error(production, id: String, gold: float, kills: int) -> St
 	var level := int(building.get("training_level",1))
 	if level >= 3:
 		return "Barracks is at maximum level"
-	if float(building.get("training_upgrade_remaining",0.0)) > EPSILON:
-		return "Training upgrade in progress"
+	var busy: String = production.upgrade_slot_error(building,"training_level")
+	if busy != "":
+		return busy
 	if kills < upgrade_kills(level):
 		return "Needs %d enemy kills (%d earned)" % [upgrade_kills(level),kills]
 	if gold < upgrade_cost(level):
@@ -45,26 +46,8 @@ static func upgrade(production, id: String, economy, kills: int) -> bool:
 	var level := int(production.buildings[id].get("training_level",1))
 	if not economy.spend(upgrade_cost(level)):
 		return false
-	production.buildings[id]["training_upgrade_remaining"] = upgrade_seconds(level)
-	if upgrade_seconds(level) <= EPSILON:
-		production.buildings[id]["training_upgrade_remaining"] = 0.0
-		production.buildings[id]["training_level"] = level+1
+	production.queue_upgrade(id,"training_level",level+1,upgrade_seconds(level),upgrade_cost(level))
 	return true
-
-static func step_buildings(delta: float, production) -> void:
-	if not is_finite(delta) or delta <= 0.0:
-		return
-	var req := maxf(1.0,float(Data.SETTINGS.get("building_staff",20.0)))
-	for building: Dictionary in production.buildings.values():
-		var remaining := float(building.get("training_upgrade_remaining",0.0))
-		if remaining <= EPSILON or not _operational(production,building.id):
-			continue
-		var speed := clampf(float(building.get("workers",req))/req,0.0,1.0)
-		remaining = maxf(0.0,remaining-delta*speed)
-		building["training_upgrade_remaining"] = remaining
-		if remaining <= EPSILON:
-			building["training_upgrade_remaining"] = 0.0
-			building["training_level"] = mini(3,int(building.get("training_level",1))+1)
 
 static func maximum_factor(building: Dictionary) -> float:
 	return float(clampi(int(building.get("training_level",1)),1,3))

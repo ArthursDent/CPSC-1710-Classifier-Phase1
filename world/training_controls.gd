@@ -58,7 +58,7 @@ func _upgrade() -> void:
 	var e = view.world.economy
 	var error := Training.upgrade_error(p,view.selected,e.gold,f.player_kills)
 	if error == "" and Training.upgrade(p,view.selected,e,f.player_kills):
-		view.world.notify("Barracks upgrade started")
+		view.world.notify("Barracks upgrade queued")
 	else:
 		view.world.notify(error)
 	view.refresh()
@@ -97,12 +97,12 @@ func refresh() -> void:
 		duration.max_value = Training.maximum_factor(building)
 		duration.set_value_no_signal(float(building.get("training_factor",1.0)))
 		summary.text = "Level %d · %d kills · +%d%%" % [level,f.player_kills,roundi(Training.bonus(duration.value)*100)]
-		var remaining := float(building.get("training_upgrade_remaining",0.0))
+		var remaining: float = p.upgrade_remaining(building,"training_level")
 		var error := Training.upgrade_error(p,view.selected,e.gold,f.player_kills)
 		upgrade.disabled = error != ""
 		upgrade.text = "Level 3 (maximum)" if level == 3 else "Level %d · %dg · %ds" % [level+1,Training.upgrade_cost(level),Training.upgrade_seconds(level)]
 		if remaining > 0.0:
-			upgrade.text = "Upgrading · %ds" % ceili(remaining)
+			upgrade.text = "Upgrade queued · %ds" % ceili(remaining)
 		upgrade.tooltip_text = error if error != "" else "Requires %d global enemy kills." % Training.upgrade_kills(level)
 	else:
 		duration.max_value = 3.0

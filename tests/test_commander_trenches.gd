@@ -29,7 +29,7 @@ func exercise(c, side: String) -> void:
 	var record := book.execute({"type":"build_work","units":[id],"work":"trench","site":site.id},seen,c.forces,0.0,{"economy":bank})
 	check(record.status == "accepted","Trench accepted for "+side+": "+str(record))
 	check(is_equal_approx(before-bank.gold,Orders.work_cost("trench")),"Trench pays normal piece cost for "+side)
-	for step in 100: c.forces.step(0.05)
+	for step in 100*int(preload("res://campaign/production_data.gd").ENGINEER_WORK_TIME_SCALE): c.forces.step(0.05)
 	book.track(c.forces,5.0)
 	check(c.forces.built_at(site.position) == "trench","Trench completes for "+side)
 	check(book.orders.has(record.order) and book.orders[record.order].status == "completed","Completion tracked for "+side)

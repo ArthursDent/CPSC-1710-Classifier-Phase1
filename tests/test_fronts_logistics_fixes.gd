@@ -3,6 +3,7 @@ extends SceneTree
 # Playtest 2026-11-28 third batch: hub roads survive a Red commander, the Export Hub is on the rear edge with the import
 # trucks beside it, trucks pick up from a producer by hand, and a Logistics Center finds its Cargo Trucks.
 
+const Production = preload("res://campaign/production.gd")
 const Field = preload("res://campaign/battlefield.gd")
 const Map = preload("res://shared/two_site_map.gd")
 const Save = preload("res://world/world_save.gd")
@@ -168,7 +169,7 @@ func playtest_fixes(world) -> void:
 		check(p.queue_error(factory_id,product,10000).begins_with("Needs Vehicle Factory Level"),"Level one locks "+product)
 	check(view.upgrade_button.visible,"Vehicle upgrade is available through the normal factory panel")
 	view.upgrade_button.pressed.emit()
-	check(float(factory.get("logistics_upgrade_remaining",0.0)) == 20.0,"Factory button starts the level-two upgrade")
+	check(Production.upgrade_remaining(factory,"logistics_level") == 20.0,"Factory button queues the level-two upgrade")
 	p.step(20.0)
 	check(int(factory.get("logistics_level",1)) == 2,"Factory reaches level two")
 	for product: String in ["bmp2","apc","bradley","ew_vehicle"]:
@@ -217,6 +218,14 @@ func playtest_fixes(world) -> void:
 		f._advance(crew,0.11)
 		f._step_boarding()
 		check(not f._units.has(id) and f.unload(truck_id) == "","Mortar boards after packing")
+		crew.position = at+Vector2(90,0) # Far away and deployed: pack, walk over, board on arrival.
+		crew.gun_deployment = 1.0
+		check(f.submit_board(id,truck_id) == "","Distant deployed mortar ordered aboard: "+product)
+		for tick in 60*60:
+			if not f._units.has(id): break
+			f.step(1.0/60)
+		check(not f._units.has(id),"Distant mortar walks to the truck and boards: "+product)
+		f.unload(truck_id)
 		f._units.erase(id)
 	f._units.erase(infantry_id)
 	f._units.erase(truck_id)

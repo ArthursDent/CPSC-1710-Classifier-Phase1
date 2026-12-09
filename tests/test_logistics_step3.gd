@@ -102,7 +102,7 @@ func run() -> void:
 	game._refresh()
 	await process_frame
 	var button: Button = view.ferry_buttons.steel
-	check(button.visible and button.text == "Steel\nNot ferried", "The station offers ferry settings")
+	check(button.visible and button.text == "Steel\nAuto", "The station offers ferry settings")
 	button.pressed.emit()
 	check(button.text == "Steel\nTo station", "First click sends to the station")
 	var inventory: Dictionary = game.forces.rail.stations[station_id].inventory
@@ -110,7 +110,17 @@ func run() -> void:
 	view.cycle_ferry("steel")
 	check(await _until(func(): return game.economy.stockpiles.steel == 10, 200.0) and int(inventory.steel) == 0, "Set to Center, it is ferried back")
 	view.cycle_ferry("steel")
-	check(view.ferry_buttons.steel.text == "Steel\nNot ferried", "A third click stops ferrying")
+	check(view.ferry_buttons.steel.text == "Steel\nAuto", "A third click returns to Auto")
+
+	# Auto ferrying: trains about to load here set the demand; a train taking "everything" holds stock in place.
+	var fake_train := {"side":"blue","order":{"source":station_id,"phase":"move_load","manifest":[{"good":"steel","amount":4}]}}
+	game.forces.rail.trains["auto_probe"] = fake_train
+	var plan: Dictionary = Hauling.auto_plan(game.forces,"blue",game.production_view.production.buildings[station_id])
+	check(plan.demand.get("steel",0) == 4 and not plan.hold_all and not plan.skip,"Auto: a train about to load four Steel here creates that demand")
+	fake_train.order.manifest = []
+	plan = Hauling.auto_plan(game.forces,"blue",game.production_view.production.buildings[station_id])
+	check(plan.hold_all,"Auto: a train loading everything available keeps the station stock")
+	game.forces.rail.trains.erase("auto_probe")
 
 	# Saves keep the holds and ferry settings.
 	view.cycle_ferry("uav")

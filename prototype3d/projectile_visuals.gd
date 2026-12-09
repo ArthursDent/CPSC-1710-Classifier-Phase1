@@ -20,7 +20,7 @@ const LIGHTS := 6 # Brief flashes from heavy impacts and explosions; the oldest 
 const TRACERS_PER_VOLLEY := 3
 const TRACER_SPEED := 140.0 # m/s; visual only, slowed so tracers read at RTS distance.
 const STREAK_SECONDS := 0.04 # Streak length is the distance a round covers in this time.
-const BATCHED := ["tracer","aa_missile","impact_spark","flash","flash_core","dirt","smoke","muzzle_smoke","trail","blast_dirt","blast_smoke","fireball"]
+const BATCHED := ["tracer","shell_round","aa_missile","impact_spark","flash","flash_core","dirt","smoke","muzzle_smoke","trail","blast_dirt","blast_smoke","fireball"]
 const STAGGER := 0.045
 const FLASH_LIFE := 0.07
 const DIRT_LIFE := 0.35
@@ -212,6 +212,8 @@ func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 	# Shell bursts resolve immediately in the simulation; don't fabricate a rifle
 	# volley and a second set of delayed impacts for an artillery event.
 	if shot.has("shell"):
+		if shot.shell == "HE" and float(shot.get("flight",0.0)) > 0.0:
+			_spawn_shell_round(shot,ground)
 		return
 	var heavy: bool = shot.get("weapon","light") == "heavy"
 	var size := 1.7 if heavy else 0.8
@@ -243,6 +245,18 @@ func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 		var finish: Vector3 = ground.call(land,0.4)
 		var travel := _flight_life(start.distance_to(finish)/tracer_speed)
 		_add("tracer",null,{"from":start,"to":finish,"land":land,"life":travel,"age":-STAGGER*i,"tint":_tint(shot.side)})
+
+# A mortar or artillery round lobbed over its whole flight, landing as the simulation's burst appears.
+func _spawn_shell_round(shot: Dictionary, ground: Callable) -> void:
+	var start: Vector3 = ground.call(shot.from,MUZZLE_LIFT)
+	var finish: Vector3 = ground.call(shot.to,0.4)
+	var flight := float(shot.flight)
+	var lob := clampf(start.distance_to(finish)*0.3,8.0,150.0)
+	_add("shell_round",null,{"from":start,"to":finish,"life":flight,"lob":lob,"size":3.0,"tint":_tint(shot.side)})
+	for puff in 8: # A thin smoke track the eye can follow.
+		var fraction := (puff+1)/9.0
+		var at := start.lerp(finish,fraction)+Vector3.UP*lob*4.0*fraction*(1.0-fraction)
+		_add("trail",null,{"at":at,"life":1.2,"age":-flight*fraction,"size":0.8})
 
 func _tint(side: String) -> Color:
 	return Color("#ffd24a") if side == "blue" else Color("#ff4a22")
@@ -396,6 +410,12 @@ func _advance(delta: float, ground: Callable) -> void:
 				effect.pos = effect.at+effect.drift*t
 				effect.along = effect.drift.normalized()
 				_streak(streaks,effect.pos,effect.along*1.5,effect.tint,1.0-t,0.35)
+				streaks += 1
+			elif effect.kind == "shell_round":
+				var ahead := minf(t+0.01,1.0)
+				var here: Vector3 = effect.from.lerp(effect.to,t)+Vector3.UP*float(effect.lob)*4.0*t*(1.0-t)
+				var next: Vector3 = effect.from.lerp(effect.to,ahead)+Vector3.UP*float(effect.lob)*4.0*ahead*(1.0-ahead)
+				_streak(streaks,here,(next-here).normalized()*5.0,effect.tint,1.0,float(effect.size))
 				streaks += 1
 			else:
 				var path: Vector3 = effect.to-effect.from

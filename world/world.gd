@@ -54,7 +54,7 @@ const ZOOM_STEP := 1.18
 const SYMBOL_FADE := Vector2(450.0,1100.0)
 const MODEL_CUTOFF := 1400.0
 const FAR_MEMBERS := 4 # Figures drawn per rifle company from FAR_ALTITUDE up; the rest are hidden and not posed.
-const FAR_ALTITUDE := 170.0 # Camera height of the far view (a rifleman is ~6 px tall).
+const FAR_ALTITUDE := 340.0 # Camera height of the far view (a rifleman is ~6 px tall).
 const HUD_PERIOD := 0.1 # Seconds between refreshes of the treasury/oil/HUD text while the game runs.
 const IDLE_VISIT := 0.1 # Seconds between animation visits to a settled, idle, non-firing company.
 const STILL_SETTLE := 4.0 # Seconds unchanged before a still vehicle is done traversing, recoiling and easing.
@@ -1890,7 +1890,11 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			var seed_: float = i*2.4+float(unit.id.hash()%100)
 			if loose: offset += Vector2.from_angle(seed_)*0.8 # Before the height lookup below.
 			member.position = Vector3(offset.x,(height_at(at+offset)-base if deck == null else 0.0)+lift,offset.y) # On a bridge the whole group rides the deck.
-			member.rotation.y = yaw
+			var hull_yaw := yaw
+			if delta > 0.0 and not resuming and not view_snap and view.get("yawed",false) and (member.get_child(0) is VehicleVisual or member.get_child(0) is TechnicalVisual):
+				# The simulation turns a vehicle's heading at once; draw it turning at a hull's pace so corners do not skid.
+				hull_yaw = member.rotation.y+clampf(angle_difference(member.rotation.y,yaw),-VEHICLE_TURN_RATE*delta,VEHICLE_TURN_RATE*delta)
+			member.rotation.y = hull_yaw
 			if loose: member.rotation.y += sin(seed_)*0.2
 			if bunker != null: # Figures on the model's foot markers, facing the front slits.
 				var markers: Array = production_view.GARRISON_MARKERS
@@ -1941,6 +1945,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			if flying: member.position.y += DRONE_HEIGHT
 			visual.set_upgrades(forces.technology(unit,"jet_payload"),forces.technology(unit,"jet_survivability"),forces.technology(unit,"helicopter_ew"))
 			visual.animate(delta,flying)
+	view["yawed"] = true
 	view.ring.position.y = DRONE_HEIGHT if flying else 0.15
 	var meter := float(unit.get("suppression",0.0))
 	var marker: Label3D = view.get("suppression")
@@ -2598,15 +2603,9 @@ func _apply_player_limits() -> void:
 	var site := forces.home_site_id
 	production.commander_check = Callable() if spectator_mode else func(): return forces.commander_in_service(site)
 	production.homed_aircraft = forces.homed_aircraft
-	production.uav_import_locked = not spectator_mode and not diplomacy.agreements.get("uas",false)
+	production.uav_import_locked = false # Small ISR builds from the start (user, 2026-12-09); the UAS Supplier only sells imports.
 
 func _physics_process(delta: float) -> void:
-	# Camera remains responsive while paused and never scales with battle speed.
-	var pan_right := Input.is_physical_key_pressed(KEY_D) and not Input.is_key_pressed(KEY_CTRL)
-	var pan := Vector2(float(pan_right)-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
-	if pan != Vector2.ZERO:
-		focus += pan*delta*altitude*0.9
-		_update_camera()
 	if duel_paused:
 		if spectator_mode: commander.poll_pending(self)
 		_sync_units(0.0)
@@ -2656,10 +2655,17 @@ func _physics_process(delta: float) -> void:
 # The deferred view update for the physics ticks that ran since the last rendered frame.
 # Rendered frames faster than VIEW_PERIOD share one view update: the simulated time of the skipped frames
 # stays in view_delta, so animation catches up. Slow frames (below 30 fps) still update every frame.
+const VEHICLE_TURN_RATE := 4.0 # rad/s a vehicle hull is drawn turning
 const VIEW_PERIOD := 1.0/30.0 # Never 0: interpolation divides by it.
 var view_wait := 0.0
 
 func _process(delta: float) -> void:
+	# Per rendered frame, not per physics step: camera stays smooth and responsive while paused, at any battle speed.
+	var pan_right := Input.is_physical_key_pressed(KEY_D) and not Input.is_key_pressed(KEY_CTRL)
+	var pan := Vector2(float(pan_right)-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+	if pan != Vector2.ZERO:
+		focus += pan*delta*altitude*0.9
+		_update_camera()
 	view_wait = minf(view_wait+delta,1.0) # A long pause cannot bank an unbounded wait.
 	if view_delta > 0.0 and view_wait >= VIEW_PERIOD:
 		view_wait = 0.0
@@ -3241,18 +3247,35 @@ func _step_outposts(delta: float) -> void:
 	if registry == null or registry.outposts.is_empty(): return
 	for site: String in OutpostCapture.step(delta,forces,registry.outposts):
 		MapStart.flip_outpost(self,site)
+		registry.outposts[site]["taken_on"] = diplomacy.date_text()
 		var name: String = site.replace("_"," ").capitalize()
-		_notify(("%s outpost taken" if registry.outposts[site].owner == player_side() else "%s outpost lost") % name)
-	match fronts_result():
-		"victory": _notify("VICTORY: both enemy outposts are yours")
-		"defeat": _notify("DEFEAT: the enemy holds both your outposts")
+		if registry.outposts[site].owner == player_side(): _notify("%s outpost taken" % name)
+		else:
+			var left: Array = _own_outposts().filter(func(id): return registry.outposts[id].owner == player_side())
+			_notify("%s outpost lost: enemy infantry held it %ds with none of yours there%s" % [name,int(OutpostCapture.CAPTURE_SECONDS),
+				" · lose %s too and you are defeated" % _outpost_name(left[0]) if left.size() == 1 else ""])
+	var result := fronts_result()
+	if result != "": _notify(_result_text(result))
+
+func _own_outposts() -> Array:
+	return registry.outposts.keys().filter(func(id): return id.begins_with(player_side()+"_"))
+
+func _outpost_name(id: String) -> String:
+	return id.replace("_"," ").capitalize()
+
+# Why the match ended (user playtest, 2026-12-09): which outposts changed hands, when, and how an outpost falls.
+func _result_text(result: String) -> String:
+	var ids: Array = registry.outposts.keys().filter(func(id): return not id.begins_with(player_side()+"_")) if result == "victory" else _own_outposts()
+	var when: Array = ids.map(func(id): return "%s %s" % [_outpost_name(id),registry.outposts[id].get("taken_on","")])
+	if result == "victory": return "VICTORY: both enemy outposts are yours (%s)" % ", ".join(when)
+	return "DEFEAT: the enemy took both your outposts (%s).\nAn outpost falls after %ds of enemy infantry inside it with none of your infantry or combat vehicles there." % [", ".join(when),int(OutpostCapture.CAPTURE_SECONDS)]
 
 func fronts_result() -> String:
 	return OutpostCapture.result(registry.outposts,player_side()) if registry != null and not registry.outposts.is_empty() else ""
 
 func _fronts_status() -> String:
 	var result := fronts_result()
-	if result != "": return "VICTORY: both enemy outposts are yours" if result == "victory" else "DEFEAT: the enemy holds both your outposts"
+	if result != "": return _result_text(result)
 	var side := player_side()
 	var parts := []
 	for site: String in registry.outposts:
@@ -3847,7 +3870,9 @@ func attack_at_screen(screen: Vector2) -> bool:
 	var error := ""
 	forces.end_flank(units)
 	for id in units:
-		var result: String = forces.submit_attack(id,enemy)
+		var fpv_level: int = forces.drone_spec("fpv",player_units().get(id,{}).get("drone_size","small")).get("level",4)
+		var struck: bool = production_view.production.uav_level() >= fpv_level and forces.drone_strike(id,enemy)
+		var result: String = "" if struck else forces.submit_attack(id,enemy)
 		if result == "":
 			armed += 1
 		elif error == "":

@@ -1,6 +1,6 @@
 extends Control
 
-# Spectator cards: Blue top left, Red top right. Model duels show blinded window agreement and live predictions.
+# Spectator cards: Blue top left, Red top right. Model duels show a blinded identity guess and live predictions.
 const ProductIcons = preload("res://world/product_icons.gd")
 const SIDE := 130.0
 const FLASH := Color("#ffe27a")
@@ -74,15 +74,13 @@ func _init(colours: Dictionary) -> void:
 func show_classifier(side: String, state: Dictionary, error: String) -> void:
 	var card: Dictionary = cards[side]
 	card.title.text = side.to_upper()+" CLASSIFIER"
-	card.text.tooltip_text = "The percentage is an uncalibrated model score. The same network classifies both windows; both can make the same mistake. Agreement does not establish certainty."
+	card.text.tooltip_text = "The percentage is an uncalibrated model score. It comes from the latest 12 decisions and can be wrong."
 	var identified: bool = state.identity != ""
 	if identified:
 		var model: String = str(state.identity).get_slice("/",1)
-		card.text.text = "Predicted identity:\n%s\n2 windows agree · %.0f%%\nBoth may be wrong." % [model,float(state.confidence)*100.0]
-	elif state.windows.size() == 2:
-		card.text.text = "Waiting for identification\nWindows disagree\nPrediction paused\nBoth may be wrong."
+		card.text.text = "Predicted identity:\n%s\nLast 12 decisions · %.0f%%\nMay be wrong." % [model,float(state.confidence)*100.0]
 	else:
-		card.text.text = "Waiting for identification\n%d / 24 decisions\nTwo 12-decision windows" % state.history.size()
+		card.text.text = "Waiting for identification\n%d / 12 decisions" % state.history.size()
 	if error != "": card.text.text += "\n"+error
 	card.prediction.visible = identified
 	card.predicted.text = "DECISION PREDICTION\n"+(str(state.error) if state.error != "" else str(state.message))

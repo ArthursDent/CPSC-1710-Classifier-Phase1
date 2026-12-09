@@ -634,7 +634,7 @@ func _red_economy_view(side := "red") -> Dictionary:
 		for size: String in Data.UAV_SIZES:
 			capacity[size] = int(Production.uav_capacity(size))
 		factories.append({"id":building.id,"operational":producer.operational(building.id),"level":level,
-			"upgrade_remaining":float(building.get("upgrade_remaining",0.0)),"upgrade_error":producer.upgrade_error(building.id,bank.gold),
+			"upgrade_remaining":Production.upgrade_remaining(building,"uav_level"),"upgrade_error":producer.upgrade_error(building.id,bank.gold),
 			"upgrade_cost":Production.uav_upgrade_cost(level),"upgrade_seconds":Production.uav_upgrade_seconds(level),
 			"sizes":Data.UAV_SIZES.slice(0,level),"capacity":capacity,"small_isr_locked":producer.uav_import_locked,
 			"allocation":{"isr":producer.uav_allocation(building.id,"isr"),"attack":producer.uav_allocation(building.id,"attack")}})
@@ -1196,7 +1196,7 @@ func full_state() -> Dictionary:
 # Include per-factory allocations and partial units in both sides' replay state.
 func _manufacturing_state(building: Dictionary) -> Dictionary:
 	if building.kind != "uav_factory": return {}
-	var state := {"allocation":building.get("uav_allocation",{}).duplicate(true),"level":building.get("uav_level",1),"upgrade":building.get("upgrade_remaining",0.0)}
+	var state := {"allocation":building.get("uav_allocation",{}).duplicate(true),"level":building.get("uav_level",1),"upgrade":Production.upgrade_remaining(building,"uav_level")}
 	for size: String in Data.UAV_SIZES:
 		for role: String in Data.UAV_ROLES:
 			var key := Data.uav_stock_key(size,role)+"_progress"

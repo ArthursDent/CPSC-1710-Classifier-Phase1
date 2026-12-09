@@ -31,15 +31,6 @@ def encode(encoder, rows):
     return encoder.encode_windows([window], dict(enumerate(rows)))
 
 
-def window_agreement(probabilities, classes):
-    """Agreement is a gate, not independent evidence: both windows can be wrong."""
-    winners = [int(p.argmax()) for p in probabilities]
-    agreed = winners[0] == winners[1]
-    return {'identity': classes[winners[0]] if agreed else '',
-            'confidence': float(np.mean(probabilities, axis=0)[winners[0]]) if agreed else 0.0,
-            'windows': [classes[i] for i in winners]}
-
-
 class Networks:
     def __init__(self, bundle=DEFAULT_BUNDLE):
         torch.set_num_threads(1)
@@ -68,16 +59,15 @@ class Networks:
 
     @torch.inference_mode()
     def classify(self, rows):
-        if len(rows) != 2 * self.window:
-            raise ValueError('Identification needs two complete windows')
-        probs = []
-        for start in (0, self.window):
-            x, mask = encode(self.encoder, rows[start:start + self.window])
-            x = (x - self.mean) / self.scale
-            if not np.isfinite(x).all():
-                raise ValueError('Non-finite classifier features')
-            probs.append(torch.softmax(self.identity(torch.tensor(x, dtype=torch.float32), torch.tensor(mask, dtype=torch.bool)), -1)[0].numpy())
-        return window_agreement(probs, self.classes)
+        if len(rows) != self.window:
+            raise ValueError('Identification needs one complete window')
+        x, mask = encode(self.encoder, rows)
+        x = (x - self.mean) / self.scale
+        if not np.isfinite(x).all():
+            raise ValueError('Non-finite classifier features')
+        p = torch.softmax(self.identity(torch.tensor(x, dtype=torch.float32), torch.tensor(mask, dtype=torch.bool)), -1)[0].numpy()
+        best = int(p.argmax())
+        return {'identity': self.classes[best], 'confidence': float(p[best])}
 
     @torch.inference_mode()
     def predict(self, history, current, identity):

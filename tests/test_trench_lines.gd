@@ -97,7 +97,7 @@ func _run() -> void:
 	# Sections finish one after another by the same engineer.
 	for i in 3:
 		until_idle(f,eng)
-		ticks(f,float(Data.WORKS.trench.seconds)*Field.PIECE_FRACTION+1.0)
+		ticks(f,float(Data.WORKS.trench.seconds)*Data.ENGINEER_WORK_TIME_SCALE*Field.PIECE_FRACTION+1.0)
 	check(cells.all(func(c): return f.field.structures.get(c) == "trench"),"Whole length completes")
 	check(not f._units[eng].has("work_queue") and not f._units[eng].has("work_queue_kind"),"Queue clears when done")
 	var saved := Save.snapshot(game)

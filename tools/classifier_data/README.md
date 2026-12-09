@@ -4,16 +4,13 @@
 
 Model duels now start one local background Python worker for both sides. The corner
 cards hide actual helper names and show **Waiting for identification** until each
-side has 24 consecutive successful replies and **both separate 12-decision windows
-independently choose the same model**. A high averaged score cannot override a
-disagreement. The latest 24 replies are checked again as new decisions arrive;
-disagreement clears identification and pauses predictions, including pending results
-based on the old identity, until agreement returns. Only after agreement does the
-display average the two windows' scores. This is not calibrated certainty or two
-independent sources of evidence: the same network processes both windows, and
-**both windows can make the same mistake**. The card explicitly acknowledges this.
-Failures or missing decisions clear identification and restart the 24-reply history.
-Scripted spectator matches retain their existing cards.
+side has 12 consecutive successful replies. The latest 12 are classified again as
+new decisions arrive; a changed identity discards predictions based on the old one.
+The percentage is an uncalibrated score and the guess **can be wrong**. A single
+window was chosen by the user on December 8 so identification appears sooner,
+replacing a two-window agreement check. Failures or missing decisions clear
+identification and restart the 12-reply history. Scripted spectator matches retain
+their existing cards.
 
 After identification, the box underneath predicts the next reply's **set of order
 types**, using earlier decisions and the same request-time observation the commander
@@ -23,8 +20,8 @@ IDs are excluded from network inputs. Entity IDs remain only for spatial joins.
 A green flash means the complete order-type set matched (duplicates and order do
 not matter; empty sets can match). Parameters and targets are not predicted.
 Late, undisplayed and failed predictions are unscored. Saves retain history and
-identification and the individual window labels but cancel pending inference;
-restarting clears both sides. Development saves are version 139 (no migration).
+identification but cancel pending inference;
+restarting clears both sides. Development saves are version 140 (no migration).
 
 The game uses `assets/commander_networks/` and the existing local PyTorch venv at
 `outputs/neural-practice-adaptation-20261205/venv/Scripts/python.exe`. Set

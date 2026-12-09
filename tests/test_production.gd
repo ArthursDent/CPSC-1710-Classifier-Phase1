@@ -485,7 +485,7 @@ func _world() -> void:
 	game.economy.gold = 1000.0
 	view.refresh()
 	await press(view.upgrade_button)
-	check(is_equal_approx(uav.get("upgrade_remaining",0.0),60.0) and game.economy.gold == 500.0,
+	check(is_equal_approx(Production.upgrade_remaining(uav,"uav_level"),60.0) and game.economy.gold == 500.0,
 		"UAV Factory upgrade starts and charges its provisional cost")
 	view.select(barracks.id)
 	check(not view.product_buttons.drone_infantry.disabled,"Drone Infantry unlocked by the UAV Factory")

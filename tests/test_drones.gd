@@ -24,6 +24,7 @@ func run(f: Forces, seconds: float) -> void:
 func _run() -> void:
 	vehicle_scout_rules()
 	drone_research_rules()
+	click_attack_strike()
 	var f := Forces.new()
 	f.theatre = true
 	var at := Vector2(300,262)
@@ -129,6 +130,26 @@ func _run() -> void:
 	if failures == 0:
 		print("PASS: Drone Infantry launch, hold, one ISR and one explosive drone, strike and landing")
 	quit(1 if failures > 0 else 0)
+
+# A player attack order on a Drone Infantry squad stops it, launches its attack drone and sends that at the target.
+func click_attack_strike() -> void:
+	var f := Forces.new()
+	f.theatre = true
+	var at := Vector2(300,262)
+	var squad := f.add_product("drone_infantry",at)
+	f.add_garrison("G",at+Vector2(30,0),60.0)
+	f._update_observations()
+	check(f._visible.has("G"),"Strike setup: the squad sees the target")
+	check(f.submit_attack(squad,"G").ends_with("has no weapon"),"The squad itself still has no rifle order")
+	f.submit_move(squad,at+Vector2(0,40))
+	f.step(0.25)
+	check(f._units[squad].destination != null,"Strike setup: the squad is moving")
+	check(f.drone_strike(squad,"G"),"An attack order on a moving drone squad is handled")
+	var fpv: String = f._units[squad].drones.get("fpv","")
+	check(f._units[squad].destination == null,"The squad stops")
+	check(fpv != "" and f._units[fpv].get("target","") == "G","The attack drone launches and goes for the target")
+	check(f.drone_strike(squad,"G") and f._units[squad].drones.fpv == fpv,"A second order retasks the drone already up")
+	check(not f.drone_strike(squad,"nothing"),"An unseen target is refused")
 
 func vehicle_scout_rules() -> void:
 	var Research = preload("res://campaign/research.gd")

@@ -102,7 +102,6 @@ func _run() -> void:
 	duel.blue_decision = 3
 	duel.blue_annotation = "waiting"
 	duel.live_classifier.sides.blue.identity = "openai/gpt-oss-20b"
-	duel.live_classifier.sides.blue.windows = ["openai/gpt-oss-20b","openai/gpt-oss-20b"]
 	duel.live_classifier.sides.blue.confidence = 0.8
 	game._refresh()
 	check("gpt-oss-20b" in game.commander_cards.cards.blue.text.text and game.commander_cards.cards.blue.prediction.visible,"Fronts duel uses inferred identity and live prediction card")

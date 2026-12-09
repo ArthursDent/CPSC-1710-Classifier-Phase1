@@ -151,7 +151,7 @@ func _run() -> void:
 	r = m3.blue_orders.execute({"type":"upgrade_uav_factory"},obs,m3.forces,0.0,side)
 	check(r.status == "accepted" and m3.blue_economy.gold == before-500.0,"upgrade paid (%s)" % r)
 	m3.production.buildings[factory].uav_level = 2
-	m3.production.buildings[factory].upgrade_remaining = 0.0
+	m3.production.buildings[factory].queue.clear()
 	obs = blue_view(m3)
 	r = m3.blue_orders.execute({"type":"allocate_uav","role":"attack","allocation":{"small":4,"medium":1}},obs,m3.forces,0.0,side)
 	check(r.status == "accepted","level 2: 4 small + 1 medium fits (%s)" % r)

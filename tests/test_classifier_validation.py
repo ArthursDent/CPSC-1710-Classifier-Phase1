@@ -350,13 +350,13 @@ class TestLiveNetworks(unittest.TestCase):
 
     def rows(self):
         rows = []
-        for i in range(24):
+        for i in range(12):
             row = make_record(i, 'secret-model')
             row['orders'] = row['decision']['orders']
             rows.append(row)
         return rows
 
-    def test_identity_is_blind_and_needs_two_windows(self):
+    def test_identity_is_blind_and_needs_one_window(self):
         rows = self.rows()
         prediction = self.networks.classify(rows)
         self.assertIn(prediction['identity'], self.networks.classes)
@@ -371,15 +371,6 @@ class TestLiveNetworks(unittest.TestCase):
         self.assertEqual(prediction, self.networks.classify(altered))
         with self.assertRaises(ValueError):
             self.networks.classify(rows[:-1])
-
-    def test_window_agreement_overrules_average(self):
-        # The average strongly favours A, but the second window independently chooses B.
-        result = self.live.window_agreement([np.array([0.99, 0.01]), np.array([0.49, 0.51])], ['A', 'B'])
-        self.assertEqual(result, {'identity': '', 'confidence': 0.0, 'windows': ['A', 'B']})
-        result = self.live.window_agreement([np.array([0.8, 0.2]), np.array([0.6, 0.4])], ['A', 'B'])
-        self.assertEqual(result['identity'], 'A')
-        self.assertEqual(result['windows'], ['A', 'A'])
-        self.assertAlmostEqual(result['confidence'], 0.7)
 
     def test_prediction_cannot_see_current_orders(self):
         rows = self.rows()

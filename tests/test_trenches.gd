@@ -65,7 +65,7 @@ func _run() -> void:
 	check(f.submit_move(engineer,open_point(spot+Vector2(-70,0))),"Engineer can leave site")
 	step(1)
 	var remaining: float = f.work_sites[cell].remaining
-	check(is_equal_approx(remaining,0.6),"Unattended site does not advance")
+	check(is_equal_approx(remaining,0.6*preload("res://campaign/production_data.gd").ENGINEER_WORK_TIME_SCALE),"Unattended site does not advance")
 	var saved := Save.snapshot(game)
 	check(Save.restore(game,saved) == "" and f.work_sites[cell].remaining == remaining,"Active trench restores with remaining construction")
 	game.select_unit(engineer)

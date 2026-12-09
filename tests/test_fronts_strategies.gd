@@ -325,6 +325,21 @@ func armor_breaches() -> void:
 			check(Field.bridge_cells.has(cell) or game.forces.field.structures.get(cell,"") not in ["trench","minefield"],side+" armor breaches its ordered outpost obstacle; order=%s cell=%s obstacle=%s rejected=%s" % [issued[side],cell,game.forces.field.structures.get(cell,""),game.commander.rejected[side]])
 		check(smoked[side],side+" armor lays guns and fires smoke on its attack objective")
 
+# A breaching vehicle goes in only with a ground fighter already beside the obstacle.
+func breach_escort() -> void:
+	var strategy = provider("red")
+	strategy.phase = "attacking"
+	var target := Vector2(500,500)
+	var breacher := {"id":"B","product":"breacher","role":"support","position":Vector2(300,500)}
+	var fighter := {"id":"F","product":"infantry","role":"combat","position":target+Vector2(-60,0)}
+	var view := {"breaches":[{"id":"breach:enemy_base:1:1","objective":"enemy_base","position":target}],"own":{"units":[breacher]}}
+	var orders := []
+	strategy._breach(view,orders)
+	check(orders.is_empty(),"An unescorted breaching vehicle is held back")
+	view.own.units.append(fighter)
+	strategy._breach(view,orders)
+	check(orders.size() == 1 and orders[0].type == "breach","With a fighter at the obstacle it goes in")
+
 func raid_strikes() -> void:
 	await start("drone_raid","drone_raid")
 	for side: String in ["red","blue"]:
@@ -377,6 +392,7 @@ func _run() -> void:
 	await lift_rally()
 	await natural_start()
 	await armor_breaches()
+	breach_escort()
 	await raid_strikes()
 	await lift_and_save()
 	if game != null: game.free()

@@ -66,6 +66,11 @@ func _run() -> void:
 	var game = await _open(true)
 	var fx = game.projectiles
 	check(game._shot_on_screen({"from":STONE,"to":STONE+Vector2(30,0)}),"A volley in view is drawn")
+	fx.reset()
+	fx.update([{"from":STONE,"to":STONE+Vector2(30,0),"side":"blue","shell":"HE","flight":3.0}],func(_s): return true,func(at: Vector2, lift: float): return Vector3(at.x,lift,at.y),null,0.0)
+	var round_fx: Array = fx.effects.filter(func(e): return e.kind == "shell_round")
+	check(round_fx.size() == 1 and is_equal_approx(round_fx[0].life,3.0) and fx.count("trail") == 8,"An HE shell event draws one lobbed round for its whole flight, with a smoke track")
+	fx.reset()
 	check(not game._shot_on_screen({"from":STONE+Vector2(900,900),"to":STONE+Vector2(930,900)}),"A volley far outside the view spawns no effects")
 	check(game._shot_on_screen({"from":STONE+Vector2(900,900),"to":STONE}),"A volley landing in view is drawn")
 	check(fx.MUZZLE.resource_path.begins_with("res://assets/third_party/kenney_particle_pack/"),"Kenney muzzle sprite in use")

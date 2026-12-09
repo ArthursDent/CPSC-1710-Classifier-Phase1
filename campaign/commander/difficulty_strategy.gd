@@ -314,6 +314,7 @@ func _trade(seen: Dictionary, budget: Array, notes: Array) -> Array:
 	# Queues have paid their inputs; retain replacements plus one further production round.
 	for building: Dictionary in seen.own.economy.buildings:
 		for queued: Dictionary in building.queue:
+			if queued.product == "upgrade": continue # Upgrades paid their materials when ordered.
 			var inputs := Orders.Diplomacy.production_inputs(building.kind,queued.product)
 			for good: String in inputs: reserve[good] = int(reserve.get(good,30))+int(inputs[good])
 	for item: Dictionary in seen.own.economy.get("catalogue",[]):

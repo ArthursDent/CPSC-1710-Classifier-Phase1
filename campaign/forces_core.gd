@@ -3506,7 +3506,7 @@ func _work_busy(id: String) -> bool:
 # A new site's record; reading a work's full time uses it too, so it changes nothing. Whoever adds the site to
 # work_sites first forgets any earlier angle at that cell (line orders set theirs afterwards).
 func _new_site(kind: String, cell: Vector2i, center: Vector2, team := "blue", facing := Vector2i.RIGHT) -> Dictionary:
-	var site := {"kind":kind,"remaining":float(ProductionData.WORKS[kind].seconds)*(Battlefield.PIECE_FRACTION if Battlefield.is_fine(cell) else 1.0),"attended":false,"blocked":false,"side":team}
+	var site := {"kind":kind,"remaining":float(ProductionData.WORKS[kind].seconds)*(ProductionData.ENGINEER_WORK_TIME_SCALE if kind in ProductionData.WORK_ORDER else 1.0)*(Battlefield.PIECE_FRACTION if Battlefield.is_fine(cell) else 1.0),"attended":false,"blocked":false,"side":team}
 	if kind == "road": site.remaining *= road_time_scale(Battlefield.key_center(cell))
 	if kind == "bunker": site["position"] = center
 	if kind == "trench" and facing == Vector2i.DOWN: site["facing"] = facing # Trench runs north-south.
@@ -4476,6 +4476,34 @@ func _call_fire(observer: Dictionary, enemy_id: String, only: Array = []) -> Str
 			assigned += 1
 	return "" if assigned > 0 else "No artillery or jet ready in range (or artillery blast unsafe)"
 
+# Drone squads answer an attack order in one motion (user, 2026-12-09): stop, launch an attack drone (or retask the
+# one already up) and send it at the target. False when no drone can go (out of range, no stock, scout vehicle):
+# the caller then gives the ordinary rifle order. Player orders only; AI callers spend drones their own way.
+func drone_strike(id: String, enemy_id: String) -> bool:
+	var squad: Dictionary = _units.get(id,{})
+	if not squad.get("has_drone",false) or squad.get("aircraft",false) or not (_visible.has(enemy_id) or _visible_buildings.has(enemy_id)): return false
+	var target: Dictionary = _enemies.get(enemy_id,_neutrals.get(enemy_id,_world_buildings.get(enemy_id,{})))
+	var size: String = squad.get("drone_size","small")
+	var reach: float = squad.fire_range if squad.has("drone_size") else drone_spec("fpv",size).range # As in resume_search.
+	if target.is_empty() or squad.position.distance_to(target.position) > reach: return false
+	var drone_id: String = squad.get("drones",{}).get("fpv","")
+	if drone_id == "":
+		var moving: Variant = squad.destination
+		squad.destination = null # launch_error refuses a moving squad; the stop below is what makes it legal.
+		var error := launch_error(squad.id,"fpv",size)
+		squad.destination = moving
+		if error != "": return false
+		submit_stop(squad.id)
+		drone_id = launch_drone(squad.id,"fpv",size)
+		if drone_id == "": return false
+	else:
+		submit_stop(squad.id)
+	var drone: Dictionary = _units.get(drone_id,_enemies.get(drone_id,{}))
+	if drone.is_empty(): return false
+	drone.mode = "out"
+	drone["target"] = enemy_id
+	return true
+
 func submit_attack(id: String, enemy_id: String) -> String:
 	var unit: Dictionary = _units.get(id,{})
 	if unit.is_empty():
@@ -4799,6 +4827,7 @@ func _he_salvo(battery: Dictionary, target: Vector2, _damage: Dictionary = {}, _
 	battery["aim"] = aim # Orders retain the intended point; effects use the actual impact.
 	var mortar: bool = battery.get("kind","") == "mortar"
 	var speed := float(ProductionData.SETTINGS.get("mortar_shell_speed" if mortar else "artillery_shell_speed",300.0))
+	shots[-1]["flight"] = maxf(1.0,battery.position.distance_to(target)*World.METRES_PER_UNIT/maxf(speed,1.0)) # The round is drawn in the air this long.
 	rounds.append({"shell":"HE","shooter":battery.id,"blue_credit":_units.has(battery.id),"impact":target,
 		"remaining":maxf(1.0,battery.position.distance_to(target)*World.METRES_PER_UNIT/maxf(speed,1.0)),
 		"salvo":battery.artillery.salvo*battery.hp/battery.max_hp,"blast":blast,"edge":0.0 if mortar else HE_EDGE,

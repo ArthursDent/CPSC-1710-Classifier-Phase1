@@ -3,6 +3,7 @@ extends SceneTree
 # Merge stage 7: one save for the whole world. A save taken mid-game (queues,
 # a moving unit, a raid in progress, spent gold) restores exactly, and play
 # continues identically to a game that never reloaded.
+const Production = preload("res://campaign/production.gd")
 const WorldSave = preload("res://world/world_save.gd")
 const PATH := "user://test_world_save.dat"
 var failures := 0
@@ -42,7 +43,7 @@ func _run() -> void:
 	var factory_id: String = view.production.add_building("vehicle_factory",Vector2(340,333),true)
 	var uav_id: String = view.production.add_building("uav_factory",Vector2(380,333),true)
 	view.production.buildings[uav_id].uav_level = 2
-	view.production.buildings[uav_id].upgrade_remaining = 17.0
+	view.production.queue_upgrade(uav_id,"uav_level",3,17.0,1000.0)
 	view.production.buildings[uav_id].uas_small_isr_progress = 0.75
 	view.sync(0.0)
 	var barracks: Dictionary = view.production.buildings[barracks_id]
@@ -61,7 +62,7 @@ func _run() -> void:
 	game.forces.submit_move(tech,Vector2(330,320))
 	game.forces.raid()
 	step(12.0)
-	view.production.buildings[uav_id].upgrade_remaining = 5.0
+	view.production.buildings[uav_id].queue[0].remaining = 5.0
 	game.economy.stockpiles.uas_small_isr = 9
 	game.focus = Vector2(1000,2000)
 	game.altitude = 640.0
@@ -112,7 +113,7 @@ func _run() -> void:
 	check(view.production.buildings[barracks.id].hp == 277.0 and view.production.buildings[barracks.id].armor == 0.0,
 		"Building damage and zero armor restore exactly: %s" % view.production.buildings[barracks.id])
 	check(view.production.buildings[uav_id].uav_level == 2
-		and is_equal_approx(view.production.buildings[uav_id].upgrade_remaining,5.0)
+		and is_equal_approx(Production.upgrade_remaining(view.production.buildings[uav_id],"uav_level"),5.0)
 		and is_equal_approx(game.economy.stockpiles.uas_small_isr,9.0),
 		"UAV Factory upgrade progress and drone stock restore exactly: %s, stock %d" % [
 			view.production.buildings.get(uav_id,{}),game.economy.stockpiles.uas_small_isr])

@@ -90,7 +90,7 @@ func _run() -> void:
 	check(view.placing == "" and not view.drag_line,"Esc/right-click leaves multi-build")
 
 	# The builder works through the whole queue alone.
-	for i in 60*240:
+	for i in 60*240*int(preload("res://campaign/production_data.gd").ENGINEER_WORK_TIME_SCALE):
 		if f.work_sites.is_empty(): break
 		f.step(1.0/60)
 	check(f.work_sites.is_empty() and not f._units[eng].has("work_queue"),"One engineer finishes the whole queue (%d sites left)" % f.work_sites.size())

@@ -15,60 +15,51 @@ class ClassifierProbe extends "res://campaign/commander/live_classifier.gd":
 
 func classifier_checks() -> void:
 	var probe := ClassifierProbe.new()
-	for i in 24:
+	for i in 12:
 		var request := {"context":{"time":i*10.0,"decision":i,"match_id":"secret"},"actions":{},"observation":{"home":Vector2.ZERO},"provider":{"model":"secret"}}
 		probe.begin("red",request)
 		probe.complete("red",request,[],false)
-		if i < 23: check(probe.submitted.is_empty(),"No identification before two complete windows")
-	check(probe.submitted.size() == 1 and probe.submitted[0].kind == "classify","Identification starts after 24 successful decisions")
+		if i < 11: check(probe.submitted.is_empty(),"No identification before a complete window")
+	check(probe.submitted.size() == 1 and probe.submitted[0].kind == "classify","Identification starts after 12 successful decisions")
 	check(probe.sides.blue.history.is_empty(),"Classifier histories are isolated by side")
 	check(not "secret" in JSON.stringify(probe.submitted),"Inference receives no provider or match identity")
-	var request := {"context":{"time":240.0,"decision":24},"actions":{},"observation":{}}
-	probe.apply_response({"side":"red","kind":"classify","decision":23},{"windows":["openai/gpt-oss-20b","z-ai/glm-5.3-flash"],"identity":"openai/gpt-oss-20b","confidence":0.99})
-	check(probe.sides.red.identity == "" and probe.sides.red.windows.size() == 2,"Disagreeing windows cannot identify, even with a high averaged score")
-	var submitted: int = probe.submitted.size()
+	var request := {"context":{"time":120.0,"decision":12},"actions":{},"observation":{}}
+	probe.apply_response({"side":"red","kind":"classify","decision":11},{"identity":"openai/gpt-oss-20b","confidence":0.75})
+	check(probe.sides.red.identity == "openai/gpt-oss-20b","One window identifies the commander")
 	probe.begin("red",request)
-	check(probe.submitted.size() == submitted,"Disagreement blocks decision prediction")
 	probe.complete("red",request,[],false)
-	probe.apply_response({"side":"red","kind":"classify","decision":24},{"windows":["openai/gpt-oss-20b","openai/gpt-oss-20b"],"confidence":0.75})
-	check(probe.sides.red.identity == "openai/gpt-oss-20b","Two agreeing windows identify the commander")
-	request.context.decision = 25
-	request.context.time = 250.0
+	request.context.decision = 13
+	request.context.time = 130.0
 	probe.begin("red",request)
 	check(probe.submitted.back().kind == "predict" and probe.submitted.back().body.identity == probe.sides.red.identity,"Predictor uses inferred identity")
-	probe.sides.red.predicted = 25
+	probe.sides.red.predicted = 13
 	probe.sides.red.prediction = ["hold","build_unit"]
 	probe.sides.red.displayed = true
 	probe.complete("red",request,[{"type":"build_unit"},{"type":"hold"},{"type":"hold"}],false)
 	check(probe.sides.red.correct and probe.sides.red.scored == 1,"Exact order-type set scores correctly, independent of order/count")
-	request.context.decision = 26
-	request.context.time = 260.0
+	request.context.decision = 14
+	request.context.time = 140.0
 	probe.begin("red",request)
-	probe.sides.red.predicted = 26
+	probe.sides.red.predicted = 14
 	probe.sides.red.prediction = []
 	probe.complete("red",request,[],false)
 	check(probe.sides.red.scored == 1 and not probe.sides.red.correct,"Undisplayed prediction remains unscored")
-	# A later disagreement cancels both a displayed prediction and a pending worker reply.
-	probe.sides.red.active = 27
-	probe.sides.red.predicted = 27
+	# A changed identity cancels both a displayed prediction and a pending worker reply.
+	probe.sides.red.active = 15
+	probe.sides.red.predicted = 15
 	probe.sides.red.displayed = true
 	probe.sides.red.correct = true
-	probe.apply_response({"side":"red","kind":"classify","decision":26},{"windows":["openai/gpt-oss-20b","z-ai/glm-5.3-flash"],"confidence":0.9})
-	probe.apply_response({"side":"red","kind":"predict","decision":27,"identity":"openai/gpt-oss-20b"},{"orders":["hold"]})
-	check(probe.sides.red.identity == "" and probe.sides.red.predicted == -1 and not probe.sides.red.displayed and not probe.sides.red.correct,"Lost agreement invalidates displayed and late predictions")
-	var disagreement := probe.export_state()
-	probe.restore_state(disagreement)
-	check(probe.sides.red.identity == "" and probe.sides.red.windows[0] != probe.sides.red.windows[1],"Save/load preserves disagreement without enabling prediction")
+	probe.apply_response({"side":"red","kind":"classify","decision":14},{"identity":"z-ai/glm-5.3-flash","confidence":0.9})
+	probe.apply_response({"side":"red","kind":"predict","decision":15,"identity":"openai/gpt-oss-20b"},{"orders":["hold"]})
+	check(probe.sides.red.identity == "z-ai/glm-5.3-flash" and probe.sides.red.predicted == -1 and not probe.sides.red.displayed and not probe.sides.red.correct,"Changed identity invalidates displayed and late predictions")
 	var gap := ClassifierProbe.new()
-	gap.restore_state(disagreement)
-	gap.sides.red.identity = "openai/gpt-oss-20b"
-	gap.begin("red",{"context":{"time":280.0,"decision":28},"actions":{},"observation":{}})
-	check(gap.sides.red.history.is_empty() and gap.sides.red.identity == "" and gap.submitted.is_empty(),"Missing decisions invalidate agreement before predicting")
-	request.context.decision = 27
+	gap.restore_state(probe.export_state())
+	gap.begin("red",{"context":{"time":160.0,"decision":16},"actions":{},"observation":{}})
+	check(gap.sides.red.history.is_empty() and gap.sides.red.identity == "" and gap.submitted.is_empty(),"Missing decisions clear the identity before predicting")
+	request.context.decision = 15
 	probe.complete("red",request,[],true)
 	check(probe.sides.red.history.is_empty() and probe.sides.red.scored == 1,"Failed request breaks history without a false score")
 	probe.sides.red.identity = "openai/gpt-oss-20b"
-	probe.sides.red.windows = ["openai/gpt-oss-20b","openai/gpt-oss-20b"]
 	var saved := probe.export_state()
 	probe.restore_state(saved)
 	check(probe.sides.red.identity == "openai/gpt-oss-20b" and probe.sides.red.active == -1 and probe.sides.red.predicted == -1,"Restore retains identification and cancels pending predictions")
@@ -127,19 +118,19 @@ func run() -> void:
 	check(c.provider.spent == 0 and c.blue_provider.spent == 0,"No paid calls")
 	game._refresh()
 	for side: String in ["blue","red"]:
-		check(game.commander_cards.cards[side].text.text.begins_with("Waiting for identification") and not game.commander_cards.cards[side].prediction.visible,"Normal %s HUD waits for two complete windows" % side)
+		check(game.commander_cards.cards[side].text.text.begins_with("Waiting for identification") and not game.commander_cards.cards[side].prediction.visible,"Normal %s HUD waits for a complete window" % side)
 	if "render" in OS.get_cmdline_user_args():
 		await process_frame
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("res://outputs/live-classifier-waiting.png")
 	# Seed prior behaviour to exercise real inference through the next normal world replies,
-	# without making this suite play a multi-minute 24-decision match.
+	# without making this suite play a multi-minute 12-decision match.
 	for side: String in ["blue","red"]:
 		var next_decision: int = c.decision if side == "red" else c.blue_decision
 		var obs: Dictionary = c.observation() if side == "red" else c.blue_observation()
-		for i in 23:
+		for i in 11:
 			var prior := {"observation":obs,"actions":c.Orders.available(obs,game.forces),
-				"context":{"time":c.time()-(23-i)*10.0,"decision":next_decision-23+i}}
+				"context":{"time":c.time()-(11-i)*10.0,"decision":next_decision-11+i}}
 			c.live_classifier.sides[side].history.append(c.live_classifier.sample(prior,[]))
 	deadline = Time.get_ticks_msec()+12000
 	while Time.get_ticks_msec() < deadline and (c.live_classifier.sides.red.scored == 0 or c.live_classifier.sides.blue.scored == 0):
@@ -164,7 +155,6 @@ func run() -> void:
 		check(card.prediction.visible,"Prediction box appears after identification")
 	var classifier_state: Dictionary = c.live_classifier.sides.red
 	classifier_state.identity = "openai/gpt-oss-20b"
-	classifier_state.windows = ["openai/gpt-oss-20b","openai/gpt-oss-20b"]
 	classifier_state.confidence = 0.75
 	classifier_state.active = 999
 	classifier_state.predicted = 999
@@ -172,17 +162,7 @@ func run() -> void:
 	classifier_state.message = "Next: hold"
 	game._refresh()
 	check(classifier_state.displayed and game.commander_cards.cards.red.prediction.visible and "gpt-oss-20b" in game.commander_cards.cards.red.text.text,"Normal HUD publishes inferred identity and marks prediction displayed")
-	check("Both may be wrong." in game.commander_cards.cards.red.text.text,"Agreement display acknowledges shared mistakes")
-	var disagreed: Dictionary = classifier_state.duplicate(true)
-	disagreed.identity = ""
-	disagreed.windows = ["openai/gpt-oss-20b","z-ai/glm-5.3-flash"]
-	disagreed.predicted = -1
-	game.commander_cards.show_classifier("red",disagreed,"")
-	check("Windows disagree" in game.commander_cards.cards.red.text.text and not game.commander_cards.cards.red.prediction.visible,"Disagreement HUD pauses and hides prediction")
-	if "render" in OS.get_cmdline_user_args():
-		await process_frame
-		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png("res://outputs/live-classifier-disagreement.png")
+	check("May be wrong." in game.commander_cards.cards.red.text.text,"Identity display says it can be wrong")
 	classifier_state.scored += 1
 	classifier_state.correct = true
 	classifier_state.message = "Correct: hold"

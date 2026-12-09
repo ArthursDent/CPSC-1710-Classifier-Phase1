@@ -26,7 +26,7 @@ func _run() -> void:
 	check(view.upgrade_button.visible and not view.upgrade_button.disabled and view.upgrade_button.text.contains("350g · 30s"),"The panel offers the 350g / 30s upgrade")
 	var before: float = game.economy.gold
 	await press(view.upgrade_button)
-	check(absf(game.economy.gold-(before-350.0)) < 0.01 and production.complex_upgrade_error(id,5000.0) == "Upgrade in progress" and production.complex_level() == 1,"Upgrade charges 350g and is in progress")
+	check(absf(game.economy.gold-(before-350.0)) < 0.01 and production.complex_upgrade_error(id,5000.0) == "Upgrade queued" and production.complex_level() == 1,"Upgrade charges 350g and is in progress")
 	var saved := Save.snapshot(game)
 	check(Save.restore(game,saved) == "","Save mid-upgrade restores")
 	production = game.production_view.production
@@ -43,7 +43,7 @@ func _run() -> void:
 	check(view.upgrade_button.text.contains("480g") and view.upgrade_button.text.contains("12s") and production.complex_upgrade_error(id,479.0) == "Needs 480g","Edited upgrade settings reach the card and affordability check")
 	before = game.economy.gold
 	await press(view.upgrade_button)
-	check(is_equal_approx(game.economy.gold,before-480.0) and is_equal_approx(production.buildings[id].complex_upgrade_remaining,12.0),"Edited upgrade cost and duration are used by the normal button")
+	check(is_equal_approx(game.economy.gold,before-480.0) and is_equal_approx(Production.upgrade_remaining(production.buildings[id],"complex_level"),12.0),"Edited upgrade cost and duration are used by the normal button")
 	production.step(11.0,[],game.economy)
 	check(production.complex_level() == 1,"Edited upgrade waits its full duration")
 	production.step(1.0,[],game.economy)

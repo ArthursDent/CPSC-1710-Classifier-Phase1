@@ -31,7 +31,7 @@ func _run() -> void:
 
 	check(production.upgrade_error(factory,economy.gold) == "" and production.upgrade(factory,economy),
 		"A level-1 factory can start the Medium unlock")
-	check(production.uav_level() == 1 and is_equal_approx(production.buildings[factory].upgrade_remaining,60.0),
+	check(production.uav_level() == 1 and is_equal_approx(Production.upgrade_remaining(production.buildings[factory],"uav_level"),60.0),
 		"Upgrades are timed and do not unlock early")
 	production.step(60.0,null,economy)
 	check(production.uav_level() == 2,"The first upgrade unlocks Medium UAVs")
