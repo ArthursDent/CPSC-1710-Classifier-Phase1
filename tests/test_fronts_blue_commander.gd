@@ -101,6 +101,11 @@ func _run() -> void:
 	var duel = game.commander
 	duel.blue_decision = 3
 	duel.blue_annotation = "waiting"
+	duel.live_classifier.sides.blue.identity = "openai/gpt-oss-20b"
+	duel.live_classifier.sides.blue.windows = ["openai/gpt-oss-20b","openai/gpt-oss-20b"]
+	duel.live_classifier.sides.blue.confidence = 0.8
+	game._refresh()
+	check("gpt-oss-20b" in game.commander_cards.cards.blue.text.text and game.commander_cards.cards.blue.prediction.visible,"Fronts duel uses inferred identity and live prediction card")
 	check(Save.save(game,path),"Fronts model duel saves")
 	game.spectator_mode = false
 	error = Save.load_into(game,path)
@@ -112,6 +117,8 @@ func _run() -> void:
 				"Helper %s keeps its port, mission, rules and identity" % pair[2])
 		check(loaded.blue_decision == 3 and loaded.blue_annotation == "waiting" and loaded.blue_orders.faction == "blue" and loaded.blue_knowledge.side == "blue",
 			"Blue keeps its decision count and side")
+		check(loaded.live_classifier.sides.blue.identity == "openai/gpt-oss-20b" and loaded.live_classifier.sides.blue.predicted == -1,
+			"Fronts duel restores classifier identity without a pending prediction")
 	DirAccess.remove_absolute(path)
 	print("PASS test_fronts_blue_commander" if failures == 0 else "FAILED test_fronts_blue_commander (%d)" % failures)
 	quit(0 if failures == 0 else 1)

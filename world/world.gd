@@ -1407,6 +1407,10 @@ func _update_commander_cards() -> void:
 		var red := side == "red"
 		var provider = commander.provider if red else commander.blue_provider
 		var external: bool = provider is LiveCommander.External
+		if external and commander.blue_provider is LiveCommander.External:
+			var state: Dictionary = commander.live_classifier.sides[side]
+			commander_cards.show_classifier(side,state,commander.live_classifier.startup_error)
+			continue
 		commander_cards.show_side(side,_commander_banner_text(side),(commander.decision if red else commander.blue_decision) if external else -1,
 			(commander.annotation if red else commander.blue_annotation) if external else "",external and provider.last_error != "")
 
@@ -1414,9 +1418,9 @@ func _commander_banner_text(side: String) -> String:
 	if commander == null: return side.to_upper()
 	var prov = commander.provider if side == "red" else commander.blue_provider
 	if prov is LiveCommander.External:
-		var model: String = str(prov.helper.get("model",""))
+		var model: String = str(commander.live_classifier.sides[side].identity) if commander.blue_provider is LiveCommander.External else str(prov.helper.get("model",""))
 		if "/" in model: model = model.get_slice("/",1)
-		return "%s · %s" % [side.to_upper(), model.to_upper() if model != "" else "MODEL"]
+		return "%s · %s" % [side.to_upper(), model.to_upper() if model != "" else "Waiting for identification"]
 	var name: String = str(commander.fronts_name if side == "red" else commander.blue_name)
 	return "%s · %s" % [side.to_upper(), name.replace("_"," ").to_upper() if name != "" else "SCRIPTED"]
 
@@ -1481,7 +1485,8 @@ func _make_member(kind: String, index: int, hostile := false, variant := "") -> 
 			visual.variant = variant
 			visual.operator_role = variant == "drone_infantry"
 			visual.uniform = HOSTILE_COAT if hostile else VARIANT_COATS.get(variant,Color("#8b8262"))
-			visual.phase_offset = index*0.073
+			visual.phase_offset = index*0.073+view_rng.randf()*0.7
+			visual.cadence = view_rng.randf_range(0.93,1.07)
 			member.add_child(visual)
 		"technical", "armored_car":
 			if variant == "mobile_radar":
@@ -1640,7 +1645,38 @@ func _sync_commander_badge(view: Dictionary, wanted: bool) -> void:
 	badge.visible = wanted
 	if wanted: badge.position = view.symbol.position
 
+const BODY_SECONDS := 10.0 # A fallen soldier lies this long, then sinks into the ground.
+const BODY_SINK := 1.5
+const BODY_LIMIT := 120
+const RUN_METRES_PER_SECOND := 5.6 # Ground speed of the run clips at INFANTRY_SCALE.
+var bodies: Array = [] # [RifleVisual, age]
+var view_rng := RandomNumberGenerator.new() # Not the global generator, which seeds the oil layout.
+
+func _fall(soldier: RifleVisual) -> void:
+	if bodies.size() >= BODY_LIMIT: return
+	var body := RifleVisual.new()
+	for property: String in ["variant","uniform","launcher","role","armour","pouches","operator_role"]:
+		body.set(property,soldier.get(property))
+	add_child(body)
+	body.global_transform = soldier.global_transform.rotated_local(Vector3.UP,view_rng.randf_range(-0.6,0.6))
+	body._play("die")
+	bodies.append([body,0.0])
+
+func _sync_bodies(delta: float) -> void:
+	for i in range(bodies.size()-1,-1,-1):
+		var body: RifleVisual = bodies[i][0]
+		bodies[i][1] += delta
+		body.clip_time += delta
+		var sinking: float = bodies[i][1]-BODY_SECONDS
+		if sinking > 0.0: body.position.y -= delta*0.5
+		if sinking >= BODY_SINK:
+			body.queue_free()
+			bodies.remove_at(i)
+
 func _free_view(view: Dictionary) -> void:
+	if view.has("unit") and float(view.unit.get("hp",1.0)) <= 0.0 and view.group.is_visible_in_tree(): # Wiped out, not boarded.
+		for member: Node3D in view.members:
+			if member.visible and member.get_child(0) is RifleVisual: _fall(member.get_child(0))
 	if view.has("badge"): view.badge.queue_free()
 	view.group.queue_free()
 	view.symbol.queue_free()
@@ -1716,6 +1752,7 @@ func _still(view: Dictionary, unit: Dictionary, delta: float) -> bool:
 	return false
 
 func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
+	view["unit"] = unit
 	if _still(view,unit,delta): return
 	# Symbols and formation origins remain live at every zoom. Detailed meshes,
 	# terrain draping and manual animation only update while models can be seen.
@@ -1789,6 +1826,11 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			view["ul_rad"] = ul_rad
 	var alive := alive_members(unit)
 	var moving: bool = unit.destination != null
+	var strength: int = unit.get("members",MEMBERS.get(unit.kind,1))
+	# Fewer standing out of the same strength is a casualty; a detached team changes the strength instead.
+	var losses: bool = delta > 0.0 and not resuming and view.get("strength") == strength and alive < int(view.get("standing",0)) and view.group.is_visible_in_tree()
+	view["strength"] = strength
+	view["standing"] = alive
 	var volleys: int = unit.get("volleys",0)
 	var aim: Variant = ground(unit.aim,1.8) if firing else null
 	# A stationary rifle company (position, facing and survivors unchanged) keeps its member transforms;
@@ -1814,8 +1856,29 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			members_idle = false
 	else:
 		view["idle_wait"] = 0.0
+	var pace := 1.0
+	var kneeling := false
+	if unit.kind == "rifle":
+		if delta > 0.0 and moving and view.has("walked_at"):
+			view["walked"] = float(view.get("walked",0.0))+at.distance_to(view.walked_at)
+			view["walk_time"] = float(view.get("walk_time",0.0))+delta
+			if view.walk_time >= 0.25:
+				view["pace"] = clampf(view.walked/view.walk_time/RUN_METRES_PER_SECOND,0.6,1.2) # Higher looks frantic; some foot slide instead.
+				view["walked"] = 0.0
+				view["walk_time"] = 0.0
+		view["walked_at"] = at
+		pace = view.get("pace",1.0)
+		if not moving and not inside and not para and rope.is_empty() and not members_idle:
+			view["cover_wait"] = float(view.get("cover_wait",0.0))-delta
+			if delta <= 0.0 or view.cover_wait <= 0.0:
+				view["cover_wait"] = 0.5
+				view["covered"] = forces.cover_of(unit) != ""
+			kneeling = view.get("covered",false)
+		else:
+			view["cover_wait"] = 0.0
 	for i in range(0 if not members_idle else view.members.size(),view.members.size()):
 		var member: Node3D = view.members[i]
+		if losses and i >= alive and member.visible and member.get_child(0) is RifleVisual: _fall(member.get_child(0))
 		if far and i%stride != 0: # Far view: a few figures stand for the company; the rest are not drawn or posed.
 			if member.visible: member.visible = false
 			continue
@@ -1823,8 +1886,12 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		if not settled:
 			offset = Vector2.ZERO if view.members.size() == 1 else _offset("heavy" if unit.kind == "armored_car" else unit.kind,i).rotated(-yaw)*UNIT_VISUAL_SCALE*spread
 			member.visible = i < alive
+			var loose: bool = unit.kind == "rifle" and not inside and not para # A loose fireteam, not a parade square.
+			var seed_: float = i*2.4+float(unit.id.hash()%100)
+			if loose: offset += Vector2.from_angle(seed_)*0.8 # Before the height lookup below.
 			member.position = Vector3(offset.x,(height_at(at+offset)-base if deck == null else 0.0)+lift,offset.y) # On a bridge the whole group rides the deck.
 			member.rotation.y = yaw
+			if loose: member.rotation.y += sin(seed_)*0.2
 			if bunker != null: # Figures on the model's foot markers, facing the front slits.
 				var markers: Array = production_view.GARRISON_MARKERS
 				member.visible = i < mini(alive,markers.size())
@@ -1855,6 +1922,8 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			visual.set_prone(visual.role in PRONE_ROLES and not walking and not inside and not para and rope.is_empty(),
 				maxf(1.0,3.0-float(unit.get("training",0.0))*10.0))
 			visual.controlling = not unit.get("drones",{}).is_empty()
+			visual.pace = pace
+			visual.kneeling = kneeling
 			visual.update_motion(walking,member.visible,0 if unit.kind == "mortar" else volleys,delta)
 		elif visual is TechnicalVisual and visual.player != null:
 			visual.update_motion(at+offset,member.visible,volleys,aim,delta)
@@ -2113,6 +2182,7 @@ func alive_members(unit: Dictionary) -> int:
 	return clampi(ceili(count*unit.hp/maxf(unit.max_hp,0.001)),0,count)
 
 func _sync_units(delta: float) -> void:
+	_sync_bodies(delta)
 	_sync_revealers = null # Never reuse a result from an earlier sync (even one a script error cut short).
 	hud_wait += delta
 	var hud_due := delta <= 0.0 or hud_wait >= HUD_PERIOD
@@ -2752,6 +2822,7 @@ func builder_workers() -> Array:
 # Smoke clouds and HE bursts from the simulation's shell effects (render-only).
 func _sync_shells() -> void:
 	var effects: Array = forces.shell_effects.filter(func(e): return e.has("radius"))
+	projectiles.shells(effects,func(at: Vector2, lift: float): return ground(at,lift),World.METRES_PER_UNIT)
 	while shell_nodes.size() < effects.size():
 		var node := ShellVisual.create()
 		add_child(node)
@@ -2804,6 +2875,8 @@ func refresh_after_load() -> void:
 		for id: String in views:
 			_free_view(views[id])
 		views.clear()
+	for body: Array in bodies: body[0].queue_free()
+	bodies.clear()
 	_update_camera()
 	_sync_units(0.0)
 	rail_view.sync()
@@ -2931,9 +3004,9 @@ func _refresh() -> void:
 				commander_label.text = "SPECTATOR | %s | %s | %s\nBLUE: %s %s | decisions %d | $%.4f | %s\nRED: %s %s | decisions %d | $%.4f | %s" % [
 					clock if fronts else clock+" / 20:00","PAUSED" if duel_paused else str(duel_speed)+"x",
 					commander.result if commander.result != "" else ("Take both enemy outposts" if fronts else "Destroy opposing Construction Center"),
-					bp.helper.get("backend","connecting"),bp.helper.get("model",""),commander.blue_decision,bp.spent,
+					"LOCAL CLASSIFIER", "",commander.blue_decision,bp.spent,
 					bp.last_error.get_slice(": {",0) if bp.last_error != "" else ("thinking" if not commander.blue_request.is_empty() else "ready"),
-					commander.provider.helper.get("backend","connecting"),commander.provider.helper.get("model",""),commander.decision,commander.provider.spent,
+					"LOCAL CLASSIFIER", "",commander.decision,commander.provider.spent,
 					commander.provider.last_error.get_slice(": {",0) if commander.provider.last_error != "" else ("thinking" if not commander._request.is_empty() else "ready")]
 			else:
 				commander_label.text = "SPECTATOR | %s | %s | %s\nBLUE: SCRIPTED (%s) | decisions %d\nRED: SCRIPTED (%s) | decisions %d" % [

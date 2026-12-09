@@ -1,7 +1,7 @@
 shader_type spatial;
 
 // One bone per vertex (UV.x); the pose texture holds three rows of a 3x4 matrix per bone, one texture row per frame
-// (INSTANCE_CUSTOM.x). CUSTOM0 = part colour + camo flag; the instance colour is the team's coat.
+// (INSTANCE_CUSTOM: from row, to row, blend weight). CUSTOM0 = part colour + camo flag; the instance colour is the team's coat.
 uniform sampler2D poses : filter_nearest;
 
 varying vec3 rest;
@@ -9,10 +9,13 @@ varying vec4 paint;
 varying vec3 team;
 
 void vertex() {
-	int row = int(INSTANCE_CUSTOM.x + 0.5);
+	int from = int(INSTANCE_CUSTOM.x + 0.5);
+	int to = int(INSTANCE_CUSTOM.y + 0.5);
+	float w = INSTANCE_CUSTOM.z;
 	int texel = int(UV.x + 0.5) * 3;
-	mat4 bone = transpose(mat4(texelFetch(poses, ivec2(texel, row), 0), texelFetch(poses, ivec2(texel + 1, row), 0),
-		texelFetch(poses, ivec2(texel + 2, row), 0), vec4(0.0, 0.0, 0.0, 1.0)));
+	mat4 bone = transpose(mat4(mix(texelFetch(poses, ivec2(texel, from), 0), texelFetch(poses, ivec2(texel, to), 0), w),
+		mix(texelFetch(poses, ivec2(texel + 1, from), 0), texelFetch(poses, ivec2(texel + 1, to), 0), w),
+		mix(texelFetch(poses, ivec2(texel + 2, from), 0), texelFetch(poses, ivec2(texel + 2, to), 0), w), vec4(0.0, 0.0, 0.0, 1.0)));
 	rest = VERTEX;
 	paint = CUSTOM0;
 	team = COLOR.rgb;

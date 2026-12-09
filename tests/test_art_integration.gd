@@ -36,6 +36,12 @@ func _run() -> void:
 	check(rifle.motion == "fire_rifle" and rifle.fire_remaining > 0,"New rig plays shot clip")
 	rifle.update_motion(false,true,1,2.0)
 	check(rifle.motion == "idle_rifle","New rig returns to idle")
+	rifle.update_motion(true,true,1,0.1)
+	var pose: Vector3 = rifle.pose(0.0)
+	check(pose.y == rifle.row() and pose.x != pose.y and pose.z == 0.0,"A clip change starts from the old pose")
+	pose = rifle.pose(1.0)
+	check(pose.x == rifle.row() and pose.y != pose.x,"A running figure blends toward its next frame")
+	rifle.update_motion(false,true,1,0.1)
 	# Every figure is drawn through the crowd: one MultiMesh per loadout, each frame inside the pose texture.
 	var crowd = game.get_node("InfantryCrowd")
 	crowd._process(0.0)
@@ -46,6 +52,24 @@ func _run() -> void:
 	var image: Image = crowd.poses.get_image()
 	var first: int = crowd.clips["run_rifle"][0]
 	check(image.get_pixel(hips*3+1,first) != image.get_pixel(hips*3+1,first+6),"Baked run clip moves the bones")
+	# Kneeling in cover and fallen soldiers, through the normal world sync (render only).
+	var squad_unit: Dictionary = f._units[infantry]
+	squad_unit.dug_in = true
+	game._sync_units(0.0)
+	check(rifle.motion == "crouch_rifle","A still squad in cover kneels")
+	squad_unit.dug_in = false
+	game._sync_units(0.0)
+	check(rifle.motion == "idle_rifle","It stands again out of cover")
+	var full_hp: float = squad_unit.hp
+	squad_unit.hp = full_hp*0.5
+	game._sync_units(0.05)
+	var down: int = game.bodies.size()
+	check(down > 0 and game.bodies[0][0].motion == "die","Casualties leave fallen soldiers")
+	game._sync_units(game.BODY_SECONDS+game.BODY_SINK)
+	check(down > 0 and game.bodies.is_empty(),"Fallen soldiers are cleared after a while")
+	squad_unit.hp = full_hp
+	game._sync_units(0.0)
+	check(absf(crowd.clips["run_rifle"][2]-2.0/3.0) < 0.01 and crowd.clips["run_rifle"][1] == 16,"The rifle run is the motion-captured clip")
 	var sf: Node3D = game.RifleVisual.new()
 	sf.variant = "sf"
 	game.add_child(sf)

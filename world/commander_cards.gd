@@ -1,7 +1,6 @@
 extends Control
 
-# Spectator commander squares (user, 2026-12-07): Blue top left, Red top right. In model duels each flashes the
-# model's own "annotation" sentence when a reply is applied, for presentation video.
+# Spectator cards: Blue top left, Red top right. Model duels show blinded window agreement and live predictions.
 const ProductIcons = preload("res://world/product_icons.gd")
 const SIDE := 130.0
 const FLASH := Color("#ffe27a")
@@ -55,11 +54,62 @@ func _init(colours: Dictionary) -> void:
 		text.clip_text = true
 		text.add_theme_font_size_override("font_size",10)
 		panel.add_child(text)
-		cards[side] = {"panel":panel,"title":title,"text":text,"seen":-1}
+		var prediction := Panel.new()
+		prediction.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		prediction.position = Vector2(0,SIDE+6)
+		prediction.size = Vector2(SIDE,104)
+		var prediction_style := style.duplicate() as StyleBoxFlat
+		prediction.add_theme_stylebox_override("panel",prediction_style)
+		prediction.visible = false
+		panel.add_child(prediction)
+		var predicted := Label.new()
+		predicted.position = Vector2(5,5)
+		predicted.size = Vector2(SIDE-10,94)
+		predicted.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		predicted.add_theme_font_size_override("font_size",11)
+		prediction.add_child(predicted)
+		cards[side] = {"panel":panel,"title":title,"text":text,"seen":-1,"prediction":prediction,"predicted":predicted,
+			"scored":0,"flash":null,"prediction_style":prediction_style,"border":colours[side],"prediction_seen":-1}
+
+func show_classifier(side: String, state: Dictionary, error: String) -> void:
+	var card: Dictionary = cards[side]
+	card.title.text = side.to_upper()+" CLASSIFIER"
+	card.text.tooltip_text = "The percentage is an uncalibrated model score. The same network classifies both windows; both can make the same mistake. Agreement does not establish certainty."
+	var identified: bool = state.identity != ""
+	if identified:
+		var model: String = str(state.identity).get_slice("/",1)
+		card.text.text = "Predicted identity:\n%s\n2 windows agree · %.0f%%\nBoth may be wrong." % [model,float(state.confidence)*100.0]
+	elif state.windows.size() == 2:
+		card.text.text = "Waiting for identification\nWindows disagree\nPrediction paused\nBoth may be wrong."
+	else:
+		card.text.text = "Waiting for identification\n%d / 24 decisions\nTwo 12-decision windows" % state.history.size()
+	if error != "": card.text.text += "\n"+error
+	card.prediction.visible = identified
+	card.predicted.text = "DECISION PREDICTION\n"+(str(state.error) if state.error != "" else str(state.message))
+	if state.predicted == state.active and state.predicted >= 0: state.displayed = true
+	if state.predicted >= 0 and card.prediction_seen != state.predicted:
+		card.prediction_seen = state.predicted
+		if card.flash != null: card.flash.kill()
+		card.prediction_style.bg_color = Color("#1b2121ee")
+		card.prediction_style.border_color = card.border
+	if card.scored != state.scored:
+		card.scored = state.scored
+		if card.flash != null: card.flash.kill()
+		card.prediction_style.bg_color = Color("#1b2121ee")
+		card.prediction_style.border_color = card.border
+		if state.correct:
+			card.flash = create_tween().set_loops(3)
+			card.flash.tween_property(card.prediction_style,"bg_color",Color("#296e38"),0.0)
+			card.flash.parallel().tween_property(card.prediction_style,"border_color",Color("#48ff74"),0.0)
+			card.flash.tween_interval(0.2)
+			card.flash.tween_property(card.prediction_style,"bg_color",Color("#1b2121ee"),0.0)
+			card.flash.parallel().tween_property(card.prediction_style,"border_color",card.border,0.0)
+			card.flash.tween_interval(0.2)
 
 # decision < 0 means a scripted commander: name only. A failed request keeps the last real decision on screen.
 func show_side(side: String, title: String, decision: int, annotation: String, failed: bool) -> void:
 	var card: Dictionary = cards[side]
+	card.prediction.visible = false
 	card.title.text = title
 	if decision < 0:
 		card.text.text = "Scripted commander"

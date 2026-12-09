@@ -87,7 +87,7 @@ func _run() -> void:
 	check(lead.pos.distance_to(lead.to) < start.distance_to(lead.to),"Tracer flies toward the target")
 	check(lead.along.dot((lead.to-lead.from).normalized()) > 0.99,"Tracer streak is aligned with its flight path")
 	var batches: Array = fx.get_children().filter(func(n): return n is MultiMeshInstance3D)
-	check(batches.size() == 4 and batches[0].multimesh.visible_instance_count > 0,"Streaks, flashes, smoke and fire draw in four batches")
+	check(batches.size() == 5 and batches[0].multimesh.visible_instance_count > 0,"Streaks, flashes, smoke and fire draw in four batches beside the scorch marks")
 	check(not fx.effects.any(func(e): return e.kind in fx.BATCHED and e.node != null),"Batched effects own no node")
 	var dirt := 0
 	var smoke := 0
@@ -130,6 +130,16 @@ func _run() -> void:
 	game.forces.shots.clear()
 	advance(game,SMOKE_DRAIN+1.0)
 	check(fx.effects.is_empty(),"All effects expire once firing stops: %d left" % fx.effects.size())
+	# Burn marks: one per new HE burst, none for smoke, and reset clears them.
+	var marks: int = fx.scorched
+	var bursts: Array = [{"type":"he","position":STONE,"radius":3.0,"remaining":1.0},{"type":"smoke","position":STONE,"radius":3.0,"remaining":1.0}]
+	game.forces.shell_effects.assign(bursts)
+	game._sync_shells()
+	game._sync_shells()
+	check(fx.scorched == marks+1,"A shell burst scorches the ground once; smoke does not (%d)" % (fx.scorched-marks))
+	game.forces.shell_effects.clear()
+	fx.reset()
+	check(fx.scorched == 0,"Reset clears burn marks")
 	game.free()
 	current_scene = null
 	await process_frame

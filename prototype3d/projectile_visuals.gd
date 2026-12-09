@@ -14,6 +14,8 @@ const STREAK_SHADER := preload("res://world/tracer.gdshader")
 const FLIPBOOK := preload("res://world/flipbook.gdshader")
 const FIRE_SHEET := preload("res://assets/third_party/unity_labs_vfx/explosion_5x5.png")
 const SMOKE_SHEET := preload("res://assets/third_party/unity_labs_vfx/smoke_5x5.png")
+const SCORCH := preload("res://world/scorch.gdshader")
+const SCORCHES := 160 # Burn marks kept; the oldest is overwritten.
 const LIGHTS := 6 # Brief flashes from heavy impacts and explosions; the oldest is reused.
 const TRACERS_PER_VOLLEY := 3
 const TRACER_SPEED := 140.0 # m/s; visual only, slowed so tracers read at RTS distance.
@@ -53,6 +55,9 @@ var _flashes: MultiMesh
 var _smoke: MultiMesh
 var _fire: MultiMesh
 var _lights: Array[Dictionary] = []
+var _scorch: MultiMesh
+var scorched := 0
+var _bursts: Array = [] # Shell effects already marked.
 
 func _ready() -> void:
 	name = "ProjectileVisuals"
@@ -75,6 +80,12 @@ func _ready() -> void:
 	burning.set_shader_parameter("glow",1.5)
 	burning.render_priority = 1 # Fire reads through the smoke around it.
 	_fire = _batch(burning,true)
+	var burnt := ShaderMaterial.new()
+	burnt.shader = SCORCH
+	burnt.render_priority = -1 # Under smoke, fire and tracers.
+	_scorch = _batch(burnt,false)
+	_scorch.instance_count = SCORCHES
+	_scorch.visible_instance_count = 0
 	for i in LIGHTS:
 		var lamp := OmniLight3D.new()
 		lamp.visible = false
@@ -155,7 +166,9 @@ func reset() -> void:
 		if effect.node != null: effect.node.free()
 	effects.clear()
 	if _streaks != null:
-		for batch: MultiMesh in [_streaks,_flashes,_smoke,_fire]: batch.visible_instance_count = 0
+		for batch: MultiMesh in [_streaks,_flashes,_smoke,_fire,_scorch]: batch.visible_instance_count = 0
+	scorched = 0
+	_bursts.clear()
 	for slot: Dictionary in _lights:
 		slot.left = 0.0
 		slot.node.visible = false
@@ -188,6 +201,7 @@ func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 		return
 	if shot.get("impact","") == "drone":
 		_spawn_explosion(ground.call(shot.to,1.0),float(shot.get("visual_radius",10.0)))
+		scorch(shot.to,float(shot.get("visual_radius",10.0))*0.7,ground)
 		return
 	spawned_volleys += 1
 	var from: Vector2 = shot.from
@@ -232,6 +246,27 @@ func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 
 func _tint(side: String) -> Color:
 	return Color("#ffd24a") if side == "blue" else Color("#ff4a22")
+
+# Marks the ground under each new HE burst. `radius` of an effect is in map units.
+func shells(bursts: Array, ground: Callable, metres: float) -> void:
+	for burst: Dictionary in bursts:
+		if burst.type != "smoke" and not _bursts.any(func(old): return is_same(old,burst)):
+			scorch(burst.position,float(burst.radius)*metres*0.6,ground)
+	_bursts = bursts.duplicate()
+
+# A burn mark of `radius` metres at map point `point`, tilted to the ground there.
+func scorch(point: Vector2, radius: float, ground: Callable) -> void:
+	var reach := radius*spread
+	var east: Vector3 = ground.call(point+Vector2(reach,0),0.0)-ground.call(point-Vector2(reach,0),0.0)
+	var south: Vector3 = ground.call(point+Vector2(0,reach),0.0)-ground.call(point-Vector2(0,reach),0.0)
+	var up := south.cross(east).normalized()
+	var across := east.normalized()
+	var index := scorched%SCORCHES
+	# The quad stands in XY: its normal is Z.
+	_scorch.set_instance_transform(index,Transform3D(Basis(across,up.cross(across),up).scaled_local(Vector3(radius*2.0,radius*2.0,1.0)),ground.call(point,0.35)))
+	_scorch.set_instance_color(index,Color(_rng.randf(),0,0))
+	scorched += 1
+	_scorch.visible_instance_count = mini(scorched,SCORCHES)
 
 func _spawn_explosion(at: Vector3, radius: float) -> void:
 	_add("explosion",_quad(_materials.flash,true),{"at":at+Vector3.UP*radius*0.55,"life":0.24,"radius":radius})

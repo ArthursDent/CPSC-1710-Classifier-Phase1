@@ -4,11 +4,14 @@ extends Node3D
 # The figures are rigidly skinned (one bone per vertex), so the animation texture holds one 3x4 matrix per bone per
 # frame, not per vertex: row = frame, three texels per bone. It is baked from the GLB clips on first use.
 const FPS := 24.0
-const STRIDE := 20 # floats per instance: transform 12, colour 4 (team tint), custom 4 (texture row)
+const STRIDE := 20 # floats per instance: transform 12, colour 4 (team tint), custom 4 (from row, to row, weight)
 const CLIPS := ["idle_rifle","run_rifle","fire_rifle","idle_heavy","run_heavy","fire_heavy","idle","run","para_descent","para_land",
-	"throw_rifle","prone_deploy","prone_aim","prone_fire","prone_up","rope_slide","walk_control"]
-const LOOPS := ["idle_rifle","run_rifle","idle_heavy","run_heavy","idle","run","para_descent","prone_aim","rope_slide","walk_control"]
+	"throw_rifle","prone_deploy","prone_aim","prone_fire","prone_up","rope_slide","walk_control",
+	"crouch_rifle","die"]
+const LOOPS := ["idle_rifle","run_rifle","idle_heavy","run_heavy","idle","run","para_descent","prone_aim","rope_slide","walk_control","crouch_rifle"]
 const DIR := "res://assets/models/infantry/"
+# Clips replaced by motion capture (tools/retarget_mixamo.gd); the rest come from the figure GLB.
+const MOCAP := preload("res://assets/third_party/mixamo/rifle_run.res")
 const SOCKETS := ["Socket_Hand_R","Socket_Back"]
 
 static var clips := {} # name -> [first row, frame count, length in seconds]
@@ -45,11 +48,13 @@ static func bake(host: Node) -> void:
 	var width := skeleton.get_bone_count()*3
 	var data := PackedFloat32Array()
 	var row := 0
+	player.add_animation_library("mocap",MOCAP)
 	for clip: String in CLIPS:
-		var length := player.get_animation(clip).length
+		var source := "mocap/"+clip if MOCAP.has_animation(clip) else clip
+		var length := player.get_animation(source).length
 		var count := maxi(1,roundi(length*FPS)) if clip in LOOPS else floori(length*FPS)+1
 		clips[clip] = [row,count,length]
-		player.play(clip)
+		player.play(source)
 		for frame in count:
 			player.seek(minf(frame/FPS,length),true)
 			for bone in skeleton.get_bone_count():
@@ -127,7 +132,7 @@ static func _append(out: Dictionary, part: MeshInstance3D, place: Transform3D, b
 		for index: int in arrays[Mesh.ARRAY_INDEX]:
 			out.index.append(base+index)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var lists := {}
 	for figure in get_tree().get_nodes_in_group("rifle_figures"):
 		if not figure.is_visible_in_tree(): continue
@@ -156,7 +161,10 @@ func _process(_delta: float) -> void:
 			buffer[at+13] = tint.g
 			buffer[at+14] = tint.b
 			buffer[at+15] = 1.0
-			buffer[at+16] = figure.row()
+			var pose: Vector3 = figure.pose(delta)
+			buffer[at+16] = pose.x
+			buffer[at+17] = pose.y
+			buffer[at+18] = pose.z
 			at += STRIDE
 		multi.buffer = buffer
 		multi.visible_instance_count = figures.size()

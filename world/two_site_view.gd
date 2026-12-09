@@ -24,6 +24,20 @@ void vertex() {
 	v_vertex = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_normal = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 }
+float patches(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1, 0), vec2(127.1, 311.7)),
+		dot(i + vec2(0, 1), vec2(127.1, 311.7)), dot(i + vec2(1, 1), vec2(127.1, 311.7)))) * 43758.5453);
+	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+}
+// Projected from the three axes by slope, so rock does not smear down steep walls.
+vec3 triplanar(sampler2D map, vec3 p, vec3 n) {
+	vec3 w = pow(abs(n), vec3(4.0));
+	w /= w.x + w.y + w.z;
+	return texture(map, p.zy).rgb * w.x + texture(map, p.xz).rgb * w.y + texture(map, p.xy).rgb * w.z;
+}
 void fragment() {
 	vec3 n = normalize(v_normal);
 	float steep = clamp(length(n.xz) * 2.6, 0.0, 1.0);
@@ -38,9 +52,12 @@ void fragment() {
 	vec3 hillside = mix(texture(tex_hill, uv_near * 0.65).rgb, texture(tex_hill, uv_far).rgb, 0.38) * vec3(0.84, 0.86, 0.66);
 	// Dual-scale rock + subtle elevation strata bands so steep scarps and arête spines show layered stone.
 	vec2 uv_rock = v_vertex.xz * 0.055 + vec2(v_vertex.y * 0.035, -v_vertex.y * 0.025);
-	vec3 rock = mix(texture(tex_rock, uv_rock).rgb, texture(tex_rock, uv_far * 1.4).rgb, 0.32);
+	vec3 rock = mix(triplanar(tex_rock, v_vertex * 0.055, n), triplanar(tex_rock, v_vertex * 0.012, n), 0.32);
+	// Two scales of broad patches break up the repeating textures when zoomed out.
+	float broad = patches(v_vertex.xz / 340.0) * 0.65 + patches(v_vertex.xz / 95.0) * 0.35;
 	float strata = 0.90 + 0.14 * sin(v_vertex.y * 0.62 + v_vertex.x * 0.018 - v_vertex.z * 0.015);
 	rock *= vec3(0.88, 0.86, 0.80) * strata;
+	rock = mix(rock, rock * vec3(0.84, 0.94, 0.70), smoothstep(0.5, 0.8, patches(v_vertex.xz / 28.0)) * (1.0 - steep));
 	vec3 base = mix(meadow, hillside, clamp(max(hill_w * 1.15, mtn_w * 0.85), 0.0, 1.0));
 	base = mix(base, forest, woods_w);
 	base = mix(base, rock * vec3(0.55, 0.48, 0.38), ravine_w * 0.85);
@@ -48,6 +65,7 @@ void fragment() {
 	float crest_rock = smoothstep(0.52, 0.88, hill_w) * (0.48 + 0.62 * steep);
 	float slope_rock = smoothstep(0.26, 0.68, steep) * (1.0 - woods_w * 0.55);
 	float rock_w = clamp(max(mtn_w, max(crest_rock, slope_rock)), 0.0, 1.0);
+	base *= mix(vec3(0.84, 0.90, 0.82), vec3(1.17, 1.09, 0.90), smoothstep(0.2, 0.8, broad));
 	vec3 surface = mix(base, rock, rock_w);
 	vec3 nm = texture(tex_rock_nrm, uv_rock).rgb * 2.0 - 1.0;
 	vec3 tx = normalize(vec3(1.0, 0.0, 0.0) - n * n.x);

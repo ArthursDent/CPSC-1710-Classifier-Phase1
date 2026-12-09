@@ -311,7 +311,7 @@ class ObservationOnly:
         return {**self.records[sample_id], "orders": []}
 
 
-def prepare_policy_inputs(dataset, splits, include_test=False, pretrain=None):
+def prepare_policy_inputs(dataset, splits, include_test=False, pretrain=None, preprocessing=None):
     """Token t = [full decision t-1, observation t]; target t = order types chosen at t.
     pretrain: optional (scripted dataset, its train-group windows); shares encoder and scaler, and its
     personalities get extra commander-embedding rows after the real commanders."""
@@ -347,6 +347,8 @@ def prepare_policy_inputs(dataset, splits, include_test=False, pretrain=None):
         raise ValueError("Non-finite structured numeric features.")
     fit_x = [data[name]["x"][data[name]["mask"].astype(bool)] for name in ("train", "pretrain") if name in data]
     scaler = StandardScaler().fit(np.concatenate(fit_x))
+    if preprocessing is not None:
+        preprocessing.update(vocabulary=encoder.vocabs_, mean=scaler.mean_.tolist(), scale=scaler.scale_.tolist())
     for part in data.values():
         shape = part["x"].shape
         part["x"] = torch.tensor(scaler.transform(part["x"].reshape(-1, shape[-1])).reshape(shape) * part["mask"][:, :, None], dtype=torch.float32)

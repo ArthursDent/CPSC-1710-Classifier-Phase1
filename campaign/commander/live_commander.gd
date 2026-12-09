@@ -16,6 +16,7 @@ var blue_annotation := ""
 var _blue_last_decision := -100000
 var _blue_last_look := -100000
 var _blue_retry_after := 0
+var live_classifier = preload("res://campaign/commander/live_classifier.gd").new()
 
 func _recording() -> bool:
 	return recorder != null
@@ -33,6 +34,7 @@ func _decide(trigger: String) -> void:
 	if _recording():
 		_record("evaluation",{"tick":tick,"decision":decision,"state_hash":_request.state_hash,"world":full_state()})
 	provider.begin_decision(seen,actions,context)
+	if blue_provider is External: live_classifier.begin("red",_request)
 	_last_decision_tick = tick
 	_pending_events.clear()
 
@@ -45,6 +47,7 @@ func _poll_external(game) -> void:
 	knowledge.update(forces,time())
 	var current := observation() # Replies are validated against the world now, not the stale request.
 	var issued: Array = choice.get("orders",[])
+	if blue_provider is External: live_classifier.complete("red",_request,issued,choice.get("meta",{}).has("error"))
 	var executions := []
 	for order: Dictionary in issued:
 		executions.append(orders.execute(order,current,forces,time(),{"production":red_production,"economy":red_economy,"diplomacy":red_diplomacy,"mining":mining,"decision_observation":_request.observation}))
@@ -64,6 +67,7 @@ func _poll_external(game) -> void:
 func advance(delta: float, game) -> void:
 	if result != "":
 		return
+	live_classifier.poll()
 	_poll_external(game)
 	_red_turn()
 	_step_economy(delta)
@@ -124,6 +128,7 @@ func _live_blue(game) -> void:
 			"trigger":"tick" if scheduled else "event","events":_blue_events.duplicate(true)}
 		blue_request = {"observation":seen,"actions":actions,"context":context}
 		blue_provider.begin_decision(seen,actions,context)
+		live_classifier.begin("blue",blue_request)
 		_blue_events.clear()
 	else:
 		if not _prepare_blue(): return
@@ -141,6 +146,7 @@ func _poll_blue(game) -> void:
 	blue_knowledge.update(forces,time())
 	var current := blue_observation()
 	var issued: Array = choice.get("orders",[])
+	live_classifier.complete("blue",blue_request,issued,choice.get("meta",{}).has("error"))
 	var executions := []
 	for order: Dictionary in issued:
 		executions.append(blue_orders.execute(order,current,forces,time(),{"production":production,"economy":game.economy,"diplomacy":blue_diplomacy,"mining":mining,"decision_observation":blue_request.observation}))
@@ -166,6 +172,7 @@ func _blue_builders() -> void:
 			unit["build_queue"] = [project]
 
 func poll_pending(game) -> void:
+	live_classifier.poll()
 	_poll_external(game)
 	if blue_provider is External: _poll_blue(game)
 
@@ -224,6 +231,7 @@ func export_live() -> Dictionary:
 		"last_decision":_last_decision_tick,"pending_events":_pending_events.duplicate(true),"red_ids":_red_ids.duplicate(),
 		"start_counts":_start_counts.duplicate(),"built":_built.duplicate()}
 	if blue_provider is External:
+		data["classifier"] = live_classifier.export_state()
 		data["duel"] = {"match_id":match_id,"provider":provider_state(blue_provider),"decision":blue_decision,
 			"knowledge":blue_knowledge.export_state(),"orders":blue_orders.export_state(),"events":blue_orders.events.duplicate(true),
 			"pending_events":_blue_events.duplicate(true),"ids":_blue_ids.duplicate(),"last_decision":_blue_last_decision,
@@ -267,6 +275,7 @@ func restore_live(data: Dictionary) -> void:
 	_last_outcome = tick
 	_last_checkpoint = tick
 	if data.has("duel"): _restore_duel(data.duel)
+	if data.has("classifier"): live_classifier.restore_state(data.classifier)
 
 func _restore_duel(saved: Dictionary) -> void:
 	match_id = saved.match_id
@@ -287,6 +296,7 @@ func _restore_duel(saved: Dictionary) -> void:
 	blue_request.clear()
 
 func close() -> void:
+	live_classifier.close()
 	if provider is External: provider.cancel_pending()
 	_request.clear()
 	if blue_provider is External: blue_provider.cancel_pending()

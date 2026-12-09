@@ -7,6 +7,9 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import copy
+import subprocess
+import time
 
 import numpy as np
 
@@ -331,6 +334,89 @@ class ClassifierValidationTests(unittest.TestCase):
         mean_before = cnn.mean_.copy()
         _ = cnn.extract(np.full((2, 32, 32, 3), 100.0, dtype=np.float32))
         np.testing.assert_allclose(cnn.mean_, mean_before)
+
+
+class TestLiveNetworks(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import live_inference
+        except ModuleNotFoundError as exc:
+            raise unittest.SkipTest(f'Live network runtime unavailable: {exc}')
+        cls.live = live_inference
+        if not (live_inference.DEFAULT_BUNDLE / 'policy.pt').exists():
+            raise unittest.SkipTest('Live network bundle has not been prepared')
+        cls.networks = live_inference.Networks()
+
+    def rows(self):
+        rows = []
+        for i in range(24):
+            row = make_record(i, 'secret-model')
+            row['orders'] = row['decision']['orders']
+            rows.append(row)
+        return rows
+
+    def test_identity_is_blind_and_needs_two_windows(self):
+        rows = self.rows()
+        prediction = self.networks.classify(rows)
+        self.assertIn(prediction['identity'], self.networks.classes)
+        self.assertTrue(0 <= prediction['confidence'] <= 1)
+        altered = copy.deepcopy(rows)
+        for row in altered:
+            row['provider'] = {'model': 'another-model', 'cost': 999999}
+            row['annotation'] = 'I am another-model'
+            row['context']['match_id'] = 'another-model'
+            row['executions'] = [{'status': 'rejected'}]
+            row['observation']['side'] = 'red' if row['observation'].get('side') == 'blue' else 'blue'
+        self.assertEqual(prediction, self.networks.classify(altered))
+        with self.assertRaises(ValueError):
+            self.networks.classify(rows[:-1])
+
+    def test_window_agreement_overrules_average(self):
+        # The average strongly favours A, but the second window independently chooses B.
+        result = self.live.window_agreement([np.array([0.99, 0.01]), np.array([0.49, 0.51])], ['A', 'B'])
+        self.assertEqual(result, {'identity': '', 'confidence': 0.0, 'windows': ['A', 'B']})
+        result = self.live.window_agreement([np.array([0.8, 0.2]), np.array([0.6, 0.4])], ['A', 'B'])
+        self.assertEqual(result['identity'], 'A')
+        self.assertEqual(result['windows'], ['A', 'A'])
+        self.assertAlmostEqual(result['confidence'], 0.7)
+
+    def test_prediction_cannot_see_current_orders(self):
+        rows = self.rows()
+        identity = self.networks.classes[0]
+        before = self.networks.predict(rows[:-1], rows[-1], identity)
+        changed = copy.deepcopy(rows[-1])
+        changed['orders'] = [{'type': 'fire_mission', 'salvos': 99999}]
+        changed['provider'] = {'model': 'secret'}
+        after = self.networks.predict(rows[:-1], changed, identity)
+        self.assertEqual(before, after)
+        self.assertTrue(set(before['orders']) <= set(self.networks.order_types))
+        self.assertIn('error', self.networks.predict(rows[:-1], changed, 'untrained-model'))
+
+    def test_worker_protocol_and_shutdown(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / 'session'
+            directory.mkdir()
+            process = subprocess.Popen([sys.executable, str(TOOLS / 'live_inference.py'), '--directory', str(directory)])
+            try:
+                deadline = time.monotonic() + 30
+                while not (directory / 'ready.json').exists() and time.monotonic() < deadline:
+                    self.assertIsNone(process.poll())
+                    time.sleep(0.02)
+                info = json.loads((directory / 'ready.json').read_text())
+                self.assertEqual(info, {'window': 12, 'predictor': True})
+                self.live.atomic_json(directory / '00000001.request.json', {'kind': 'classify', 'history': self.rows()})
+                while not (directory / '00000001.reply.json').exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                reply = json.loads((directory / '00000001.reply.json').read_text())
+                self.assertIn(reply['identity'], self.networks.classes)
+                (directory / 'stop').touch()
+                self.assertEqual(process.wait(timeout=10), 0)
+                self.assertFalse(directory.exists(), 'Worker cleans only its own session directory')
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=10)
 
 
 if __name__ == "__main__":

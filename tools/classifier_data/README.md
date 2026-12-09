@@ -1,5 +1,58 @@
 # Commander classifier data
 
+## Live Commander duel display
+
+Model duels now start one local background Python worker for both sides. The corner
+cards hide actual helper names and show **Waiting for identification** until each
+side has 24 consecutive successful replies and **both separate 12-decision windows
+independently choose the same model**. A high averaged score cannot override a
+disagreement. The latest 24 replies are checked again as new decisions arrive;
+disagreement clears identification and pauses predictions, including pending results
+based on the old identity, until agreement returns. Only after agreement does the
+display average the two windows' scores. This is not calibrated certainty or two
+independent sources of evidence: the same network processes both windows, and
+**both windows can make the same mistake**. The card explicitly acknowledges this.
+Failures or missing decisions clear identification and restart the 24-reply history.
+Scripted spectator matches retain their existing cards.
+
+After identification, the box underneath predicts the next reply's **set of order
+types**, using earlier decisions and the same request-time observation the commander
+receives. The predictor's commander embedding uses the **inferred identity**.
+Actual configured models, annotations, execution outcomes, costs, latency and run
+IDs are excluded from network inputs. Entity IDs remain only for spatial joins.
+A green flash means the complete order-type set matched (duplicates and order do
+not matter; empty sets can match). Parameters and targets are not predicted.
+Late, undisplayed and failed predictions are unscored. Saves retain history and
+identification and the individual window labels but cancel pending inference;
+restarting clears both sides. Development saves are version 139 (no migration).
+
+The game uses `assets/commander_networks/` and the existing local PyTorch venv at
+`outputs/neural-practice-adaptation-20261205/venv/Scripts/python.exe`. Set
+`DRONE_CLASSIFIER_PYTHON` to another Python executable with the same dependencies
+if needed. No classifier server, API key or paid calls are required. A missing
+runtime/checkpoint produces a visible unavailable message and the duel continues.
+
+`identity.pt` is the frozen scratch seed-0 identity checkpoint from the December 7
+experiment; its training-only vocabulary and saved normalizer are in `identity.json`.
+`policy.pt` reproduces the earlier scratch seed-0, 30-epoch, batch-size-64 predictor
+(no positive weighting). Selection uses lowest dev loss and dev-derived per-type
+thresholds, as before. Reproduction was user-approved on December 8; no test rows
+were used for fitting, selection or tuning. Settings, hash and dev results are in
+`policy-provenance.json`. Both networks were trained on v13; current v16 duels,
+new order types and model-versus-model opponents are outside the original validation.
+Treat this as a live demonstration, not a new accuracy result. Unknown commanders
+are assigned one of the four trained identities; there is no validated unknown class.
+
+To reproduce the bundle locally (training takes several minutes):
+
+```powershell
+& './outputs/neural-practice-adaptation-20261205/venv/Scripts/python.exe' tools/classifier_data/prepare_live.py --policy
+```
+
+Without `--policy`, only the frozen identity bundle is repackaged. No retraining
+occurs when starting a duel. Worker session files live under `outputs/live-classifier/`
+and are removed on normal shutdown.
+
 ## StarCraft pretraining for commander classification
 
 `experiments/neural-network-practice/sc2_classifier.py` runs a paired experiment
