@@ -92,9 +92,12 @@ func _vehicle_obstacle_at(key: Vector2i) -> bool:
 # True when the leg enters an unbridged trench or unroaded pipe piece. The piece it starts on does not count, so a vehicle can drive out.
 func _vehicle_obstacle_blocks(start: Vector2, end: Vector2) -> bool:
 	var own := fine_key(start)
+	var last := own
 	var steps := maxi(1,ceili(start.distance_to(end)/(FINE*0.25)))
 	for i in steps+1:
 		var key := fine_key(start.lerp(end,float(i)/steps))
+		if key == last: continue # About four samples land in each piece; test it once.
+		last = key
 		if key != own and _vehicle_obstacle_at(key): return true
 	return false
 
@@ -164,6 +167,16 @@ static func _landform_at(point: Vector2) -> String:
 	return Landforms.kind_at(point)
 
 
+# _landform_at for every fine piece of `region` (piece coordinates, no FINE_BASE), row by row, as Map.KINDS indices.
+static func _landforms_in(region: Rect2i) -> PackedByteArray:
+	if Map.enabled: return Map.kinds_in(region,FINE)
+	var kinds := PackedByteArray()
+	for y in range(region.position.y,region.end.y):
+		for x in range(region.position.x,region.end.x):
+			kinds.append(Map.KINDS.find(Landforms.kind_at((Vector2(x,y)+Vector2(0.5,0.5))*FINE)))
+	return kinds
+
+
 static func passable(point: Vector2, kind: String) -> bool:
 	_sync_definition()
 	if not point.is_finite() or not BOUNDS.has_point(point) or kind == "rifle":
@@ -229,6 +242,13 @@ static func pave_pad(point: Vector2) -> void:
 # mountain or a bridge on a river.
 static func road_drivable(start: Vector2, end: Vector2) -> bool:
 	_sync_definition()
+	if Map.enabled: # The same samples, tested in one kernel call; only mountain and ravine ones come back.
+		var hits := Map.segment_kinds(start,end,FINE*0.5,FINE,FINE_BASE)
+		for i in range(0,hits.size(),3):
+			var key := Vector2i(hits[i],hits[i+1])
+			if (hits[i+2] == 1 and not road_cells.has(key)) or (hits[i+2] == 2 and not bridge_cells.has(key)):
+				return false
+		return true
 	var steps := maxi(1,ceili(start.distance_to(end)/(FINE*0.5)))
 	for i in steps+1:
 		var point := start.lerp(end,float(i)/steps)
@@ -439,13 +459,17 @@ func road_preferred_route(a: Vector2, b: Vector2, max_cells := 0) -> PackedVecto
 	grid.region = Rect2i(origin,grid_size)
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	grid.update()
+	var kinds := _landforms_in(grid.region) # passable(at,"technical"), batched: one terrain call per search, not per piece.
+	var index := -1
 	for y in range(grid.region.position.y,grid.region.end.y):
 		for x in range(grid.region.position.x,grid.region.end.x):
+			index += 1
 			var cell := Vector2i(x,y)
 			var key := cell+Vector2i(FINE_BASE,0)
 			var at := key_center(key)
 			if road_cells.has(key): continue
-			if not passable(at,"technical") or structures.get(key,"") == "wall" or _vehicle_obstacle_at(key):
+			var kind := kinds[index] # Road pieces are skipped above, so a mountain piece here has none.
+			if not BOUNDS.has_point(at) or kind == 1 or (kind == 2 and not bridge_cells.has(key)) or structures.get(key,"") == "wall" or _vehicle_obstacle_at(key):
 				grid.set_point_solid(cell)
 				continue
 			# The ground under a cell without a road never changes within a map, and looking it up in the woods is most of
@@ -538,10 +562,12 @@ func _fine_route(a: Vector2, b: Vector2, vehicle: bool) -> PackedVector2Array:
 					var cell := key-Vector2i(FINE_BASE,0)
 					if grid.region.has_point(cell): grid.set_point_solid(cell)
 		if roads: # Mountain and river pieces are solid to vehicles unless a road or bridge runs over them.
+			var kinds := _landforms_in(grid.region)
+			var index := -1
 			for y in range(origin.y,origin.y+size.y):
 				for x in range(origin.x,origin.x+size.x):
-					var at := (Vector2(x,y)+Vector2(0.5,0.5))*FINE
-					if _landform_at(at) != "" and not _crossing(Vector2i(x+FINE_BASE,y)):
+					index += 1
+					if kinds[index] != 0 and not _crossing(Vector2i(x+FINE_BASE,y)):
 						grid.set_point_solid(Vector2i(x,y))
 		var from_cell := Vector2i((a/FINE).floor())
 		var to_cell := Vector2i((b/FINE).floor())

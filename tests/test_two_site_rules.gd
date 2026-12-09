@@ -69,6 +69,31 @@ func sight_height_cache_case() -> void:
 		var ravine: int = Map._grid_kind.find(Map.RAVINE)
 		var cell_at := (Vector2(ravine%int(info.size[0]),ravine/int(info.size[0]))+Vector2(0.5,0.5))*float(info.cell_m)/Map.METRES_PER_UNIT
 		check(Map.kind_at(cell_at) == ("River" if fronts else ""),"Kernel kind_at reads a ravine cell as River only on the Fronts map (fronts=%s)" % fronts)
+		# Route searches batch kind_at: a window and a segment across a mountain edge must match it piece by piece.
+		var centre: Vector2 = Map._mountain_meta[0][4]
+		var region := Rect2i(Vector2i((centre/Field.FINE).floor())-Vector2i(200,4),Vector2i(400,9))
+		var kinds := Map.kinds_in(region,Field.FINE)
+		var mismatched := 0
+		var mixed := {}
+		for index in kinds.size():
+			var piece := region.position+Vector2i(index%region.size.x,index/region.size.x)
+			var expected := Map.KINDS.find(Map.kind_at((Vector2(piece)+Vector2(0.5,0.5))*Field.FINE))
+			mixed[expected] = true
+			if kinds[index] != expected: mismatched += 1
+		check(mismatched == 0 and mixed.size() > 1,"Batched kinds match kind_at over a mountain edge (fronts=%s)" % fronts)
+		var from := centre-Vector2(300,7)
+		var hits := Map.segment_kinds(from,centre,Field.FINE*0.5,Field.FINE,Field.FINE_BASE)
+		var expected_hits := PackedInt32Array()
+		var steps := maxi(1,ceili(from.distance_to(centre)/(Field.FINE*0.5)))
+		for i in steps+1:
+			var point := from.lerp(centre,float(i)/steps)
+			var kind := Map.KINDS.find(Map.kind_at(point))
+			var key := Field.fine_key(point)
+			if kind == 0: continue
+			var n := expected_hits.size()
+			if n > 0 and expected_hits[n-3] == key.x and expected_hits[n-2] == key.y and expected_hits[n-1] == kind: continue
+			expected_hits.append_array([key.x,key.y,kind])
+		check(hits == expected_hits and not hits.is_empty(),"Segment kinds match kind_at sample by sample (fronts=%s)" % fronts)
 	check(blocked > 0,"Parity rays include blocked terrain")
 	# Even a warmed clear ray must still test a newly built wall.
 	var a := Vector2(100,100)

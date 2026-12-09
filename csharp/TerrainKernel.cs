@@ -53,6 +53,36 @@ public partial class TerrainKernel : RefCounted
         return _kinds[(int)cell.Y * _width + (int)cell.X] == Ravine ? 2 : 0;
     }
 
+    // KindAt at every cell centre of a step-sized grid, row by row: one call instead of one per cell for route searches.
+    public byte[] KindGrid(Vector2I origin, Vector2I size, float step)
+    {
+        var kinds = new byte[size.X * size.Y];
+        int i = 0;
+        for (int y = origin.Y; y < origin.Y + size.Y; y++)
+            for (int x = origin.X; x < origin.X + size.X; x++)
+                kinds[i++] = (byte)KindAt((new Vector2(x, y) + new Vector2(0.5f, 0.5f)) * step);
+        return kinds;
+    }
+
+    // battlefield.gd road_drivable's samples, in order: key x, key y, kind for each sample that is not open ground
+    // (a repeat of the previous triple is dropped). Same lerp and step count as the GDScript loop.
+    public int[] SegmentKinds(Vector2 start, Vector2 end, double sample, double fine, int fineBase)
+    {
+        int steps = Math.Max(1, (int)Math.Ceiling(start.DistanceTo(end) / sample));
+        var hits = new System.Collections.Generic.List<int>();
+        for (int i = 0; i <= steps; i++)
+        {
+            Vector2 point = start.Lerp(end, (float)((double)i / steps));
+            int kind = KindAt(point);
+            if (kind == 0) continue;
+            int x = (int)Math.Floor(point.X / fine) + fineBase, y = (int)Math.Floor(point.Y / fine);
+            int n = hits.Count;
+            if (n > 0 && hits[n - 3] == x && hits[n - 2] == y && hits[n - 1] == kind) continue;
+            hits.Add(x); hits.Add(y); hits.Add(kind);
+        }
+        return hits.ToArray();
+    }
+
     // Runtime rendered metres, already translated; output height is metres.
     public double HeightAt(Vector2 metres)
     {

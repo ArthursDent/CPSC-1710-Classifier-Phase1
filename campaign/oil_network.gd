@@ -128,21 +128,32 @@ func site_at(at: Vector2, known_only := false) -> Dictionary:
 	return {}
 
 func placement_error(at: Vector2i) -> String:
+	_sync_land()
+	var known: Variant = _placement.get(at)
+	if known != null: return known
+	if _placement.size() >= 200000: _placement.clear() # A wide route search can touch ~400k pieces; bound the memory.
 	var point := centre(at)
-	if not World.BOUNDS.has_point(point): return "Outside the theatre"
-	if World.terrain_at(point) not in ["Open","Hills","Woods","Road"] or not World.passable(point,"technical"):
-		return "Pipes need accessible land; route around water and mountains"
-	return ""
+	var error := ""
+	if not World.BOUNDS.has_point(point): error = "Outside the theatre"
+	elif World.terrain_at(point) not in ["Open","Hills","Woods","Road"] or not World.passable(point,"technical"):
+		error = "Pipes need accessible land; route around water and mountains"
+	_placement[at] = error
+	return error
 
 # Passability changes only with the map, roads and bridges: the commander's oil view floods the whole
-# network several times per decision, so edges are remembered until one of those changes.
+# network several times per decision, so edges and pieces are remembered until one of those changes.
 static var _edges := {}
+static var _placement := {} # piece -> placement_error
 static var _edges_key := []
-static func edge_clear(from: Vector2i, to: Vector2i) -> bool:
+static func _sync_land() -> void:
 	var key := [Map.enabled,Map.generation,Field.road_revision,Field.road_cells.size(),Field.bridge_cells.size()]
 	if key != _edges_key:
 		_edges.clear()
+		_placement.clear()
 		_edges_key = key
+
+static func edge_clear(from: Vector2i, to: Vector2i) -> bool:
+	_sync_land()
 	var edge := Vector4i(from.x,from.y,to.x,to.y)
 	var known: Variant = _edges.get(edge)
 	if known != null: return known

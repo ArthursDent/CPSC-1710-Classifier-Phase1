@@ -303,6 +303,16 @@ static func kind_at(at: Vector2) -> String:
 	_prepare()
 	return KINDS[_kernel.KindAt(at)]
 
+# KINDS indices at each cell centre of a `step` grid over `region`, row by row.
+static func kinds_in(region: Rect2i, step: float) -> PackedByteArray:
+	_prepare()
+	return _kernel.KindGrid(region.position,region.size,step)
+
+# Flat key x, key y, KINDS index for each non-open sample along a segment (see TerrainKernel.SegmentKinds).
+static func segment_kinds(start: Vector2, end: Vector2, sample: float, fine: float, fine_base: int) -> PackedInt32Array:
+	_prepare()
+	return _kernel.SegmentKinds(start,end,sample,fine,fine_base)
+
 static func hill_strength(at: Vector2) -> float:
 	_prepare()
 	if fronts: return _grid_hill(at*METRES_PER_UNIT)
