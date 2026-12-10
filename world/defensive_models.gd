@@ -47,9 +47,16 @@ static func make(kind: String, cell_metres: float, options := {}) -> Node3D:
 				piece.scale.y = OCCUPANT_SCALE
 				root.add_child(piece)
 			else: _trench(root, cell_metres) # A company's own scrape.
-		"minefield": _minefield(root, cell_metres, int(options.get("open_mask", 15)), options.get("cell", Vector2i.ZERO))
+		"minefield":
+			_minefield(root, cell_metres, int(options.get("open_mask", 15)), options.get("cell", Vector2i.ZERO))
+			for prop: GeometryInstance3D in root.find_children("*", "GeometryInstance3D", true, false):
+				prop.visibility_range_end = MINE_DRAW_RANGE
 		"road": _road(root, cell_metres)
 	return root
+
+# Camera distance (m) beyond which minefield props are not drawn: from the strategic view (camera >= 1400 m up, where
+# units are symbols) a 5 m piece is about a pixel and each prop is ~10 draw calls (user budget: draws <= 1500).
+const MINE_DRAW_RANGE := 2500.0
 
 static func set_minefield_layers(node: Node3D, show_markers: bool, show_detail: bool) -> void:
 	if node == null: return

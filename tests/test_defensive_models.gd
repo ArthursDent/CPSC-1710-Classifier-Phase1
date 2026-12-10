@@ -73,6 +73,8 @@ func _run() -> void:
 		var b := _world_bounds(mine, m)
 		check(absf(b.position.x) <= 2.5 and absf(b.end.x) <= 2.5 and absf(b.position.z) <= 2.5 and absf(b.end.z) <= 2.5, "Minefield ground detail stays inside 5 m cell")
 		check(b.end.y <= 0.15, "Minefield ground detail stays low to the ground (%.3f)" % b.end.y)
+	var props := mine.find_children("*", "GeometryInstance3D", true, false)
+	check(not props.is_empty() and props.all(func(g): return g.visibility_range_end == Models.MINE_DRAW_RANGE), "Every minefield prop stops drawing beyond the strategic camera distance")
 	Models.set_minefield_layers(mine, false, true)
 	check(not markers.visible and detail.visible, "Minefield Markers layer hides independently of GroundDetail")
 	Models.set_minefield_layers(mine, true, false)

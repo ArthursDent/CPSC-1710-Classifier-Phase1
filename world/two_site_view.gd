@@ -83,6 +83,9 @@ const METRES_PER_UNIT := 4000.0/960.0
 const SHIFT := Map.TRANSLATION
 const GRID_M := 20.0
 var tree_positions := PackedVector2Array()
+var _chunk_far: Array[MultiMeshInstance3D] = [] # Far scenery layers per chunk (see _far_layers).
+var _strategic_far: Array[MultiMeshInstance3D] = [] # The same, merged into Scenery.FAR_TILE tiles.
+var _strategic := false
 var rock_positions := PackedVector2Array() # Mountain rocks in metres, like tree_positions.
 var hill_rock_positions := PackedVector2Array() # Hill/ridge crest rocks in metres.
 var terrain_vertices := PackedVector3Array()
@@ -459,11 +462,8 @@ func _build_rocks() -> void:
 				chunks[key].append(placed)
 				rock_positions.append(m)
 	for key: Array in chunks:
-		var name_ := "MountainRocks_%d_%d_%d" % [key[0].x,key[0].y,key[1]]
-		Scenery.layer(self,name_+"_near",infos[key[1]].near,chunks[key],Scenery.ROCK_NEAR_RANGE)
-		var far := Scenery.layer(self,name_+"_far",infos[key[1]].far,chunks[key],Scenery.ROCK_RANGE)
-		far.visibility_range_begin = Scenery.ROCK_NEAR_RANGE
-		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		Scenery.layer(self,"MountainRocks_%d_%d_%d_near" % [key[0].x,key[0].y,key[1]],infos[key[1]].near,chunks[key],Scenery.ROCK_NEAR_RANGE)
+	_far_layers("MountainRocks","far",func(index: int): return infos[index].far,chunks,Scenery.ROCK_RANGE,Scenery.ROCK_NEAR_RANGE)
 	_build_hill_rocks(infos,clear)
 
 func _build_hill_rocks(infos: Array, clear: Array) -> void:
@@ -501,13 +501,39 @@ func _build_hill_rocks(infos: Array, clear: Array) -> void:
 			chunks[key].append(placed)
 			hill_rock_positions.append(m)
 	for key: Array in chunks:
-		var name_ := "HillRocks_%d_%d_%d" % [key[0].x,key[0].y,key[1]]
-		Scenery.layer(self,name_+"_near",infos[key[1]].near,chunks[key],Scenery.ROCK_NEAR_RANGE)
-		var far := Scenery.layer(self,name_+"_far",infos[key[1]].far,chunks[key],Scenery.ROCK_RANGE)
-		far.visibility_range_begin = Scenery.ROCK_NEAR_RANGE
-		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		Scenery.layer(self,"HillRocks_%d_%d_%d_near" % [key[0].x,key[0].y,key[1]],infos[key[1]].near,chunks[key],Scenery.ROCK_NEAR_RANGE)
+	_far_layers("HillRocks","far",func(index: int): return infos[index].far,chunks,Scenery.ROCK_RANGE,Scenery.ROCK_NEAR_RANGE)
 
 const TREE_TILE := 800.0 # Metres.
+# Camera height from which no near rock (Scenery.ROCK_NEAR_RANGE) or full tree layer (TREE_FULL_RANGE) is in range:
+# every point is at least this far away, so only far layers draw and the merged copies swap in exactly.
+const STRATEGIC_ALTITUDE := 2100.0
+
+# Far layers twice: per chunk, swapping exactly with that chunk's near layer (same centre for the visibility range),
+# and merged into Scenery.FAR_TILE tiles for the strategic view, where ~1100 small chunks cost ~800 draw calls
+# (user budget: draws <= 1500). chunks: [chunk, variant] -> transforms; mesh_of(variant) -> Mesh.
+func _far_layers(prefix: String, suffix: String, mesh_of: Callable, chunks: Dictionary, range_end: float, range_begin: float) -> void:
+	for key: Array in chunks:
+		_chunk_far.append(_far_layer("%s_%d_%d_%d_%s" % [prefix,key[0].x,key[0].y,key[1],suffix],mesh_of.call(key[1]),chunks[key],range_end,range_begin))
+	var tiles := Scenery.far_tiles(chunks)
+	for key: Array in tiles:
+		var merged := _far_layer("%s_%d_%d_%d_%s_strategic" % [prefix,key[0].x,key[0].y,key[1],suffix],mesh_of.call(key[1]),tiles[key],range_end,range_begin)
+		merged.visible = _strategic
+		_strategic_far.append(merged)
+
+func _far_layer(name_: String, mesh: Mesh, transforms: Array, range_end: float, range_begin: float) -> MultiMeshInstance3D:
+	var far := Scenery.layer(self,name_,mesh,transforms,range_end)
+	far.visibility_range_begin = range_begin
+	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return far
+
+# Called with the camera height: the merged far scenery above STRATEGIC_ALTITUDE, the per-chunk layers below.
+func set_camera_altitude(altitude: float) -> void:
+	var strategic := altitude >= STRATEGIC_ALTITUDE
+	if strategic == _strategic: return
+	_strategic = strategic
+	for layer in _chunk_far: layer.visible = not strategic
+	for layer in _strategic_far: layer.visible = strategic
 const TREE_FULL_RANGE := 2000.0 # Metres from the camera; thinned beyond.
 
 func _build_trees(layout: Dictionary) -> void:
@@ -542,15 +568,12 @@ func _build_trees(layout: Dictionary) -> void:
 		var key := [Vector2i((Vector2(placed.origin.x,placed.origin.z)/TREE_TILE).floor()),index%Assets.POLYHAVEN_TREES.size()]
 		if not tiles.has(key): tiles[key] = []
 		tiles[key].append(placed)
+	var distant := {}
 	for key: Array in tiles:
-		var distant := []
+		distant[key] = []
 		for i in range(0,tiles[key].size(),4):
-			distant.append(Transform3D(tiles[key][i].basis.scaled(Vector3.ONE*1.8),tiles[key][i].origin))
-		var mesh: Mesh = Assets.tree(key[1]).far
-		var name_ := "ApprovedWoodlandTrees_%d_%d_%d" % [key[0].x,key[0].y,key[1]]
-		var full := Scenery.layer(self,name_,mesh,tiles[key],TREE_FULL_RANGE)
-		var far := Scenery.layer(self,name_+"_distant",mesh,distant,0.0)
-		far.visibility_range_begin = TREE_FULL_RANGE
+			distant[key].append(Transform3D(tiles[key][i].basis.scaled(Vector3.ONE*1.8),tiles[key][i].origin))
+		var full := Scenery.layer(self,"ApprovedWoodlandTrees_%d_%d_%d" % [key[0].x,key[0].y,key[1]],Assets.tree(key[1]).far,tiles[key],TREE_FULL_RANGE)
 		# No tree shadows: tens of thousands of them, redrawn per shadow cascade, were most of the frame (playtest 2026-11-28).
 		full.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_far_layers("ApprovedWoodlandTrees","distant",func(index: int): return Assets.tree(index).far,distant,0.0,TREE_FULL_RANGE)

@@ -59,6 +59,17 @@ func run() -> void:
 		game._interpolate_views(0.0)
 		# The first frame shows the previous target (one sync of lag), which is where the group already is.
 		check(frame == 0 or view.group.position.x > before+1.0,"Syncing every frame still moves the group (frame %d: %.2f -> %.2f)" % [frame,before,view.group.position.x])
+	# Off-tick spreading (real loop): a short frame after a tick may leave the update to the next frame, holding the
+	# last target meanwhile (never easing backwards); the update never waits more than one frame.
+	unit.position += Vector2(8,0)
+	check(game.defers_view(0.05,0.012,0.004,30),"Just after a tick, a 12 ms physics + 4 ms render frame leaves the update to the next frame")
+	check(not game.defers_view(0.05,0.020,0.012,30) and not game.defers_view(0.7,0.005,0.004,30),"A frame that will likely tick again updates at once")
+	check(not game.defers_view(0.0,0.0,-1.0,30),"No deferral until the render tail is measured")
+	game.view_delta = 1.0/30.0
+	game.view_deferred = true # The previous frame already waited.
+	game._process(0.001)
+	check(game.view_delta == 0.0 and not game.view_deferred,"The update waits at most one frame")
+	check(is_equal_approx(view.glerp_to.x,World.to_metres(unit.position).x),"The late update reaches the new position")
 	# A jump beyond the interpolation limit snaps, as does an explicit sync.
 	unit.position += Vector2(game.INTERPOLATE_MAX,0)*2.0
 	game._sync_units(0.05)

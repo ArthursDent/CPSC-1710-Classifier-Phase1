@@ -138,6 +138,10 @@ var search_from: Variant = null # Theatre point where an ISR search rectangle dr
 var search_to := Vector2.ZERO
 var hud_wait := 0.0
 var view_delta := 0.0 # Simulated time not yet shown: views update once per rendered frame.
+var view_deferred := false # This frame's view update moved to the next frame (see _process).
+var frame_start_usec := 0 # First world physics tick of this rendered frame; 0 until one runs (see _process).
+var tail_from_usec := 0 # _process start of the last frame that ran no view sync; 0 if it synced.
+var render_tail := -1.0 # Smoothed seconds from a no-sync _process to the next frame's start; < 0 until measured.
 var drag_preview: MeshInstance3D = null # Right-drag formation preview, built on first use.
 var trained_formations: Array = [] # Player Trained layouts: {name, slots} (max 3, saved)
 var formation_speed := false # Group moves at the slowest unit's speed (true) or every unit at its own (false).
@@ -1338,6 +1342,7 @@ func zoom_at(screen: Vector2, factor: float) -> void:
 		_update_camera()
 
 func _apply_detail() -> void:
+	if map_view != null and map_view.has_method("set_camera_altitude"): map_view.set_camera_altitude(altitude)
 	symbol_alpha = smoothstep(SYMBOL_FADE.x,SYMBOL_FADE.y,altitude)
 	for label in map_symbols:
 		var map_visible := not spectator_mode or not "DISTRICT" in label.text
@@ -2608,6 +2613,8 @@ func _apply_player_limits() -> void:
 	production.uav_import_locked = false # Small ISR builds from the start (user, 2026-12-09); the UAS Supplier only sells imports.
 
 func _physics_process(delta: float) -> void:
+	if frame_start_usec == 0:
+		frame_start_usec = Time.get_ticks_usec()
 	if duel_paused:
 		if spectator_mode: commander.poll_pending(self)
 		_sync_units(0.0)
@@ -2656,6 +2663,12 @@ func _physics_process(delta: float) -> void:
 
 # The deferred view update for the physics ticks that ran since the last rendered frame: frames with no new
 # tick only interpolate, and several ticks in one slow frame share one update (their time sums in view_delta).
+# The next frame will likely run no tick: the fraction at this frame's start, plus this frame's time so far (its
+# physics), plus the usual tail of a frame that skips the sync (its render), plus a fixed headroom stays short of one tick.
+const VIEW_HEADROOM := 0.002 # s of slack for frame-time jitter
+static func defers_view(fraction: float, elapsed: float, tail: float, hz: int) -> bool:
+	return tail >= 0.0 and fraction+(elapsed+tail+VIEW_HEADROOM)*hz < 1.0
+
 const VEHICLE_TURN_RATE := 4.0 # rad/s a vehicle hull is drawn turning
 
 func _process(delta: float) -> void:
@@ -2665,10 +2678,27 @@ func _process(delta: float) -> void:
 	if pan != Vector2.ZERO:
 		focus += pan*delta*altitude*0.9
 		_update_camera()
+	# Frame timing for defers_view: a frame starts at its first physics tick, or here when it runs none.
+	var now := Time.get_ticks_usec()
+	var start := frame_start_usec if frame_start_usec != 0 else now
+	frame_start_usec = 0
+	if tail_from_usec != 0:
+		var sample := minf((start-tail_from_usec)/1e6,0.1) # Clamp: one hitch (window drag, load) must not stop spreading for long.
+		render_tail = sample if render_tail < 0.0 else lerpf(render_tail,sample,0.2)
+	tail_from_usec = now
 	if view_delta > 0.0:
+		# Off-tick spreading: a frame that just ran a physics tick leaves the view/HUD update to the next frame when
+		# that frame will likely run no tick; never by more than one frame. Meanwhile the views hold the last target
+		# (t = 1), since the fraction restarts near 0 after a tick and would ease them backwards.
+		if not view_deferred and defers_view(Engine.get_physics_interpolation_fraction(),(now-start)/1e6,render_tail,Engine.physics_ticks_per_second):
+			view_deferred = true
+			_interpolate_views(1.0)
+			return
+		view_deferred = false
 		var elapsed := view_delta
 		view_delta = 0.0
 		_sync_units(elapsed)
+		tail_from_usec = 0 # A syncing frame's render is heavier: keep it out of the no-sync tail.
 	_interpolate_views()
 
 # A free spot at a rally point: rings of RALLY_SPACING around it, clear of other units'

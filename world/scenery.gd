@@ -34,6 +34,15 @@ const COVER_NEAR_RANGE := 180.0
 const COVER_RANGE := 420.0 # Metres from the camera at which ground cover disappears.
 const ROCK_RANGE := 5000.0
 const TREE_RANGE := 2200.0
+const FAR_TILE := 2000.0 # Metres per far-layer tile: from far off a whole tile is on screen at once, so finer chunks only add draw calls.
+
+# [chunk, variant] -> transforms regrouped into [FAR_TILE tile, variant] -> transforms, for the far (light-mesh) layers.
+static func far_tiles(chunks: Dictionary) -> Dictionary:
+	var tiles := {}
+	for key: Array in chunks:
+		for placed: Transform3D in chunks[key]:
+			tiles.get_or_add([Vector2i((Vector2(placed.origin.x,placed.origin.z)/FAR_TILE).floor()),key[1]],[]).append(placed)
+	return tiles
 
 
 static func layer(parent: Node3D, name: String, mesh: Mesh, transforms: Array, range_end: float) -> MultiMeshInstance3D:
