@@ -269,16 +269,21 @@ func components(production) -> Array:
 	return groups
 
 # The piece in `pieces` that touches a building (under its footprint or beside it), nearest its centre, or null.
-static func tie_in(building: Dictionary, pieces: Dictionary) -> Variant:
+# bounds, when given, holds every piece: a footprint outside it ties in nowhere.
+static func tie_in(building: Dictionary, pieces: Dictionary, bounds := Rect2i()) -> Variant:
 	var size: Vector3 = Data.BUILDINGS[building.kind].size
 	var half := Vector2(size.x,size.z)*0.5/World.METRES_PER_UNIT+Vector2.ONE*SECTION
+	var low := cell(building.position-half)
+	var high := cell(building.position+half)
+	if bounds.has_area() and not bounds.intersects(Rect2i(low,high-low+Vector2i.ONE)): return null
 	var best: Variant = null
 	var best_distance := INF
-	for y in range(cell(building.position-half).y,cell(building.position+half).y+1):
-		for x in range(cell(building.position-half).x,cell(building.position+half).x+1):
+	for y in range(low.y,high.y+1):
+		for x in range(low.x,high.x+1):
 			var at := Vector2i(x,y)
+			if not pieces.has(at): continue
 			var distance: float = centre(at).distance_squared_to(building.position)
-			if pieces.has(at) and distance < best_distance:
+			if distance < best_distance:
 				best = at
 				best_distance = distance
 	return best

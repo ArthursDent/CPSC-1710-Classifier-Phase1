@@ -118,6 +118,14 @@ func rules() -> void:
 	check(separate.oil.components(separate).size() == 2,"Diagonal pipe sections do not connect")
 	# A pipe has to reach the building: one piece under it or beside it counts, a piece 20 m off does not.
 	check(Oil.tie_in(separate.buildings[w1],{origin:true}) == origin and Oil.tie_in(separate.buildings[w1],{origin+Vector2i(5,0):true}) == null,"A building connects to a pipe at its footprint only")
+	# Bounds only skip footprints with no piece in them: the same tie-in, or none, as the full scan.
+	var agree := true
+	for dx in range(-8,9):
+		for dy in range(-8,9):
+			var piece := origin+Vector2i(dx,dy)
+			var box := Rect2i(piece,Vector2i.ONE)
+			agree = agree and Oil.tie_in(separate.buildings[w1],{piece:true},box) == Oil.tie_in(separate.buildings[w1],{piece:true})
+	check(agree and Oil.tie_in(separate.buildings[w1],{origin:true},Rect2i(origin+Vector2i(40,0),Vector2i.ONE)) == null,"Bounded tie-in matches the full footprint scan")
 	check(Oil.SECTION*World.METRES_PER_UNIT > 4.99 and Oil.SECTION*World.METRES_PER_UNIT < 5.01,"A pipe section is 5 m")
 	var water := Oil.cell(Vector2(300,440))
 	gold = bank.gold

@@ -55,6 +55,7 @@ var fronts_name := ""
 var blue_name := ""
 var start_preset := ""
 var rejected := {"red":{},"blue":{}} # side -> reason -> count, for batches (tools/fronts_match.gd); not saved.
+var _open_memo = null # side -> _structure_site's open ground while one observation is built: nothing moves inside it.
 
 static func names() -> Array:
 	return FRONTS.keys()
@@ -186,7 +187,9 @@ func _works_near(at: Vector2) -> Array:
 	return out
 
 func observation(side := "red", faction_knowledge = null, faction_orders = null) -> Dictionary:
+	_open_memo = {}
 	var view := super(side,faction_knowledge,faction_orders)
+	_open_memo = null
 	var all := outposts()
 	view.objectives = targets(side).map(func(s): return {"id":"outpost:"+s,"kind":"outpost","position":all[s].position,"works":_works_near(all[s].position)})
 	# Ownership is public; only the observing side's capture timer is exposed.
@@ -374,7 +377,10 @@ func _structure_site(kind: String, side := "red") -> Dictionary:
 				best = deposit
 		return {} if best.is_empty() else {"position":best.position}
 	if kind == "oil_well": return {}
-	return {"position":_open_near(red_production if side == "red" else production,hub+Vector2(60 if side == "red" else -60,0))}
+	if _open_memo != null and _open_memo.has(side): return {"position":_open_memo[side]}
+	var at := _open_near(red_production if side == "red" else production,hub+Vector2(60 if side == "red" else -60,0))
+	if _open_memo != null: _open_memo[side] = at
+	return {"position":at}
 
 func export_live() -> Dictionary:
 	var data := super()

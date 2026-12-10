@@ -23,24 +23,27 @@ static func supported(production, forces) -> bool:
 # Count the actual merged component, including networks crossed by the proposed route.
 static func route_has_capacity(production, route: Array, proposed := Vector2.INF, hostile: Array = []) -> bool:
 	if route.is_empty(): return false
-	var pieces: Dictionary = production.oil.pipes.duplicate()
-	for at: Vector2i in route: pieces[at] = true
+	var pipes: Dictionary = production.oil.pipes
+	var planned := {}
+	for at: Vector2i in route: planned[at] = true
 	var connected := {route[0]:true}
 	var queue: Array = [route[0]]
 	var cursor := 0
+	var bounds := Rect2i(route[0],Vector2i.ONE)
 	while cursor < queue.size():
 		var at: Vector2i = queue[cursor]
 		cursor += 1
+		bounds = bounds.expand(at).expand(at+Vector2i.ONE)
 		for step: Vector2i in Oil.SIDES:
 			var next := at+step
-			if pieces.has(next) and not connected.has(next) and Oil.edge_clear(at,next):
+			if (pipes.has(next) or planned.has(next)) and not connected.has(next) and Oil.edge_clear(at,next):
 				connected[next] = true
 				queue.append(next)
 	var supply: float = Fuel.CRUDE_RATE if proposed.is_finite() else 0.0
 	var capacity := 0.0
-	if hostile.any(func(b): return b.get("kind","") in ["oil_well","refinery"] and Oil.tie_in(b,connected) != null): return false
+	if hostile.any(func(b): return b.get("kind","") in ["oil_well","refinery"] and Oil.tie_in(b,connected,bounds) != null): return false
 	for building: Dictionary in production.buildings.values():
-		if not production.operational(building.id) or Oil.tie_in(building,connected) == null: continue
+		if Oil.tie_in(building,connected,bounds) == null or not production.operational(building.id): continue
 		if building.kind == "oil_well" and Oil.remaining(production.oil.site_at(building.position)) > 0.0: supply += Fuel.CRUDE_RATE*Production.staff_speed(building)
 		elif building.kind == "refinery": capacity += Fuel.CRUDE_PER_FUEL/Fuel.FUEL_SECONDS*Production.staff_speed(building)
 	return capacity > 0.0 and supply <= capacity+0.00001
