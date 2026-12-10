@@ -95,6 +95,15 @@ func _run() -> void:
 	var pad_centre: Vector2 = f.work_position("bunker",pad_at)
 	check(f.work_error("wall",pad_centre).contains("bunker"),"A wall piece cannot be placed on the bunker pad")
 	check(f.work_error("wall",pad_centre+Vector2(0,7)) == "" or not f.work_error("wall",pad_centre+Vector2(0,7)).contains("bunker"),"A piece 30 m away is not blocked by the pad")
+	# An enemy blocks only the piece or cell it stands on, right up to that ground's corner.
+	var blocked := []
+	for probe: Array in [["trench",Field.FINE],["bunker",float(Field.CELL_SIZE)]]:
+		var ground := Field.key_center(Field.work_key(probe[0],open_point(Vector2(420,330))))
+		for offset: float in [0.49,0.51]:
+			f._enemies["corner"] = {"id":"corner","position":ground+Vector2.ONE*probe[1]*offset}
+			blocked.append(f.work_error(probe[0],ground).contains("Enemy"))
+	f._enemies.erase("corner")
+	check(blocked == [true,false,true,false],"An enemy blocks works only on its own piece or cell: %s" % str(blocked))
 
 	# A bunker may go right beside works: only pieces touching its 15 m pad block it.
 	var pad_field := Forces.new()

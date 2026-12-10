@@ -568,11 +568,12 @@ func _red_economy_view(side := "red") -> Dictionary:
 				makers[product] = []
 			makers[product].append(building)
 	var catalogue := []
+	var people: int = producer.available_population(bank)
 	for product: String in Data.PRODUCTS:
 		var spec: Dictionary = Data.PRODUCTS[product]
 		var error := "No %s" % Data.BUILDINGS.get(spec.get("building",""),{}).get("name","building")
 		for maker: Dictionary in makers.get(product,[]):
-			error = producer.queue_error(maker.id,product,bank.gold,bank.stockpiles,producer.available_population(bank),bank)
+			error = producer.queue_error(maker.id,product,bank.gold,bank.stockpiles,people,bank)
 			if error == "": break
 		var entry := {"product":product,"building":spec.get("building",""),"cost":Production.price(product,bank),
 			"seconds":float(spec.get("seconds",0.0)),"error":error}
@@ -689,11 +690,21 @@ func _red_economy_view(side := "red") -> Dictionary:
 
 # Interface v7 (2026-11-29): what a building makes, unlocks and does, from the live rules, so a commander can judge an
 # investment. Factual only: no advice. "unlocks" lists buildings that require it; "unlocks_products" products that require it.
+# kind -> [unlocks, unlocks_products]. `requires` lists change only when Data.reset or a tool swaps whole tables.
+static var _unlocks := {}
+static var _unlock_tables := []
+
 static func structure_facts(kind: String) -> Dictionary:
 	var spec: Dictionary = Data.BUILDINGS.get(kind,{})
 	var facts := {"makes":spec.get("products",[]).duplicate()}
-	facts["unlocks"] = STRUCTURE_KINDS.filter(func(k): return kind in Data.BUILDINGS.get(k,{}).get("requires",[]))
-	facts["unlocks_products"] = Data.PRODUCTS.keys().filter(func(p): return kind in Data.PRODUCTS[p].get("requires",[]))
+	if _unlock_tables.size() != 2 or not is_same(_unlock_tables[0],Data.BUILDINGS) or not is_same(_unlock_tables[1],Data.PRODUCTS):
+		_unlocks = {}
+		_unlock_tables = [Data.BUILDINGS,Data.PRODUCTS]
+	if not _unlocks.has(kind):
+		_unlocks[kind] = [STRUCTURE_KINDS.filter(func(k): return kind in Data.BUILDINGS.get(k,{}).get("requires",[])),
+			Data.PRODUCTS.keys().filter(func(p): return kind in Data.PRODUCTS[p].get("requires",[]))]
+	facts["unlocks"] = _unlocks[kind][0].duplicate()
+	facts["unlocks_products"] = _unlocks[kind][1].duplicate()
 	var effect := ""
 	match kind:
 		"gold_mine": effect = "Pays %.2f gold/s while operational; Miners deliver gold here" % Mining.BASELINE

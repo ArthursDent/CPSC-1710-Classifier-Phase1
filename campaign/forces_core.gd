@@ -3673,8 +3673,12 @@ func work_error(kind: String, point: Vector2, side := "blue", check_seal := true
 	if not _passable(center,"rifle"):
 		return "Needs passable ground"
 	var opposing := _units if side == "red" else _enemies
-	if opposing.values().any(func(e): return Battlefield.work_key(kind,e.position) == cell):
-		return "Enemy in the way"
+	# A unit keyed to this cell stands within half a cell of its middle; one whole cell is a safe screen.
+	var middle := Battlefield.key_center(cell)
+	var reach: float = Battlefield.FINE if Battlefield.is_fine_kind(kind) else float(Battlefield.CELL_SIZE)
+	for e: Dictionary in opposing.values():
+		if absf(e.position.x-middle.x) <= reach and absf(e.position.y-middle.y) <= reach and Battlefield.work_key(kind,e.position) == cell:
+			return "Enemy in the way"
 	if kind == "wall" and side == "blue" and check_seal:
 		# Keep the raid lane open: the wall may not seal the outpost.
 		field.structures[cell] = "wall"
