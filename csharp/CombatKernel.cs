@@ -15,4 +15,22 @@ public partial class CombatKernel : RefCounted
                 hits[count++] = i;
         return hits[..count].ToArray();
     }
+
+    // Within for many points in one call: per point, a count then that many indices. A non-finite point
+    // gets count -1 ("every observer"), as forces_core.gd _observation_candidates returns the whole list.
+    public int[] WithinEach(Vector2[] points, Vector2[] positions, double[] maxima)
+    {
+        var flat = new System.Collections.Generic.List<int>(points.Length * 4);
+        foreach (Vector2 at in points)
+        {
+            if (!at.IsFinite()) { flat.Add(-1); continue; }
+            int head = flat.Count;
+            flat.Add(0);
+            for (int i = 0; i < positions.Length; i++)
+                if (!(at.DistanceSquaredTo(positions[i]) > maxima[i] * maxima[i]))
+                    flat.Add(i);
+            flat[head] = flat.Count - head - 1;
+        }
+        return flat.ToArray();
+    }
 }

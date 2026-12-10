@@ -2027,9 +2027,14 @@ func _attached_sees(observer: Dictionary, subject: Dictionary, distance: float, 
 	var point: Vector2 = subject.position
 	var opposing := _units if _enemies.has(observer.get("id","")) else _enemies
 	var jam := jam_radius()
-	for jammer: Dictionary in opposing.values():
-		if jammer.get("jamming",false) and not observer.get("fiber",false) and point.distance_to(jammer.position) <= jam:
-			return false
+	if not _spot_jammers.is_empty() and is_same(opposing,_spot_jammers[0]):
+		if not observer.get("fiber",false):
+			for at: Vector2 in _spot_jammers[1]:
+				if point.distance_to(at) <= jam: return false
+	else:
+		for jammer: Dictionary in opposing.values():
+			if jammer.get("jamming",false) and not observer.get("fiber",false) and point.distance_to(jammer.position) <= jam:
+				return false
 	var sensor_range := radius if airborne else attached_sight()*sniper_detection(subject)
 	return distance <= sensor_range * sensor_range and (
 		subject.kind != "rifle" or _terrain(point) != "Woods" or _woods_fire_revealed(subject)
@@ -2159,6 +2164,41 @@ func _observation_candidates(subject: Dictionary, observers: Array, grid: Dictio
 	return result
 
 
+# _observation_candidates for every subject, in one kernel call instead of one per subject.
+func _observation_candidates_each(subjects: Array, observers: Array, grid: Dictionary) -> Array:
+	if grid.is_empty(): return subjects.map(func(_subject): return observers)
+	var points := PackedVector2Array()
+	for subject: Dictionary in subjects: points.append(subject.position)
+	var flat: PackedInt32Array = _combat_kernel.WithinEach(points,grid.positions,grid.maxima)
+	var ordered: Array = grid.observers
+	var lists := []
+	var at := 0
+	for i in subjects.size():
+		var count := flat[at]
+		at += 1
+		if count < 0:
+			lists.append(observers)
+			continue
+		var list := []
+		for k in count: list.append(ordered[flat[at+k]])
+		at += count
+		lists.append(list)
+	return lists
+
+
+# A spotting refresh moves nothing, so the opposing side's jammers are listed once for it (see _attached_sees).
+var _spot_jammers: Array = [] # [roster, positions] while a refresh runs.
+
+func _begin_spot(opposing: Dictionary) -> void:
+	var positions: Array[Vector2] = []
+	for unit: Dictionary in opposing.values():
+		if unit.get("jamming",false): positions.append(unit.position)
+	_spot_jammers = [opposing,positions]
+
+func _end_spot() -> void:
+	_spot_jammers = []
+
+
 func _update_observations() -> void:
 	_invalidate_red_sight()
 	_begin_pass_footprints()
@@ -2168,13 +2208,19 @@ func _update_observations() -> void:
 	var grid := _observation_grid(observers)
 	var building_sensors := _building_sensors()
 	var reach := _sensor_reach(building_sensors)
-	for enemy: Dictionary in _enemies.values():
-		if descending(enemy) or _observed_by(enemy,_observation_candidates(enemy,observers,grid),building_sensors,reach):
+	_begin_spot(_enemies)
+	var enemies := _enemies.values()
+	var neutrals := _neutrals.values()
+	var candidates := _observation_candidates_each(enemies+neutrals,observers,grid)
+	for i in enemies.size():
+		var enemy: Dictionary = enemies[i]
+		if descending(enemy) or _observed_by(enemy,candidates[i],building_sensors,reach):
 			var report := {"id":enemy.id, "kind":enemy.kind, "position":enemy.position}
 			_remembered[enemy.id] = report
 			_visible[enemy.id] = report.merged({"hp":enemy.hp, "max_hp":enemy.max_hp})
-	for neutral: Dictionary in _neutrals.values():
-		if _in_bounds(neutral.position) and _observed_by(neutral,_observation_candidates(neutral,observers,grid),building_sensors,reach):
+	for i in neutrals.size():
+		var neutral: Dictionary = neutrals[i]
+		if _in_bounds(neutral.position) and _observed_by(neutral,candidates[enemies.size()+i],building_sensors,reach):
 			_visible[neutral.id] = {"id":neutral.id,"kind":neutral.kind,"position":neutral.position,
 				"hp":neutral.hp,"max_hp":neutral.max_hp}
 	for id: String in _world_buildings:
@@ -2184,14 +2230,16 @@ func _update_observations() -> void:
 				"hp":building.hp,"max_hp":building.max_hp,"armor":building.armor,"owner":"blue"}
 	# _can_see rejects observers beyond their maximum sensor range, so the same
 	# refresh-local shortlist is exact here; it still runs every rule fresh.
-	for id in _remembered.keys():
-		if _visible.has(id):
-			continue
-		var report: Dictionary = _remembered[id]
-		for observer: Dictionary in _observation_candidates(report,observers,grid):
+	var unseen := _remembered.keys().filter(func(id): return not _visible.has(id))
+	var reports := unseen.map(func(id): return _remembered[id])
+	candidates = _observation_candidates_each(reports,observers,grid)
+	for i in unseen.size():
+		var report: Dictionary = reports[i]
+		for observer: Dictionary in candidates[i]:
 			if observer.kind != "large_drone" and observer.position.distance_to(report.position) <= Sector.PICK_RADIUS and _can_see(observer,report):
-				_remembered.erase(id)
+				_remembered.erase(unseen[i])
 				break
+	_end_spot()
 	_end_pass_footprints()
 
 

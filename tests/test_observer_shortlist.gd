@@ -108,6 +108,12 @@ func visibility_cases(f) -> void:
 		f._neutrals.N = subject("N","delivery_truck",Vector2(-1 if tick%2 else 1,250))
 		parity(f,"Moving sensors/settings/screens %d" % tick)
 		if not f._observation_grid(f._units.values()).is_empty(): indexed_cases += 1
+		# The refresh shortlists every subject in one kernel call; it must equal the one-subject query, odd positions included.
+		var observers: Array = f._units.values()
+		var grid: Dictionary = f._observation_grid(observers)
+		var subjects: Array = f._enemies.values()+[subject("NaN","rifle",Vector2(NAN,0)),subject("Inf","rifle",Vector2(INF,0))]
+		var lists: Array = f._observation_candidates_each(subjects,observers,grid)
+		check(range(subjects.size()).all(func(i): return lists[i] == f._observation_candidates(subjects[i],observers,grid)),"Batched shortlist matches per-subject shortlist %d" % tick)
 		for target: Dictionary in f._enemies.values():
 			check(f._observed(target)==f._observed_before_grid(target),"Direct queries remain exact outside a refresh")
 	Data.SETTINGS.range_scale = saved_scale

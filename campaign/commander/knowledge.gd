@@ -26,10 +26,13 @@ func update(forces, time: float) -> Array[String]:
 	for building: Dictionary in forces._world_buildings.values() if side == "red" else []:
 		if building.hp > 0.0:
 			subjects.append([building,"building"])
-	for entry: Array in subjects:
+	forces._begin_spot(opposing)
+	var candidates: Array = forces._observation_candidates_each(subjects.map(func(entry): return entry[0]),observers,grid)
+	for index in subjects.size():
+		var entry: Array = subjects[index]
 		var subject: Dictionary = entry[0]
 		var seen := false
-		for observer: Dictionary in forces._observation_candidates(subject,observers,grid):
+		for observer: Dictionary in candidates[index]:
 			if forces._can_see(observer,subject):
 				seen = true
 				break
@@ -44,14 +47,16 @@ func update(forces, time: float) -> Array[String]:
 			"cargo_truck":subject.get("cargo_truck",false),"artillery":subject.has("artillery"),
 			"anti_air":subject.get("variant","") == "s300" or subject.get("sa7",false) or subject.kind == "antiair_battery"}
 	# A report of something now known destroyed (seen gone from a spot a red unit can see) is dropped.
-	for id: String in reports.keys():
-		if visible.has(id):
-			continue
+	var unseen: Array = reports.keys().filter(func(id): return not visible.has(id))
+	candidates = forces._observation_candidates_each(unseen.map(func(id): return reports[id]),observers,grid)
+	for index in unseen.size():
+		var id: String = unseen[index]
 		var report: Dictionary = reports[id]
-		for observer: Dictionary in forces._observation_candidates(report,observers,grid):
+		for observer: Dictionary in candidates[index]:
 			if observer.position.distance_squared_to(report.position) <= 100.0 and forces._can_see(observer,{"id":id,"kind":report.kind,"position":report.position}):
 				reports.erase(id)
 				break
+	forces._end_spot()
 	return first
 
 func export_state() -> Dictionary:
