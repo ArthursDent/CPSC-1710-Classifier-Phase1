@@ -88,6 +88,9 @@ static func available(observation: Dictionary, forces = null, include_suppress :
 	for outpost: Dictionary in observation.get("outposts",[]):
 		if not targets.has(outpost.id): targets.append(outpost.id)
 	var contacts: Array = observation.reports.map(func(r): return "contact:"+r.id)
+	var visible_at := {} # Attack-launch targets: each visible contact resolved once, not once per operator.
+	for t: String in contacts:
+		if observation.contacts.has(t.trim_prefix("contact:")): visible_at[t] = resolve(t,observation)
 	var legal := []
 	var flank_candidates: Array = observation.own.units.filter(func(u): return u.role in ["combat","artillery"] and not u.get("aircraft",false) and u.get("drone_role","") == "")
 	var flank_units: Array = flank_candidates.map(func(u): return u.id)
@@ -135,18 +138,20 @@ static func available(observation: Dictionary, forces = null, include_suppress :
 				"constraints":"jammer: hovers 30 s here and shoots down enemy small drones (uses 1 small ISR); marsupial: releases 2 attack drones here (uses 2)"})
 		if unit.get("carried_launch",false):
 			for role: String in ["isr","fpv"]:
-				var allowed: Array = targets+contacts if role == "isr" else contacts.filter(func(t): return observation.contacts.has(t.trim_prefix("contact:")) and unit.position.distance_to(resolve(t,observation)) <= FPV_LAUNCH_RANGE)
+				var allowed: Array = targets+contacts if role == "isr" else contacts.filter(func(t): return visible_at.has(t) and unit.position.distance_to(visible_at[t]) <= FPV_LAUNCH_RANGE)
 				if not allowed.is_empty():
 					legal.append({"type":"launch_uav","units":[unit.id],"roles":[role],"sizes":["small"],"targets":allowed,"constraints":"Launched by Drone Infantry aboard this hovering helicopter"})
 	var aircraft: Array = observation.own.units.filter(func(u): return u.get("aircraft",false)).map(func(u): return u.id)
 	var guns: Array = observation.own.units.filter(func(u): return u.role == "artillery").map(func(u): return u.id)
 	var ready_guns: Array = observation.own.units.filter(func(u): return u.role == "artillery" and not u.get("moving",false) and float(u.get("gun_deployment",0.0)) >= 1.0 and u.get("gun_action","") == "" and float(u.get("reload_s",0.0)) <= 0.000001)
 	if not guns.is_empty():
+		var resolved := {} # target -> point, shared by every battery and ammunition
 		for gun: Dictionary in ready_guns:
 			for ammo: String in ["HE","smoke"]:
 				var in_range := []
 				for target: String in (contacts+radar if ammo == "HE" else contacts+radar+targets+["home"]+site_targets):
-					var point: Variant = resolve(target,observation)
+					if not resolved.has(target): resolved[target] = resolve(target,observation)
+					var point: Variant = resolved[target]
 					if point == null or gun.position.distance_to(point) > float(gun.get("fire_range",0.0)): continue
 					in_range.append(target)
 				if not in_range.is_empty():
@@ -185,7 +190,7 @@ static func available(observation: Dictionary, forces = null, include_suppress :
 				var allowed: Array = targets+contacts
 				if role != "isr":
 					var reach: float = base_reach*(DroneTech.FIBER_RANGE if role == "fiber" else 1.0)
-					allowed = contacts.filter(func(t): return observation.contacts.has(t.trim_prefix("contact:")) and unit.position.distance_to(resolve(t,observation)) <= reach)
+					allowed = contacts.filter(func(t): return visible_at.has(t) and unit.position.distance_to(visible_at[t]) <= reach)
 				if not allowed.is_empty():
 					legal.append({"type":"launch_uav","units":[unit.id],"roles":[role],"sizes":[size],
 						"targets":allowed,"constraints":"Use this entry's operator, role, size and target together. ISR waypoints are clamped to flight range; attack targets are current and within launch range."})
