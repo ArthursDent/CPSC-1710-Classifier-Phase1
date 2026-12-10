@@ -53,6 +53,9 @@ func rules() -> void:
 	for i in 100: fuel.step(0.1,p,bank,0.0)
 	check(fuel.crude_pumped == 0 and Fuel.production_per_minute(p) == 0,"Operational well and refinery without pipes produce nothing")
 	var path := p.oil.route(Oil.cell(site.position),Oil.cell(at))
+	var again := p.oil.route(Oil.cell(site.position),Oil.cell(at))
+	again.clear()
+	check(p.oil.route(Oil.cell(site.position),Oil.cell(at)) == path and p.oil._route(Oil.cell(site.position),Oil.cell(at)) == path,"A remembered route is the searched route, and a caller's copy cannot change it")
 	check(path.size() > 2,"Connection uses multiple paid sections")
 	var gap: Vector2i = path[path.size()/2]
 	var incomplete := path.duplicate()

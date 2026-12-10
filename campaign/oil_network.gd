@@ -144,12 +144,14 @@ func placement_error(at: Vector2i) -> String:
 # network several times per decision, so edges and pieces are remembered until one of those changes.
 static var _edges := {}
 static var _placement := {} # piece -> placement_error
+static var _routes := {} # Vector4i(from, to) -> route; routes read only placement_error, so they share its land key.
 static var _edges_key := []
 static func _sync_land() -> void:
 	var key := [Map.enabled,Map.generation,Field.road_revision,Field.road_cells.size(),Field.bridge_cells.size()]
 	if key != _edges_key:
 		_edges.clear()
 		_placement.clear()
+		_routes.clear()
 		_edges_key = key
 
 static func edge_clear(from: Vector2i, to: Vector2i) -> bool:
@@ -167,6 +169,14 @@ static func edge_clear(from: Vector2i, to: Vector2i) -> bool:
 
 # Cardinal route of 5 m pieces: a dog-leg when it is clear, else a search in a window grown until a way round is found.
 func route(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
+	_sync_land()
+	var key := Vector4i(from.x,from.y,to.x,to.y)
+	if not _routes.has(key):
+		if _routes.size() >= 4096: _routes.clear()
+		_routes[key] = _route(from,to)
+	return _routes[key].duplicate()
+
+func _route(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 	if placement_error(from) != "" or placement_error(to) != "": return []
 	for corner: Vector2i in [Vector2i(to.x,from.y),Vector2i(from.x,to.y)]:
 		var path := _dog_leg(from,corner,to)
