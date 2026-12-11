@@ -443,13 +443,20 @@ const OFF_ROAD_COST := 1.875
 const ROAD_SEARCH_MARGIN := 60.0
 # `max_cells` > 0 gives up (empty) on a larger search window: haulers and builders route this way on every order.
 static var _search_ground := {} # fine key -> terrain, for road_preferred_route; cleared with the map.
+static var _built_roads := [] # road pieces built in play (not paved), for road_preferred_route
+static var _built_roads_key := []
 func road_preferred_route(a: Vector2, b: Vector2, max_cells := 0) -> PackedVector2Array:
 	if road_cells.is_empty() or not passable(a,"technical") or not passable(b,"technical"):
 		return PackedVector2Array()
 	var window := Rect2(a,Vector2.ZERO).expand(b).grow(ROAD_SEARCH_MARGIN).intersection(BOUNDS)
 	# The wide pre-built roads have their own cheap routing (Forces._main_road_route), so only roads built in play are
 	# worth this search; counting the wide ones made every Miner order search about 10,000 cells (playtest 2026-11-28).
-	if not road_cells.keys().any(func(key: Vector2i) -> bool: return not paved_cells.has(key) and window.has_point(key_center(key))):
+	# Scanning all ~11,000 road pieces for that cost ~3.5 ms a call, so the built ones are kept apart.
+	var built_key := [Map.generation,road_revision,road_cells.size(),paved_cells.size()]
+	if _built_roads_key != built_key:
+		_built_roads = road_cells.keys().filter(func(k: Vector2i) -> bool: return not paved_cells.has(k))
+		_built_roads_key = built_key
+	if not _built_roads.any(func(k: Vector2i) -> bool: return window.has_point(key_center(k))):
 		return PackedVector2Array()
 	var origin := Vector2i((window.position/FINE).floor())
 	var grid_size := Vector2i((window.size/FINE).ceil())+Vector2i.ONE
@@ -587,8 +594,9 @@ func _fine_route(a: Vector2, b: Vector2, vehicle: bool) -> PackedVector2Array:
 		var at := 0
 		while at < centres.size()-1:
 			var reach := centres.size()-1
-			while reach > at+1 and not (clear_segment(centres[at],centres[reach]) and (not roads or road_drivable(centres[at],centres[reach])) \
-					and (not obstacles or not _vehicle_obstacle_blocks(centres[at],centres[reach]))):
+			# The pipe or trench test first: it is the one that fails across a pipe (hub trucks, ~70 tests a route).
+			while reach > at+1 and not ((not obstacles or not _vehicle_obstacle_blocks(centres[at],centres[reach])) \
+					and clear_segment(centres[at],centres[reach]) and (not roads or road_drivable(centres[at],centres[reach]))):
 				reach -= 1
 			points.append(centres[reach])
 			at = reach
