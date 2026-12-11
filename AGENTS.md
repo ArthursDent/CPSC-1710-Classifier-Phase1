@@ -1,5 +1,11 @@
 # Modern Drone RTS team
 
+## Experiment 2 isolated source freeze (gameplay development released 2026-12-11)
+
+The user explicitly lifted the checkout gameplay freeze on 2026-12-11 and approved main collection with $55 API + $20 EC2 maximum. Game development may resume in the main checkout. Experiment sources, plans, recordings and budget ledgers remain isolated and immutable; checkout changes must never enter the running experiment.
+
+Experiment matches must use the previously approved v19 snapshot in `outputs/experiment2-freeze-20261210/`, identified by `experiments/experiment-2-v19/freeze-candidate.json`. Preserve existing checkout edits; later development changes are excluded from this experiment. Never overwrite a freeze, paid recording or budget ledger. See `planning/experiment-2-gameplay-freeze.json` for the release record.
+
 The main chat is the principal. Start with the current handoff at the top of [the milestone](planning/M1.md). Open historical notes and source files as the task requires.
 
 ## Default workflow

@@ -1,0 +1,49 @@
+{
+  "status": "source/gameplay frozen; all 256 free main entry-point checks pass; numerical spending-cap approval pending",
+  "source_revision": "82fac8a79b1a3b30fc617aa198ced9b7171d8e99+experiment2-pilot-snapshot",
+  "source_files": 2138,
+  "source": "outputs/experiment2-pilot-20261210/attempt2",
+  "artifact_directory": "outputs/experiment2-freeze-20261210",
+  "artifacts_sha256": {
+    "build.tar.gz": "92e9cdc0ca5803a74ee5f02e7f54ddbf0c5995636ec053cb4f9a3724b041472f",
+    "snapshot.json": "72f950baaf02458b9d2ce4c31e6829d3440ea6501d2537b95a46b639bd10443e",
+    "main-plan.candidate.json": "003bcd4926f18ff56c327ee73c90084f023b60e23a366bbd3677220b9f0ab434",
+    "cells.json": "953850152269cb680480cc06cb0816490996e5c2aa6b4b528d8e9d4e13829511"
+  },
+  "matches": 256,
+  "groups": 32,
+  "maps": {
+    "fronts": 80,
+    "original": 88,
+    "two_site": 88
+  },
+  "partitions": {
+    "train": 160,
+    "dev": 48,
+    "test": 48
+  },
+  "source_tree_verified": true,
+  "archive_verified": true,
+  "normal_runner_list_passed": true,
+  "archive_build_cache_sha256": {
+    ".godot/mono/temp/obj/Modern Drone RTS.csproj.nuget.dgspec.json": "c7cb92becc962935b68b59e5ddc23567c32a5fae74680ec09ef1f2926496d7e7",
+    ".godot/mono/temp/obj/Modern Drone RTS.csproj.nuget.g.props": "24dc04654ed42811be125fe5d41d238cfb1cd92853abe97a63720a3a04544543",
+    ".godot/mono/temp/obj/Modern Drone RTS.csproj.nuget.g.targets": "971cc9b535384849b5c661d776cd7a80833a416265e32e8968e06c367368b8b5",
+    ".godot/mono/temp/obj/project.assets.json": "6c177595e0106a245179e51247af49898b4a84f8f49fc5c394d1a21e8a1a97d2",
+    ".godot/mono/temp/obj/project.nuget.cache": "f7524a813190d41dd01bef2c07a5bb81f638c9d2e44cc7d60570be2720984ddb",
+    ".godot/mono/temp/obj/Debug/.NETCoreApp,Version=v8.0.AssemblyAttributes.cs": "f7a5d9789c863625e139ff99e1113a503830f6b85a88f6129916df83ac76b49e",
+    ".godot/mono/temp/obj/Debug/Modern Drone RTS.AssemblyInfo.cs": "62ab48ad65448b8405299891d1c22a54ac3213cf254d4457a28d4f8c12e2e363",
+    ".godot/mono/temp/obj/Debug/Modern Drone RTS.AssemblyInfoInputs.cache": "350be26519c6ac100abd85376ed3e0d6702633d53468e3bdd4be288ace5d8c32",
+    ".godot/mono/temp/obj/Debug/Modern Drone RTS.assets.cache": "97b940b3ee4ee418dbbb3bf88697a2de471c44d955419d902d8ae0ae4beb7f1e",
+    ".godot/mono/temp/obj/Debug/Modern Drone RTS.csproj.AssemblyReference.cache": "00699f17da41e80091d4bb2a49f11496e25b60e8a64cad082b84e53e71ff012e",
+    ".godot/mono/temp/obj/Debug/Modern Drone RTS.csproj.lscache.stamp": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    ".godot/mono/temp/obj/Debug/Modern Drone RTS.GeneratedMSBuildEditorConfig.editorconfig": "644c3b244fcbcb84ae94f1f6d3b62a8679520e0ff065ea229e1a0d4055458668"
+  },
+  "paid_calls": 0,
+  "main_authorized": false,
+  "main_launch_requested": true,
+  "numerical_budgets_approved": false,
+  "gameplay_development_frozen": true,
+  "prepared_main_directory": "outputs/experiment2-main-20261211",
+  "main_readiness_free_checks_passed": true
+}

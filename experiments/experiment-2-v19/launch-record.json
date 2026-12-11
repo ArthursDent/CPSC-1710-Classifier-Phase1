@@ -1,0 +1,56 @@
+{
+  "authorization": {
+    "approved": true,
+    "approved_at_utc": "2026-12-11T15:01:56.242108+00:00",
+    "user_approval": "Approve $75 maximum and lift gameplay freeze",
+    "api_cap_usd": 55,
+    "ec2_cap_usd": 20,
+    "total_cap_usd": 75,
+    "jobs": 8,
+    "maximum_instance_hours": 48,
+    "main_plan_sha256": "e87f340924c7f963e9f7a966ddd8c910a0ed5e929fb03783631d3364ff13e821",
+    "scope": "Launch prepared 256-match main collection only; no paid reruns or ledger resets; held-out collection deferred until classifier freeze."
+  },
+  "launch": {
+    "pid": 1312,
+    "source_files_verified": 2138,
+    "instance": "i-09322998d21928337",
+    "started_utc": "2026-12-11T15:06:07Z",
+    "main_plan_sha256": "e87f340924c7f963e9f7a966ddd8c910a0ed5e929fb03783631d3364ff13e821"
+  },
+  "startup_status": {
+    "checked_at_utc": "2026-12-11T15:07:14Z",
+    "ec2_state": "running",
+    "status.json": {
+      "phase": "linux_mock",
+      "checked_at_utc": "2026-12-11T15:07:08Z",
+      "expected": 256,
+      "completed": 0,
+      "technical_errors": 0,
+      "charged_or_reserved_usd": "0",
+      "helper_attempts": 0,
+      "valid_gameplay_replies_seen": 0,
+      "source_integrity": true,
+      "elapsed_hours": 0.0167361178000768
+    },
+    "terminal.json": null,
+    "linux-free-check.json": null
+  },
+  "gameplay_development_released": true,
+  "evidence_directory": "outputs/experiment2-main-20261211",
+  "storage": {
+    "volume_id": "vol-088b53d6699b3a572",
+    "original_gib": 30,
+    "expanded_gib": 60,
+    "reason": "Only 2.6 GiB free; 20 GiB required. Existing experiment evidence preserved.",
+    "approved_via_command_escalation": true,
+    "retained_ebs_charges_continue_after_stop": true
+  },
+  "checks": [
+    "256 local free opening checks: zero errors",
+    "2144 bundle members verified, including 2138 source files",
+    "Four exact helper CLI/token/effort/provider checks: pass",
+    "Remote source hash verification, .NET build and Godot import: pass"
+  ],
+  "collection_policy": "No paid failures relaunched, no ledger resets; held-out collection deferred until classifier/preprocessing/threshold freeze."
+}

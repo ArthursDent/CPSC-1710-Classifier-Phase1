@@ -1,0 +1,20 @@
+{
+  "active": false,
+  "user_requested": "2026-12-11",
+  "scope": "Checkout gameplay development may resume. Experiment source snapshot remains immutable and excluded from later checkout changes.",
+  "experiment_revision": "82fac8a79b1a3b30fc617aa198ced9b7171d8e99+experiment2-pilot-snapshot",
+  "source_files": 2138,
+  "archive_sha256": "92e9cdc0ca5803a74ee5f02e7f54ddbf0c5995636ec053cb4f9a3724b041472f",
+  "immutable_archive": "outputs/experiment2-freeze-20261210/build.tar.gz",
+  "source_manifest": "outputs/experiment2-freeze-20261210/snapshot.json",
+  "prepared_main": "outputs/experiment2-main-20261211",
+  "newer_checkout_edits": "Preserved but excluded from experiment matches",
+  "heldout_models": [
+    "nvidia/nemotron-3-super-120b-a12b",
+    "moonshotai/kimi-k2.5"
+  ],
+  "heldout_collection": "After classifier/preprocessing/thresholds are frozen; not part of main training collection",
+  "released": "2026-12-11",
+  "release_user_instruction": "Approve $75 maximum and lift gameplay freeze",
+  "main_authorization": "outputs/experiment2-main-20261211/authorization.json"
+}
