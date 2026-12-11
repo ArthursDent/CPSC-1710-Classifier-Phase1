@@ -9,7 +9,7 @@ const Ridge = preload("res://world/ridge_outcrops.gd")
 const Rail = preload("res://campaign/rail.gd")
 const TRACK_SCENE = preload("res://assets/models/rail/rail_track_5m.glb")
 const Openings = preload("res://world/terrain_openings.gd")
-# Textured, hillshaded ground with slope-exposed rock strata that can be cut open over trenches and bunkers.
+# Textured PBR ground (CC0 normal + roughness maps, lit by the scene sun) with slope-exposed rock strata that can be cut open over trenches and bunkers.
 const GROUND_SHADER := """shader_type spatial;
 varying vec3 v_vertex;
 varying vec3 v_normal;
@@ -20,9 +20,18 @@ uniform sampler2D tex_hill : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_rock : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_rock_nrm : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_forest : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_mud : source_color, filter_linear_mipmap, repeat_enable;
+// Packed NormalGL RGB + roughness A, the same CC0 sets as the albedos.
+uniform sampler2D tex_meadow_nrm : filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_hill_nrm : filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_forest_nrm : filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_mud_nrm : filter_linear_mipmap, repeat_enable;
 void vertex() {
 	v_vertex = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_normal = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	// The maps are projected on xz: tangent follows +x, binormal -z (OpenGL green-up for v = +z).
+	TANGENT = normalize(vec3(1.0, 0.0, 0.0) - NORMAL * NORMAL.x);
+	BINORMAL = cross(NORMAL, TANGENT);
 }
 float patches(vec2 p) {
 	vec2 i = floor(p);
@@ -58,30 +67,38 @@ void fragment() {
 	float strata = 0.90 + 0.14 * sin(v_vertex.y * 0.62 + v_vertex.x * 0.018 - v_vertex.z * 0.015);
 	rock *= vec3(0.88, 0.86, 0.80) * strata;
 	rock = mix(rock, rock * vec3(0.84, 0.94, 0.70), smoothstep(0.5, 0.8, patches(v_vertex.xz / 28.0)) * (1.0 - steep));
-	vec3 base = mix(meadow, hillside, clamp(max(hill_w * 1.15, mtn_w * 0.85), 0.0, 1.0));
+	vec3 mud = texture(tex_mud, uv_near * 0.8).rgb * vec3(0.78, 0.74, 0.66);
+	float hill_mix = clamp(max(hill_w * 1.15, mtn_w * 0.85), 0.0, 1.0);
+	vec3 base = mix(meadow, hillside, hill_mix);
 	base = mix(base, forest, woods_w);
-	base = mix(base, rock * vec3(0.55, 0.48, 0.38), ravine_w * 0.85);
+	base = mix(base, mud, ravine_w * 0.85);
 	// Expose bedrock on mountains, steep gorge/ridge walls, and along high hill/ridge spines.
 	float crest_rock = smoothstep(0.52, 0.88, hill_w) * (0.48 + 0.62 * steep);
 	float slope_rock = smoothstep(0.26, 0.68, steep) * (1.0 - woods_w * 0.55);
 	float rock_w = clamp(max(mtn_w, max(crest_rock, slope_rock)), 0.0, 1.0);
 	base *= mix(vec3(0.84, 0.90, 0.82), vec3(1.17, 1.09, 0.90), smoothstep(0.2, 0.8, broad));
 	vec3 surface = mix(base, rock, rock_w);
-	vec3 nm = texture(tex_rock_nrm, uv_rock).rgb * 2.0 - 1.0;
-	vec3 tx = normalize(vec3(1.0, 0.0, 0.0) - n * n.x);
-	vec3 tz = normalize(vec3(0.0, 0.0, 1.0) - n * n.z);
-	vec3 lit_n = normalize(n + (tx * nm.x + tz * nm.y) * (0.55 * rock_w + 0.15 * hill_w));
-	float sun = dot(lit_n, normalize(vec3(-1.0, 0.88, -0.95)));
-	float shade = clamp(1.0 + 2.35 * (sun - 0.52), 0.36, 1.52);
+	// Real PBR: the scene's sun lights the mesh normal plus these detail normals, so small ridges shade themselves.
+	vec4 nr = mix(texture(tex_meadow_nrm, uv_near), texture(tex_meadow_nrm, uv_far), 0.42);
+	nr = mix(nr, mix(texture(tex_hill_nrm, uv_near * 0.65), texture(tex_hill_nrm, uv_far), 0.38), hill_mix);
+	nr = mix(nr, mix(texture(tex_forest_nrm, uv_near * 0.85), texture(tex_forest_nrm, uv_far), 0.35), woods_w);
+	nr = mix(nr, texture(tex_mud_nrm, uv_near * 0.8), ravine_w * 0.85);
+	nr = mix(nr, texture(tex_rock_nrm, uv_rock), rock_w);
 	float high = clamp((v_vertex.y - height_low) / height_span, 0.0, 1.0);
-	ALBEDO = surface * shade * (0.90 + 0.28 * high);
-	ROUGHNESS = mix(0.96, 0.86, rock_w);
+	ALBEDO = surface * (0.90 + 0.28 * high);
+	NORMAL_MAP = nr.rgb;
+	NORMAL_MAP_DEPTH = 1.0;
+	ROUGHNESS = mix(0.8, 1.0, nr.a); // Grass004 is glossy at 0.26: seen from RTS height, aggregate ground stays matte.
 }
 """
 var ground_material: ShaderMaterial
 const METRES_PER_UNIT := 4000.0/960.0
 const SHIFT := Map.TRANSLATION
 const GRID_M := 20.0
+# The Fronts relief grid's 10 m cells: rows everywhere and columns in the combat band between the two base lines sit on
+# cell centres, so 6-12 m ridgelets keep their crests instead of faceting away between 20 m vertices.
+const FINE_M := 10.0
+const FINE_BAND_M := Vector2(-300.0,3130.0) # Layout metres.
 var tree_positions := PackedVector2Array()
 var _chunk_far: Array[MultiMeshInstance3D] = [] # Far scenery layers per chunk (see _far_layers).
 var _strategic_far: Array[MultiMeshInstance3D] = [] # The same, merged into Scenery.FAR_TILE tiles.
@@ -120,14 +137,18 @@ func _material(color: Color, unshaded := false) -> StandardMaterial3D:
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if unshaded else BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	return material
 
-# Fast rectilinear grid: 16 m base grid augmented with mountain spine lines and exact hilltop centres.
+# Fast rectilinear grid: 20 m base grid, 10 m in the combat band and along z, augmented with mountain spine lines and exact hilltop centres.
 func _axes(layout: Dictionary, placement: Dictionary) -> Array:
 	var xs: Array[float] = []
 	var zs: Array[float] = []
 	var extent := Map.BOUNDS.size*METRES_PER_UNIT
-	var step := GRID_M
-	for i in range(ceili(extent.x/step)+1): xs.append(minf(i*step,extent.x))
-	for i in range(ceili(extent.y/step)+1): zs.append(minf(i*step,extent.y))
+	var band := FINE_BAND_M+Vector2(SHIFT.x,SHIFT.x)
+	for i in range(ceili(extent.x/GRID_M)+1):
+		var x := minf(i*GRID_M,extent.x)
+		if x < band.x or x > band.y: xs.append(x)
+	for i in range(floori(band.x/FINE_M),ceili(band.y/FINE_M)): xs.append((i+0.5)*FINE_M)
+	zs.append_array([0.0,extent.y])
+	for i in range(ceili(extent.y/FINE_M)): zs.append(minf((i+0.5)*FINE_M,extent.y))
 	for area in layout.capture_area_terrain:
 		for hill in area.hilltops:
 			xs.append(float(hill.center[0])+SHIFT.x)
@@ -175,12 +196,18 @@ func _build_ground(layout: Dictionary, placement: Dictionary) -> void:
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
+	var cover := {} # 20 m cell -> weights: the woods tests cost ~25 us, so fine vertices share their cell's (the old colour resolution).
 	for z in zs:
 		for x in xs:
 			var m := Vector2(x,z)
 			var pos := _position(m)
 			vertices.append(pos)
-			colors.append(_terrain_weights(m/METRES_PER_UNIT,pos.y))
+			var key := Vector2i((m/GRID_M).floor())
+			var weights: Variant = cover.get(key)
+			if weights == null or weights.b > 0.0: # Mountain weight follows each vertex's own height.
+				weights = _terrain_weights(m/METRES_PER_UNIT,pos.y)
+				cover[key] = weights
+			colors.append(weights)
 	for row in range(zs.size()-1):
 		for col in range(xs.size()-1):
 			var a: int = row*xs.size()+col
@@ -216,6 +243,11 @@ func _build_ground(layout: Dictionary, placement: Dictionary) -> void:
 	ground_material.set_shader_parameter("tex_rock",load("res://assets/third_party/ambientcg/rock051_alb_ht.png"))
 	ground_material.set_shader_parameter("tex_rock_nrm",load("res://assets/third_party/ambientcg/rock051_nrm_rgh.png"))
 	ground_material.set_shader_parameter("tex_forest",load("res://assets/third_party/polyhaven_terrain/forest_floor_alb_ht.png"))
+	ground_material.set_shader_parameter("tex_mud",load("res://assets/third_party/ambientcg/ground054_alb_ht.png"))
+	ground_material.set_shader_parameter("tex_meadow_nrm",load("res://assets/third_party/ambientcg/grass004_nrm_rgh.png"))
+	ground_material.set_shader_parameter("tex_hill_nrm",load("res://assets/third_party/polyhaven_terrain/aerial_grass_rock_nrm_rgh.png"))
+	ground_material.set_shader_parameter("tex_forest_nrm",load("res://assets/third_party/polyhaven_terrain/forest_floor_nrm_rgh.png"))
+	ground_material.set_shader_parameter("tex_mud_nrm",load("res://assets/third_party/ambientcg/ground054_nrm_rgh.png"))
 	ground.material_override = ground_material
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground)

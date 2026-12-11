@@ -89,7 +89,7 @@ func _run() -> void:
 		seen.own.sites = []
 		seen.own.units = _rifles(seen,rifle,north.position,3,"n-")+_rifles(seen,rifle,south.position,3,"s-")+_rifles(seen,rifle,seen.home,6,"h-")
 		var posted: Array = p._post(seen)
-		check(p.posts.values().count(north.id) == 3 and p.posts.values().count(south.id) == 3,"Each outpost keeps a standing force from its local troops, "+side)
+		check(p.posts.values().count(north.id) == 2 and p.posts.values().count(south.id) == 2,"Each outpost keeps a standing force from its local troops, "+side)
 		check(p._muster(seen,[]).all(func(o): return o.units.all(func(id): return not p.posts.has(id))),"Muster never pulls posted troops, "+side)
 		p._watch(seen)
 		check(p.posture.secure and p.posture.quiet and not p.posture.threatened,"Manned outposts without unbuilt bunkers are secure, "+side)
@@ -106,7 +106,7 @@ func _run() -> void:
 		seen.own.sites = []
 		p._watch(seen)
 		var result: Dictionary = p._waves(seen,actions,{"events":[]})
-		check(p.phase == "attacking" and p.wave.all(func(id): return str(id).begins_with("h-")),"Secure quiet outposts release only the staging force, "+side)
+		check(p.phase == "attacking" and p.wave.all(func(id): return not p.posts.has(id)),"Secure quiet outposts release only unposted troops, "+side)
 
 		# 6. Counter-attack when an attack on an outpost breaks.
 		p = Commander.provider_for("infantry_rush","hard")
@@ -134,7 +134,7 @@ func _run() -> void:
 		var strike: Array = result.orders.filter(func(o): return o.type == "attack_objective" and o.target == lane[0].id)
 		check(p.phase == "attacking" and p.counters.counter_attacks == 1 and not strike.is_empty(),"Broken attack triggers a counter-attack on the same lane, "+side)
 		check(not strike.is_empty() and strike[0].units.size() == 5 and strike[0].units.all(func(id): return str(id).begins_with("n-")),"Counter uses that lane's force and leaves a local guard, "+side)
-		check(p.posts.values().count(south.id) == 3,"The other outpost keeps its standing force, "+side)
+		check(p.posts.values().count(south.id) == 2,"The other outpost keeps its standing force, "+side)
 		var saved: Dictionary = p.export_tactics()
 		var restored = Commander.provider_for("infantry_rush","hard")
 		restored.restore_tactics(saved)

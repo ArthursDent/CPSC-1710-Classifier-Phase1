@@ -17,20 +17,25 @@ func find_id(roster: Array, id: String) -> Dictionary:
 
 func _initialize() -> void:
 	var forces := Forces.new()
+	forces.theatre = true # Raids move and fight only in the theatre.
 	var wood := Vector2(660,302)
 	check(Field.terrain_at(wood) == "Woods", "southern raid passes through mapped woods")
 	var drone := forces.add_unit("large_drone", wood)
 	check(not drone.is_empty() and not forces.dig_in(drone),"scout added and cannot dig")
 	forces.raid()
+	hold_fire(forces)
 	check(forces.contacts().is_empty(),"distant raid location is hidden")
 	var spotted := false
 	var hidden := false
-	for tick in 750:
-		forces.step(1.0/60)
+	var woods_steps := 0
+	for tick in 1500:
+		forces.step(1.0/Forces.SPOT_HZ) # New sightings are decided SPOT_HZ times a second.
 		var contact := find_id(forces.contacts(),"E-02")
+		woods_steps = woods_steps+1 if Field.terrain_at(forces._enemies["E-02"].position) == "Woods" else 0
 		if not contact.is_empty():
 			spotted = true
-			check(Field.terrain_at(contact.position) != "Woods","scout reveals only open-ground infantry")
+			# A known contact is tracked between refreshes, so it may be one step into the wood before being lost.
+			check(woods_steps <= 1,"scout reveals only open-ground infantry")
 			check(not contact.has("destination"),"contact report conceals enemy orders")
 		elif spotted:
 			hidden = true
@@ -40,8 +45,9 @@ func _initialize() -> void:
 	check(not old.is_empty() and not old.has("hp"),"woodline loss preserves last visible point")
 	forces.step(0.4)
 	check(not old.is_empty() and old == find_id(forces.contacts_last_seen(),"E-02"),"overhead scout cannot update the marker")
-	var rifle := forces.add_unit("rifle",wood)
+	var rifle := forces.add_unit("rifle",forces._enemies["E-02"].position) # Within rifle sight of the concealed raider.
 	check(not rifle.is_empty(),"ground observer occupies wood")
+	forces._update_observations()
 	var revealed := find_id(forces.contacts(),"E-02")
 	check(not revealed.is_empty() and Field.terrain_at(revealed.position) == "Woods",
 		"ground observer reveals concealed rifle")
@@ -61,7 +67,7 @@ func _initialize() -> void:
 	ground.position = wood + Vector2(45,0)
 	forces.field.place("wall",wood+Vector2(24,0))
 	check(not forces._can_see(ground,target), "ground observer needs unobstructed sight")
-	var fly := Forces.new()
+	var fly := Forces.new() # Movement only.
 	var scout := fly.add_unit("large_drone",Vector2(400,50))
 	fly.field.place("wall",Vector2(450,50))
 	check(fly.submit_move(scout,Vector2(520,50)), "air route ignores terrain and walls")
@@ -72,10 +78,17 @@ func _initialize() -> void:
 		print("PASS: airborne scout, woodline concealment, ground sight, range and wall occlusion")
 	quit(1 if failures else 0)
 
+# Raiders that fire from woods are revealed (Combat.WOODS_FIRE_REVEAL); these checks are about sight alone.
+func hold_fire(forces: Forces) -> void:
+	for raider: Dictionary in forces._enemies.values():
+		raider["unarmed"] = true
+
 func check_stale_contact() -> void:
 	var forces := Forces.new()
+	forces.theatre = true # Raids move and fight only in the theatre.
 	var scout := forces.add_unit("large_drone",Vector2(900,240))
 	forces.raid()
+	hold_fire(forces)
 	check(not find_id(forces.contacts(),"E-01").is_empty(),"initial report at raid entry")
 	forces.submit_move(scout,Vector2(900,0))
 	forces.step(2.2)

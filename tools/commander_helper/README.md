@@ -19,10 +19,9 @@ rather than resuming one frozen with the v10 sources.
   same model and verified host. Both keys share the existing local budget ledger;
   switching never resets spending or call limits. The paid preflight validates
   both keys without inference. Keys on the same account share its account credits.
-- `ANTHROPIC_API_KEY`: Anthropic's own API, model `claude-haiku-5-5`, through the
-  `anthropic` Python package (`py -m pip install anthropic`). Used when no OpenRouter
-  key is set, or for the rest of the run once OpenRouter reports its credits are
-  used up (HTTP 402).
+
+Anthropic models run through OpenRouter (e.g. `anthropic/claude-haiku-5.5`), so they
+use the same verified pricing and spend cap. No other provider is ever substituted.
 
 To set a key for your Windows account (new terminals pick it up):
 
@@ -30,8 +29,7 @@ To set a key for your Windows account (new terminals pick it up):
 setx OPENROUTER_API_KEY "sk-or-..."
 ```
 
-Optional: `COMMANDER_EFFORT` (default `medium`), `COMMANDER_OPENROUTER_MODEL`,
-`COMMANDER_ANTHROPIC_MODEL`.
+Optional: `COMMANDER_EFFORT` (default `medium`), `COMMANDER_OPENROUTER_MODEL`.
 
 ## Run
 
@@ -65,7 +63,7 @@ launcher invocation creates a new run and allowance.
 The original headless workflow is also available:
 
 ```
-py tools/commander_helper/helper.py            # leave running; prints each call's tokens and cost
+py tools/commander_helper/helper.py --model <id> --pricing-file <preflight.json> --max-cost 1   # paid; refuses to start without --max-cost
 godot --headless --path . --script res://tools/commander_match.gd -- provider=external personality=free seeds=1 limit=900
 godot --headless --path . --script res://tools/commander_match.gd -- replay=<match id>
 ```

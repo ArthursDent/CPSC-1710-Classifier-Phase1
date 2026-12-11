@@ -146,10 +146,24 @@ func drone_strikes() -> void:
 				else: check(old_damage > 0.0 and is_equal_approx(old_damage,dealt),"Actual UAV strike damage preserved: %s red=%s" % [size,red])
 	Data.reset()
 
+# A formation killed earlier in a combat pass (e.g. by another squad's grenade) is still in that pass's
+# roster snapshot; it must not throw a grenade or fire.
+func dead_hold_fire() -> void:
+	for red: bool in [false,true]:
+		var f := Forces.new()
+		f.theatre = true
+		var dead := spawn(f,"infantry",red)
+		spawn(f,"infantry",not red,AT+Vector2(2,0)) # Inside grenade reach.
+		dead["grenades_ammo"] = 12
+		dead.hp = 0.0
+		f.step(0.1)
+		check(int(dead.grenades_ammo) == 12 and not f.rounds.any(func(r): return r.shooter == dead.id),"Dead formation neither throws nor fires: red=%s" % red)
+
 func run() -> void:
 	rules(false)
 	rules(true)
 	drone_strikes()
+	dead_hold_fire()
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(game)
 	current_scene = game

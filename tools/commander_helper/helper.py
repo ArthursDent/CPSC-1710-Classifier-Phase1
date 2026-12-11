@@ -5,15 +5,13 @@ orders and context to this local server at each decision; the helper asks the mo
 and returns structured orders. Godot validates and executes them exactly as it does
 for the scripted commander, and records everything (planning/enemy-commander.md).
 
-Backends, chosen by which key is set (keys come only from the environment):
-  OPENROUTER_API_KEY  -> OpenRouter, model anthropic/claude-haiku-5.5 (tried first)
-  OPENROUTER_API_KEY_BACKUP -> same OpenRouter model and host after credit exhaustion
-  ANTHROPIC_API_KEY   -> Anthropic's Python SDK, model claude-haiku-5-5
-If OpenRouter reports that its credits are used up (HTTP 402), the helper moves to
-the Anthropic key for the rest of its run, if one is set.
-COMMANDER_HELPER_BACKEND=mock answers without any model (for tests; free).
+Backends (keys come only from the environment):
+  OPENROUTER_API_KEY  -> OpenRouter (paid; needs --model, --pricing-file and --max-cost)
+  OPENROUTER_API_KEY_BACKUP -> same OpenRouter model, host and budget after credit exhaustion
+  --backend mock answers without any model (for tests; free).
 
-Run:  py tools/commander_helper/helper.py [--port 8765]
+Run:  py tools/commander_helper/helper.py --backend mock [--port 8765]
+      py tools/commander_helper/helper.py --model <id> --pricing-file <preflight.json> --max-cost <usd>
 """
 
 import argparse
@@ -50,7 +48,6 @@ VERSION = "0.8"
 ORDER_FILTER_VERSION = "offers-v3"
 TARGET_TYPES = {"launch_uav", "fire_mission"}
 OPENROUTER_MODEL = os.environ.get("COMMANDER_OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
-ANTHROPIC_MODEL = os.environ.get("COMMANDER_ANTHROPIC_MODEL", "claude-haiku-5-5")
 EFFORT = os.environ.get("COMMANDER_EFFORT", "medium")
 MAX_TOKENS = 16000
 # Seconds to wait for one OpenRouter reply before the connection counts as dropped.
@@ -372,61 +369,6 @@ class OpenRouter:
         return text, {"input_tokens": usage.get("prompt_tokens", 0), "output_tokens": usage.get("completion_tokens", 0),
                       "cost": usage.get("cost"), "finish": choice.get("finish_reason", ""),
                       "provider": data.get("provider", "")}
-
-
-class Anthropic:
-    name = "anthropic"
-
-    def __init__(self):
-        try:
-            import anthropic
-        except ImportError:
-            raise ProviderError("The anthropic package is not installed: py -m pip install anthropic")
-        self.sdk = anthropic
-        self.client = anthropic.Anthropic()  # Reads ANTHROPIC_API_KEY from the environment.
-        self.model = ANTHROPIC_MODEL
-        self.timeout = None
-
-    # Haiku 5.5 list prices per million tokens; cache reads are cheaper, so this is an upper bound.
-    PRICE = {"input": 0.10, "output": 0.50}
-
-    def ask(self, system, user):
-        sdk = self.sdk
-        try:
-            client = self.client.with_options(timeout=self.timeout or REQUEST_TIMEOUT, max_retries=0)
-            response = client.messages.create(
-                model=self.model,
-                max_tokens=MAX_TOKENS,
-                cache_control={"type": "ephemeral"},
-                system=system,
-                messages=[{"role": "user", "content": user}],
-                output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": SCHEMA}},
-            )
-        except sdk.AuthenticationError:
-            raise ProviderError("Anthropic: invalid API key")
-        except sdk.RateLimitError as error:
-            raise RateLimited("Anthropic: rate limited (%s)" % error.message)
-        except sdk.APIStatusError as error:
-            kind = TransientError if error.status_code >= 500 else ProviderError
-            raise kind("Anthropic HTTP %d: %s" % (error.status_code, error.message))
-        except sdk.APIConnectionError:
-            raise TransientError("Anthropic unreachable")
-        if response.stop_reason == "refusal":
-            raise ProviderError("Anthropic declined: %s" % (response.stop_details.category if response.stop_details else ""))
-        if response.stop_reason == "max_tokens":
-            raise ProviderError("Anthropic: reply cut off at max_tokens")
-        text = next((block.text for block in response.content if block.type == "text"), "")
-        usage = response.usage
-        return text, {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens, "cost": self.cost(usage),
-                      "finish": response.stop_reason}
-
-    @classmethod
-    def cost(cls, usage):
-        """input_tokens excludes the cached prompt, billed apart: cache writes at 1.25x input, cache reads at 0.1x."""
-        written = getattr(usage, "cache_creation_input_tokens", None) or 0
-        read = getattr(usage, "cache_read_input_tokens", None) or 0
-        return ((usage.input_tokens + 1.25 * written + 0.1 * read) * cls.PRICE["input"]
-                + usage.output_tokens * cls.PRICE["output"]) / 1e6
 
 
 class Mock:
@@ -1010,26 +952,21 @@ class Commander:
         has_budget = self.limits.get("max_cost") is not None or self.limits.get("max_calls") is not None
         self.budget = RequestBudget(self.limits.get("max_cost"), self.limits.get("max_calls"), self.limits.get("ledger")) if has_budget else None
         self.backends = []
-        mode = os.environ.get("COMMANDER_HELPER_BACKEND", "auto")
-        if mode == "mock":
+        if os.environ.get("COMMANDER_HELPER_BACKEND", "openrouter") == "mock":
             self.backends = [Mock()]
         else:
-            if mode in ("auto", "openrouter") and os.environ.get("OPENROUTER_API_KEY"):
-                keys = [os.environ["OPENROUTER_API_KEY"], os.environ.get("OPENROUTER_API_KEY_BACKUP")]
-                for key in dict.fromkeys(k for k in keys if k):
-                    self.backends.append(OpenRouter(key))
-                    self.backends[-1].limits = self.limits
-            if mode in ("auto", "anthropic") and os.environ.get("ANTHROPIC_API_KEY"):
-                self.backends.append("anthropic")  # Created on first use (needs the SDK).
+            # A second key is the same model, host and budget; never another provider.
+            keys = [os.environ.get("OPENROUTER_API_KEY"), os.environ.get("OPENROUTER_API_KEY_BACKUP")]
+            for key in dict.fromkeys(k for k in keys if k):
+                self.backends.append(OpenRouter(key))
+                self.backends[-1].limits = self.limits
         self.matches = {}
         self.spent = 0.0
         self.calls = 0
 
     def backend(self):
         if not self.backends:
-            raise ProviderError("No key: set OPENROUTER_API_KEY or ANTHROPIC_API_KEY")
-        if self.backends[0] == "anthropic":
-            self.backends[0] = Anthropic()
+            raise ProviderError("No key: set OPENROUTER_API_KEY")
         return self.backends[0]
 
     def info(self):
@@ -1070,9 +1007,7 @@ class Commander:
                 self.backends.pop(0)
                 if not self.backends:
                     raise ProviderError(str(error) + "; no configured fallback available")
-                next_backend = self.backends[0]
-                print("[helper] switching to %s (same cumulative budget)" % (
-                    next_backend if isinstance(next_backend, str) else next_backend.name), flush=True)
+                print("[helper] switching to the backup %s key (same cumulative budget)" % self.backends[0].name, flush=True)
 
     def probe(self):
         """One real, tiny request through the configured backend and budget: the model must answer in the order schema."""
@@ -1115,6 +1050,7 @@ class Commander:
         started = time.time()
         reply = None
         combined_usage = {"input_tokens": 0, "output_tokens": 0, "cost": 0.0}
+        upper_bound = False
         text = ""
         transient_retries = 0
         rate_retries = 0
@@ -1143,6 +1079,7 @@ class Commander:
                 raise
             for field in combined_usage:
                 combined_usage[field] += usage.get(field, 0)
+            upper_bound = upper_bound or usage.get("cost_is_upper_bound", False)
             with self.lock:
                 self.spent += usage["cost"]
             try:
@@ -1177,6 +1114,8 @@ class Commander:
         with self.lock:
             self.calls += 1
         usage.update(combined_usage)
+        if "cost_is_upper_bound" in usage:
+            usage["cost_is_upper_bound"] = upper_bound  # Any estimated attempt makes the summed cost an estimate.
         prompt = {"version": "commander-v2", "system": system, "user": user, "schema": SCHEMA}
         prompt["sha256"] = hashlib.sha256(json.dumps(prompt, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         usage["prompt"] = prompt
@@ -1281,9 +1220,9 @@ def main():
             pass
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--backend", choices=["auto", "mock", "openrouter", "anthropic"], default="auto",
-                        help="mock is free; explicit real backends disable cross-provider fallback")
-    parser.add_argument("--model", help="model ID for an explicit openrouter or anthropic backend")
+    parser.add_argument("--backend", choices=["mock", "openrouter"], default="openrouter",
+                        help="mock is free; openrouter is paid and needs --model, --pricing-file and --max-cost")
+    parser.add_argument("--model", help="OpenRouter model ID")
     parser.add_argument("--mock-delay", type=float, default=0.0,
                         help="mock-only response delay in seconds for live responsiveness checks")
     parser.add_argument("--mock-name", default="mock", help="display identity for a mock helper")
@@ -1301,27 +1240,22 @@ def main():
                         help="retrieve situational tactical and rejection-repair hint cards into the user prompt")
     args = parser.parse_args()
     port = args.port
-    global COMMANDER, OPENROUTER_MODEL, ANTHROPIC_MODEL, REQUEST_TIMEOUT
+    global COMMANDER, OPENROUTER_MODEL, REQUEST_TIMEOUT
     if not 5 <= args.request_timeout <= 600:
         parser.error("--request-timeout must be 5-600 seconds")
     REQUEST_TIMEOUT = args.request_timeout
-    if args.model and args.backend not in ("openrouter", "anthropic"):
-        parser.error("--model requires --backend openrouter or --backend anthropic")
-    if args.backend != "auto":
-        os.environ["COMMANDER_HELPER_BACKEND"] = args.backend
+    if args.backend == "openrouter" and args.max_cost is None:
+        parser.error("Paid OpenRouter runs need --max-cost (with --model and --pricing-file); use --backend mock for a free helper")
+    if args.model and args.backend != "openrouter":
+        parser.error("--model requires --backend openrouter")
+    os.environ["COMMANDER_HELPER_BACKEND"] = args.backend
     if args.model:
-        if args.backend == "openrouter":
-            OPENROUTER_MODEL = args.model
-        else:
-            ANTHROPIC_MODEL = args.model
+        OPENROUTER_MODEL = args.model
     if args.backend == "mock":
         Mock.delay = max(0.0, args.mock_delay)
         Mock.model = args.mock_name
-        os.environ["COMMANDER_HELPER_BACKEND"] = "mock"
     limits = {}
     if args.max_cost is not None or args.max_calls is not None:
-        if args.backend not in ("mock", "openrouter"):
-            parser.error("Capped runs require an explicit mock or openrouter backend")
         if not 1 <= args.max_tokens <= 16000 or not 1 <= args.max_prompt_bytes <= 120000:
             parser.error("Invalid prompt/output limit")
         limits = {"max_cost": args.max_cost, "max_calls": args.max_calls, "max_tokens": args.max_tokens,

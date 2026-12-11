@@ -4,7 +4,7 @@ extends RefCounted
 const BOUNDS := Rect2(0,0,2400,1440) # 10 x 6 km: a 2 km rear strip with a hub added to each side (2026-11-27).
 const METRES_PER_UNIT := 4000.0/960.0
 const TRANSLATION := Vector2(3585,1250)
-const REVISION := "two_site_fronts_ridgeback_v2" # Reshaped organic mountain massifs and sharp-spined ridges/hills.
+const REVISION := "two_site_fronts_ridgeback_v3" # v3: tactical micro-relief (knolls, ridgelets, berms, sunken draws).
 static var enabled := false
 static var fronts := false # The fronts start: no deposits or rock outcrops round the forward outposts.
 static var generation := 0

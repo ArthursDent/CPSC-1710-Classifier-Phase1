@@ -62,7 +62,6 @@ const PICK_PIXELS := 28.0
 const UNIT_VISUAL_SCALE := 1.65 # Models and formation spacing; simulation sizes stay authoritative.
 # Infantry models are drawn at twice their original size (user, 2026-11-15).
 const INFANTRY_SCALE := 2.0
-const DEPOSIT_COLORS := {"gold":Color("#d9ae2e"),"iron":Color("#8d5a43"),"rare_earth":Color("#7e6aa8")}
 const DEPOSIT_LABEL_COLORS := {"gold":Color("#f2d16b"),"iron":Color("#d49a7a"),"rare_earth":Color("#c3b2e8")}
 # The suppression tag shows from this meter value (percent) and floats this many metres above the squad.
 const SUPPRESSION_MARKER_MIN := 1.0
@@ -123,7 +122,6 @@ var cover_count := 0
 var tree_spots: Array[Transform3D] = [] # Ground transforms; headless renderers keep no multimesh data.
 const TREE_SPACING := 8.0 # Metres; 11.3 / sqrt(2), twice the trees again (user, 2026-11-26).
 const EDGE_REACH := 0.3 # Fraction of a wood's radius that lone trees may stray beyond it.
-const TREE_CULL := 3000.0
 const TOWN_HOUSES := 5
 const DRAPE_STEP := 3.0 # map units between samples when draping lines on terrain
 var focus := Vector2.ZERO # metres on the ground plane (x, z)

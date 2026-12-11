@@ -16,17 +16,6 @@ helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)
 
 
-class AnthropicCost(unittest.TestCase):
-    def test_cached_prompt_tokens_are_billed(self):
-        from types import SimpleNamespace
-        price = helper.Anthropic.PRICE
-        usage = SimpleNamespace(input_tokens=100, output_tokens=10, cache_creation_input_tokens=1000, cache_read_input_tokens=2000)
-        expected = ((100 + 1250 + 200) * price["input"] + 10 * price["output"]) / 1e6
-        self.assertAlmostEqual(helper.Anthropic.cost(usage), expected)
-        bare = SimpleNamespace(input_tokens=100, output_tokens=10, cache_creation_input_tokens=None, cache_read_input_tokens=None)
-        self.assertAlmostEqual(helper.Anthropic.cost(bare), (100 * price["input"] + 10 * price["output"]) / 1e6)
-
-
 class ProviderSelection(unittest.TestCase):
     def test_preflight_validates_both_keys_without_serializing_secrets(self):
         spec = importlib.util.spec_from_file_location("backup_preflight", Path(helper.__file__).with_name("preflight.py"))
@@ -121,10 +110,15 @@ class ProviderSelection(unittest.TestCase):
                 with self.assertRaises(helper.ProviderError):
                     commander._ask("system", "user")
 
-    def test_pinned_anthropic_ignores_openrouter_key(self):
-        with patch.dict(os.environ, {"COMMANDER_HELPER_BACKEND": "anthropic",
-                                   "OPENROUTER_API_KEY": "fake", "ANTHROPIC_API_KEY": "fake"}, clear=True):
-            self.assertEqual(helper.Commander().backends, ["anthropic"])
+    def test_paid_helper_refuses_to_start_without_a_spend_cap(self):
+        for argv in (["helper.py"], ["helper.py", "--backend", "openrouter", "--model", "m", "--max-calls", "5"]):
+            with self.subTest(argv=argv), patch.object(helper.sys, "argv", argv), \
+                 patch.dict(os.environ, {"OPENROUTER_API_KEY": "fake"}, clear=True), \
+                 patch.object(helper, "ThreadingHTTPServer") as server, patch("sys.stderr", new_callable=io.StringIO) as err:
+                with self.assertRaises(SystemExit):
+                    helper.main()
+                server.assert_not_called()
+                self.assertIn("--max-cost", err.getvalue())
 
     def test_missing_selected_key_does_not_use_other_provider(self):
         with patch.dict(os.environ, {"COMMANDER_HELPER_BACKEND": "openrouter", "ANTHROPIC_API_KEY": "fake"}, clear=True):

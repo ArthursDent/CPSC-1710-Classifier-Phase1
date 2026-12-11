@@ -268,7 +268,7 @@ func crest(y: float) -> float:
 
 func terrain_case() -> void:
 	await open_fronts()
-	check(Map.fronts and Map.REVISION == "two_site_fronts_ridgeback_v2","The fronts start uses the ridgeback terrain")
+	check(Map.fronts and Map.REVISION == "two_site_fronts_ridgeback_v3","The fronts start uses the ridgeback terrain")
 	check(crest(900.0) > 25.0 and crest(2600.0) > 25.0,"A forward ridge stands between the lanes (%.1f, %.1f m)" % [crest(900.0),crest(2600.0)])
 	check(crest(1750.0) < crest(900.0)-8.0,"The middle lane crosses at a saddle (%.1f m)" % crest(1750.0))
 	check(World.on_hill(Map.point([700,900])) and Field.terrain_at(Map.point([700,900])) in ["Hills","Woods"],"The ridge is high ground in the rules")
@@ -276,6 +276,29 @@ func terrain_case() -> void:
 	for sample: Vector2 in [Vector2(700,900),Vector2(-1400,4000),Vector2(300,-800),Vector2(1100,2700)]:
 		mirrored = mirrored and absf(height(sample.x,sample.y)-height(2830.0-sample.x,sample.y)) < 0.05
 	check(mirrored,"Red's ground mirrors Blue's")
+	# Tactical micro-relief: each ridgelet stands 8 m over the ground; seen from 80 m in front, its crest is in sight
+	# while a unit 30 m behind it is not (the TerrainKernel sight ray).
+	var ridgelets: Array = Map.fronts_terrain().micro_blue_m.filter(func(f): return f.kind == "ridgelet")
+	var defilade := 0
+	var missed := []
+	for f: Dictionary in ridgelets:
+		var a := Vector2(f.line_m[0][0],f.line_m[0][1])
+		var b := Vector2(f.line_m[-1][0],f.line_m[-1][1])
+		var across := (b-a).normalized().orthogonal()
+		var top := (a+b)*0.5
+		for o in range(-20,21,2):
+			var at := (a+b)*0.5+across*o
+			if height(at.x,at.y) > height(top.x,top.y): top = at
+		var rise := height(top.x,top.y)-(height(top.x+across.x*120,top.y+across.y*120)+height(top.x-across.x*120,top.y-across.y*120))*0.5
+		var front := Map.point([top.x+across.x*80,top.y+across.y*80])
+		var seen := Map.clear_ray(front,Map.point([top.x,top.y]))
+		var hidden := not Map.clear_ray(front,Map.point([top.x-across.x*30,top.y-across.y*30]))
+		if rise >= 8.0 and seen and hidden: defilade += 1
+		else: missed.append([top.round(),snappedf(rise,0.1),seen,hidden])
+	check(ridgelets.size() >= 8 and defilade == ridgelets.size(),"Units behind 8 m ridgelets are out of direct sight (%d of %d; misses %s)" % [defilade,ridgelets.size(),missed])
+	var berms: Array = Map.fronts_terrain().micro_blue_m.filter(func(f): return f.kind == "berm")
+	var draws: Array = Map.fronts_terrain().micro_blue_m.filter(func(f): return f.kind == "draw")
+	check(berms.size() >= 6 and draws.size() >= 4 and Map.fronts_terrain().micro_blue_m.any(func(f): return f.kind == "knoll"),"Knolls, berms and sunken draws cover the approaches")
 	for site: Dictionary in Map.definition().layout.sites:
 		var at := Map.site_anchor(site.id)
 		check(absf(Map.height_at(at*Map.METRES_PER_UNIT)) < 0.5 and Map.terrain_at(at) == "Open","%s's clearing is flat open ground" % site.id)

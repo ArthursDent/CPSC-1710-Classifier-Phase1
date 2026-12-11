@@ -199,6 +199,25 @@ class Builder:
                         self.woods.append(strip_polygon(rim, self.rng, rim_woods))
                     start = stop
 
+    def berm(self, centre, length_m, height_m, width_m, angle=0.0):
+        """A stepped reverse-slope berm: steep face toward the enemy (+x), a half-height firing shelf on the home side."""
+        ca, sa = math.cos(angle), math.sin(angle)
+        s = (X - centre[0]) * ca + (Y - centre[1]) * sa  # across, + toward the enemy
+        u = -(X - centre[0]) * sa + (Y - centre[1]) * ca  # along
+        ends = 1 - smooth(length_m * 0.35, length_m * 0.5, np.abs(u))
+        back = 0.5 * smooth(-width_m, -width_m * 0.6, s) + 0.5 * smooth(-width_m * 0.35, -width_m * 0.1, s)
+        self.height += height_m * ends * np.where(s > 0, 1 - smooth(0, width_m * 0.3, s), back)
+        self.features.append({"kind": "berm", "center_m": [round(c) for c in centre], "length_m": round(length_m),
+                              "height_m": round(height_m, 1), "width_m": round(width_m), "angle": round(angle, 3)})
+
+    def draw(self, points, depth_m, floor_m=6.0, wall_m=16.0):
+        """A shallow sunken lane: a covered approach that stays drivable (not marked as ravine)."""
+        line = meander(points, self.rng, 25.0, step=30.0)
+        d, t = polyline_distance(line)
+        self.height -= depth_m * smooth(0, 0.12, t) * smooth(0, 0.12, 1 - t) * (1 - smooth(floor_m, floor_m + wall_m, d))
+        self.features.append({"kind": "draw", "line_m": [[round(x), round(y)] for x, y in line],
+                              "depth_m": round(depth_m, 1)})
+
     def woodline(self, points, half_width, wiggle=50.0):
         self.woods.append(strip_polygon(meander(points, self.rng, wiggle), self.rng, half_width))
 
@@ -234,6 +253,42 @@ def protection(capture_height):
         target = np.where(w > weight, capture_height, target)
         weight = np.maximum(weight, w)
     return weight, target
+
+
+def micro_relief(b):
+    """Tactical micro-relief over the forward approaches and between the capture lanes: 6-12 m knolls, low flanking
+    ridgelets (60-140 m), stepped reverse-slope berms and 4-6 m sunken draws. Kept off unprotected ground near the
+    lane centrelines so the ridge saddles stay passes; protection() still flattens bases, roads and pads."""
+    rng = b.rng
+    weight, _ = protection(0.0)
+    taken = []
+
+    def spot(spacing=150.0):
+        for _ in range(2000):
+            c = (rng.uniform(150, 1300), rng.uniform(-1100, 4600))
+            row, col = int((c[1] - Y0) / RES), int((c[0] - X0) / RES)
+            if (weight[row, col] < 0.05 and abs(b.height[row, col]) < 4.0  # open ground, not on a big ridge or ravine
+                    and min(abs(c[1] - y) for _, y in CAPTURES) > 140
+                    and not any(x0 - 150 < c[0] < x1 + 150 and y0 - 150 < c[1] < y1 + 150 for x0, y0, x1, y1 in MOUNTAINS)
+                    and all(math.dist(c, p) > spacing for p in taken)):
+                taken.append(c)
+                return c
+        raise RuntimeError("no room left for micro-relief")
+
+    def span(half, spread):
+        (cx, cy), a = spot(), rng.uniform(-spread, spread)  # roughly along the east-west line of advance
+        return [(cx - half * math.cos(a), cy - half * math.sin(a)), (cx + half * math.cos(a), cy + half * math.sin(a))]
+
+    for _ in range(12):
+        b.hill(spot(), (rng.uniform(45, 90), rng.uniform(35, 70)), rng.uniform(6, 12), rng.uniform(0, math.pi))
+        b.features[-1]["kind"] = "knoll"
+    for _ in range(10):
+        b.ridge(span(rng.uniform(30, 70), 0.5), rng.uniform(10.5, 13), rng.uniform(24, 32), wiggle=8)  # 10 m pooling shaves ~2 m
+        b.features[-1]["kind"] = "ridgelet"
+    for _ in range(8):
+        b.berm(spot(), rng.uniform(80, 160), rng.uniform(4, 6), rng.uniform(40, 60), rng.uniform(-0.3, 0.3))
+    for _ in range(6):
+        b.draw(span(rng.uniform(80, 170), 0.35), rng.uniform(4, 6))
 
 
 def mountain_height():
@@ -452,6 +507,7 @@ def main():
 
     for name, build in OPTIONS.items():
         builder, capture_height = build()
+        micro_relief(builder)
         weight, target = protection(capture_height)
         half = (builder.noise + builder.height) * (1 - weight) + target * weight
         half = np.where(mountains > 0, np.maximum(half, mountains), half)
@@ -485,6 +541,8 @@ def bake(name="A_ridgeback"):
     """Write the chosen option for the game: shared/fronts_terrain.json (grid header, woods) and .bin (10 m cells:
     float32 height without the massifs, which the game adds; then one byte each, 255 ravine else hill strength*254)."""
     builder, capture_height = OPTIONS[name]()
+    first_micro = len(builder.features)
+    micro_relief(builder)
     weight, target = protection(capture_height)
     height = mirror((builder.noise + builder.height) * (1 - weight) + target * weight)
     relief = mirror(builder.height * (1 - weight) + target * weight)
@@ -501,7 +559,7 @@ def bake(name="A_ridgeback"):
     woods = builder.woods + [mirror_polygon(w) for w in builder.woods]
     (ROOT / "shared/fronts_terrain.json").write_text(json.dumps({
         "option": name, "cell_m": RES * 2, "size": [W // 2, H // 2], "capture_pad_height_m": capture_height,
-        "woods_m": woods}, separators=(",", ":")))
+        "micro_blue_m": builder.features[first_micro:], "woods_m": woods}, separators=(",", ":")))
     print(f"baked {name}: {W // 2}x{H // 2} cells, {len(woods)} woods, ravine cells {int((kind == 255).sum())}")
 
 

@@ -459,7 +459,7 @@ func _hold_need(hold: Dictionary, seen: Dictionary) -> float:
 	var near := _enemy_near(hold.position,seen)
 	if hold.id == "home":
 		return 0.0 if near < 1.0 else minf(POST_CAP,POST_HP+THREAT_HP*near)
-	var base_hp: float = POST_HP
+	var base_hp: float = RUSH_POST_HP if difficulty == "hard" and personality.get("rush",false) else POST_HP
 	if _flag("relaxed_gates") and near < 0.5 and float(seen.time) >= QUIET_TIME:
 		var entry: Dictionary = threats.get(hold.id,{})
 		var hold_quiet: bool = entry.is_empty() or float(seen.time)-float(entry.get("last_seen",-1000.0)) >= QUIET_TIME

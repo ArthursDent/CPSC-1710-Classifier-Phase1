@@ -396,7 +396,6 @@ var red_drone_economy = null
 const FIRE_INTERVAL := 0.8
 const ENEMY_DAMAGE := 60.0 # An enemy squad matches an infantry squad: 12 x 4 x 1.25.
 const ENEMY_REACH := 95.0 # Before range_scale().
-const BUNKER_FACTOR := 0.25
 var shots: Array[Dictionary] = []
 # Direct-fire projectiles in flight (theatre): damage and suppression land on arrival.
 var rounds: Array[Dictionary] = []
@@ -4096,71 +4095,12 @@ func _step_once(delta: float) -> void:
 	_drop_red_grid()
 	_aircraft_combat(delta)
 	_update_cover()
-	if theatre:
-		_step_works(delta)
-		_theatre_combat(delta)
-		_step_group_scripts(delta)
-		_step_retrograde(delta)
-		return
-	if not raiding:
-		return
-	var damage := {}
-	var breached := false
-	for enemy: Dictionary in _enemies.values():
-		var target := _nearest(enemy, _units, 95.0)
-		if target.is_empty():
-			if enemy.get("pursues_reports",false) and enemy.drone_active:
-				for candidate: Dictionary in _units.values():
-					if candidate.kind != "large_drone" and _can_see(enemy,candidate):
-						_assign_route(enemy,candidate.position)
-						break
-			_advance(enemy, delta)
-			if enemy.get("pursues_reports",false) and enemy.destination == null and enemy.position.distance_to(RAID_GOAL) > 1.0:
-				_assign_route(enemy,RAID_GOAL)
-		elif target.kind != "armored_car":
-			var multiplier := 1.0
-			if target.kind == "technical" and target.engineer:
-				multiplier = 0.5
-			if target.cover == "Bunker":
-				multiplier = 0.25
-			elif target.dug_in or target.cover == "Trench":
-				multiplier = 0.5
-			_hit(damage, target.id, 13.0 * multiplier * delta)
-		var mine := _mine_stepped_on(enemy,"red")
-		if mine != Vector2i(-1,-1):
-			field.remove_structure(mine)
-			works_revision += 1
-			_hit(damage, enemy.id, MINE_DAMAGE)
-	for unit: Dictionary in _units.values():
-		var mine := _mine_stepped_on(unit,"blue")
-		if mine != Vector2i(-1,-1):
-			field.remove_structure(mine)
-			works_revision += 1
-			_hit(damage, unit.id, MINE_DAMAGE)
-		if unit.special_forces and not unit.spotted:
-			continue
-		if not FIRE_RANGE.has(unit.kind):
-			continue
-		var target := _nearest(unit, _enemies, FIRE_RANGE[unit.kind])
-		if not target.is_empty():
-			_hit(damage, target.id, FIRE_DAMAGE[unit.kind] * delta)
-	for id: String in damage:
-		var roster := _enemies if _enemies.has(id) else _units
-		var victim: Dictionary = roster[id]
-		victim.hp = maxf(0, victim.hp - float(damage[id]))
-		if victim.hp <= 0.0:
-			if _enemies.has(id) and _observed(victim):
-				_remembered.erase(id)
-			roster.erase(id)
-	for enemy: Dictionary in _enemies.values():
-		if enemy.position.distance_to(RAID_GOAL) <= 1.0:
-			breached = true
-	if breached or _enemies.is_empty():
-		raiding = false
-		raid_status = "Outpost breached" if breached else "Raid repelled"
-		_enemies.clear()
-		_remembered.clear()
-	_update_observations()
+	if not theatre:
+		return # Encounter fixtures: movement and sight only. All combat is theatre combat.
+	_step_works(delta)
+	_theatre_combat(delta)
+	_step_group_scripts(delta)
+	_step_retrograde(delta)
 
 
 func _moves_before_combat(unit: Dictionary) -> bool:
@@ -4340,6 +4280,17 @@ func _mine_stepped_on(unit: Dictionary, side: String = "red") -> Vector2i:
 	if field.structures.is_empty():
 		return Vector2i(-1,-1)
 	return field.mine_on_segment(unit.position if previous == null else previous,unit.position,side)
+
+# Both sides, every ground unit (artillery and trucks included), before any rule skips the rest of its pass.
+func _step_mine(unit: Dictionary, side: String, damage: Dictionary, blue_credit: Dictionary) -> void:
+	var mine := _mine_stepped_on(unit,side)
+	if mine == Vector2i(-1,-1):
+		return
+	field.remove_structure(mine)
+	works_revision += 1
+	_hit(damage, unit.id, MINE_DAMAGE)
+	if side == "red":
+		blue_credit[unit.id] = true
 
 # One infantry company per bunker, either side. Red sheet formations (enemy commander)
 # occupy bunkers by the same rule; older raiders do not.
@@ -5523,6 +5474,8 @@ func _theatre_combat(delta: float) -> void:
 	_begin_pass_footprints()
 	_use_target_grid(red_targets)
 	for enemy: Dictionary in _enemies.values():
+		if enemy.hp <= 0.0: continue # Killed earlier in this pass (a grenade); still in the snapshot.
+		_step_mine(enemy,"red",damage,blue_credit)
 		enemy.reload = maxf(0.0,enemy.reload-delta)
 		if burns_fuel(enemy) and not _moves_before_combat(enemy):
 			_burn_fuel(enemy,delta*(Fuel.FUEL_PER_MIN if enemy.destination != null else Fuel.FUEL_IDLE_PER_MIN)*float(enemy.get("fuel_scale",1.0)),true)
@@ -5586,20 +5539,11 @@ func _theatre_combat(delta: float) -> void:
 			# Bunkers and dug-in positions now act through cover (Combat.COVER) on each round.
 			if multiplier > 0.0: # Immune targets draw no fire (the minefield check below still runs).
 				_fire(enemy, target, "red", Combat.damage_per_hit(enemy, ENEMY_DAMAGE * multiplier * ground_weapon_damage_scale(), FIRE_INTERVAL), reach)
-		var mine := _mine_stepped_on(enemy,"red")
-		if mine != Vector2i(-1,-1):
-			field.remove_structure(mine)
-			works_revision += 1
-			_hit(damage, enemy.id, MINE_DAMAGE)
-			blue_credit[enemy.id] = true
 	_clear_target_grids()
 	_use_target_grid(blue_targets) # Red formations have finished moving for this pass.
 	for unit: Dictionary in _units.values():
-		var mine := _mine_stepped_on(unit,"blue")
-		if mine != Vector2i(-1,-1):
-			field.remove_structure(mine)
-			works_revision += 1
-			_hit(damage, unit.id, MINE_DAMAGE)
+		if unit.hp <= 0.0: continue # Killed earlier in this pass (a grenade); still in the snapshot.
+		_step_mine(unit,"blue",damage,blue_credit)
 		if unit.special_forces and not unit.spotted:
 			continue
 		if not FIRE_RANGE.has(unit.kind) or unit.reload > 0.000001 or unit.get("unarmed",false) or unit.get("disengage",false):

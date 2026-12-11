@@ -18,7 +18,6 @@ static var FUEL_IDLE_PER_MIN := 0.1
 static var EMPTY_SPEED := 0.5
 static var STARTING_FUEL := 100
 const TANK_PER_REFINERY := 100.0
-const OIL_WELL := "oil_well"
 const REFINERY := "refinery"
 const RATE_WINDOW := 60.0 # Seconds the displayed consumption rate averages over.
 

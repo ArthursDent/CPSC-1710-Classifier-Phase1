@@ -2,7 +2,15 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "RTS: Build C#",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "${workspaceFolder}/Modern Drone RTS.csproj", "-nologo", "-v", "q"],
+      "problemMatcher": "$msCompile"
+    },
+    {
       "label": "RTS: Play world",
+      "dependsOn": "RTS: Build C#",
       "type": "process",
       "command": "${config:godotTools.editorPath.godot4}",
       "args": [
@@ -35,6 +43,7 @@
     },
     {
       "label": "RTS: Focused check",
+      "dependsOn": "RTS: Build C#",
       "type": "process",
       "command": "${config:godotTools.editorPath.godot4}",
       "args": [

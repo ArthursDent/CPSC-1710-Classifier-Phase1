@@ -38,10 +38,6 @@ const DEFAULT_TOWNS := {
 	"north":[{"name":"Alder Gate","pos":Vector2(185,262)},{"name":"Cairn Pass","pos":CAIRN_PASS},{"name":"Kestrel","pos":Vector2(824,190)}],
 	"south":[{"name":"Fenford","pos":Vector2(173,353)},{"name":"Reedwater","pos":Vector2(443,325)},{"name":"Siltbank","pos":Vector2(660,311)},{"name":"Gannet","pos":Vector2(845,185)}]
 }
-const BELTS := {
-	"north":[[Vector2(589,171),Vector2(578,192),Vector2(583,216),Vector2(570,235)],[Vector2(625,252),Vector2(601,264),Vector2(590,290)]],
-	"south":[[Vector2(604,276),Vector2(613,294),Vector2(594,316),Vector2(599,336)],[Vector2(541,378),Vector2(525,400),Vector2(530,422)]]
-}
 static var _central := Field.new()
 static var _graphs: Dictionary = {}
 static var RIDGES: Dictionary = DEFAULT_RIDGES.duplicate(true)
