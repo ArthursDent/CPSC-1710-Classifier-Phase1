@@ -48,7 +48,8 @@ static func build(variant: String, hostile := false) -> Node3D:
 	if key == "miner" or key == "cargo_truck":
 		for side: String in ["L","R"]:
 			for i in 3:
-				v.wheels.append(body.find_child(prefix+"_Wheel"+side+str(i),true,false))
+				var wheel: Node3D = body.find_child(prefix+"_Wheel"+side+str(i),true,false)
+				if wheel != null: v.wheels.append(wheel)
 		v.wheel_radius = 0.7 if key == "miner" else 0.55
 	if key == "cargo_truck":
 		v.cargo_node = body.find_child("CT_Cargo",true,false)
@@ -96,5 +97,5 @@ static func _team_mark(v: Visual, key: String, hostile: bool) -> void:
 	box.size = Vector3(0.4,0.035,0.8)
 	mark.mesh = box
 	mark.material_override = team_paints[hostile]
-	mark.position = {"bulldozer":Vector3(0,3.21,0.8),"breacher":Vector3(0.9,3.17,0.8),"miner":Vector3(0,3.18,-2.6),"cargo_truck":Vector3(0,2.85,-2.0),"bmp2":Vector3(0,1.81,2.0),"apc":Vector3(0,2.53,0.5),"bradley":Vector3(0,2.10,2.0),"abrams":Vector3(0,1.93,2.7),"ew_vehicle":Vector3(0,2.48,-2.1),"s300":Vector3(0.8,2.98,-2.7),"howitzer":Vector3(0,1.18,1.0),"heavy_howitzer":Vector3(0,1.18,1.0)}[key]
+	mark.position = {"bulldozer":Vector3(0,2.28,0.4),"breacher":Vector3(0.0,2.10,0.25),"miner":Vector3(0,3.18,-2.6),"cargo_truck":Vector3(0,2.85,-2.0),"bmp2":Vector3(0,1.81,2.0),"apc":Vector3(0,1.98,-0.35),"bradley":Vector3(0,2.10,2.0),"abrams":Vector3(0,1.48,2.9),"ew_vehicle":Vector3(0,2.48,-2.1),"s300":Vector3(0.8,2.98,-2.7),"howitzer":Vector3(0,1.18,1.0),"heavy_howitzer":Vector3(0,1.18,1.0)}[key]
 	v.hull.add_child(mark)

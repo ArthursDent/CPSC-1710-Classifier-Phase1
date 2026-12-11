@@ -72,15 +72,15 @@ func _run() -> void:
 		tank.update_motion(Vector2.ZERO,true,1,target,0.05)
 	check(not tank.muzzle.visible and absf(tank.slides[0].position.z-rest.z) < 0.01,"Flash ends and the barrel returns")
 
-	# Wheels turn only while moving.
+	# Miner uses a merged 1-mesh hull (no per-wheel draw calls) and still tracks distance travelled.
 	var miner = VehicleModels.build("miner")
 	root.add_child(miner)
 	miner.update_motion(Vector2.ZERO,true,0,null,0.0)
 	miner.update_motion(Vector2(3,0),true,0,null,0.1)
-	check(miner.wheels.size() == 6 and miner.wheels.all(func(w): return absf(w.rotation.x) > 1.0),"All six authored haul truck wheels roll with distance")
-	var turned: float = miner.wheels[0].rotation.x
+	check(miner.travelled > 2.9,"Haul truck tracks distance travelled")
+	var dist_stopped: float = miner.travelled
 	miner.update_motion(Vector2(3,0),true,0,null,0.1)
-	check(miner.wheels[0].rotation.x == turned,"Wheels stop with the truck")
+	check(miner.travelled == dist_stopped,"Distance stops with the truck")
 
 	# A howitzer has no turret but still recoils.
 	var gun = VehicleModels.build("heavy_howitzer")
@@ -108,22 +108,14 @@ func _run() -> void:
 			check(pickup.gun != null and pickup.muzzle != null and pickup.muzzle.get_parent().name == prefix+"_Muzzle","Armed technical attaches flash to "+prefix+"_Muzzle")
 		else:
 			check(pickup.gun == null and pickup.muzzle == null,"Vehicle is weaponless: "+variant)
-		var wheels := []
-		var initial_wheel_pos := []
-		var initial_wheel_basis := []
-		for side: String in ["L","R"]:
-			for idx in 2:
-				var w: Node3D = pickup.body.find_child(prefix+"_Wheel"+side+str(idx),true,false)
-				check(w != null,"Missing wheel pivot %s_Wheel%s%d" % [prefix,side,idx])
-				wheels.append(w)
-				initial_wheel_pos.append(w.position)
-				initial_wheel_basis.append(w.basis)
+		var part_meshes := 0
+		for m: MeshInstance3D in pickup.body.find_children("*","MeshInstance3D",true,false):
+			if m.name == "TeamMarking" or m == pickup.muzzle or (pickup.muzzle != null and pickup.muzzle.is_ancestor_of(m)): continue
+			part_meshes += 1
+		check(part_meshes <= (2 if armed else 1),"Close-view technical uses merged hull/gun meshes (%d) for %s" % [part_meshes,variant])
 		pickup.update_motion(Vector2.ZERO,true,0,null,0.0)
 		pickup.update_motion(Vector2(0.0,-radius*PI*0.5),true,0,null,0.1)
 		check(is_equal_approx(pickup.travelled,radius*PI*0.5),"Travelled distance tracked for "+variant)
-		for idx in wheels.size():
-			check(wheels[idx].position.is_equal_approx(initial_wheel_pos[idx]),"Wheel stays on axle for "+variant)
-			check(wheels[idx].basis.get_rotation_quaternion().angle_to(initial_wheel_basis[idx].get_rotation_quaternion()) > 0.5,"Wheel rotates with travel for "+variant)
 		pickup.update_motion(Vector2(0.0,-radius*PI*0.5),true,1,Vector3(20.0,0.0,0.0),0.1)
 		if armed:
 			check(pickup.muzzle.visible and pickup.fire_remaining > 0.0,"Armed technical flashes on shot: "+variant)
@@ -166,6 +158,21 @@ func test_batches() -> void:
 			instances += layer.multimesh.visible_instance_count
 			check(layer.multimesh.mesh.get_surface_count() == 1,"One surface per batched hull/turret")
 	check(layers == 9 and instances == 180,"100 vehicles of five types use nine hull/turret surfaces")
+	camera.position = Vector3(0,600,0)
+	renderer._process(0.0)
+	var lod1_active := 0
+	for key in renderer.batches:
+		if not key.ends_with("_lod1"): continue
+		for layer in renderer.batches[key]:
+			if layer.multimesh.visible_instance_count > 0:
+				lod1_active += layer.multimesh.visible_instance_count
+				check(layer.multimesh.mesh.get_surface_count() == 1,"One surface per LOD1 hull/turret")
+	check(lod1_active > 0,"Vehicles beyond 450 m switch to LOD1 MultiMesh batches")
+	var ab0 = VehicleModels.Visual.Batches.meshes["abramsfalse"][0]
+	var ab1 = VehicleModels.Visual.Batches.meshes["abramsfalse_lod1"][0]
+	check(ab1.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() < ab0.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size(),"LOD1 hull has fewer vertices than LOD0")
+	camera.position = Vector3(0,300,0)
+	renderer._process(0.0)
 	var truck = VehicleModels.build("cargo_truck")
 	var empty_mesh = VehicleModels.Visual.Batches.prepare(truck,false)[0]
 	var loaded_mesh = VehicleModels.Visual.Batches.prepare(truck,true)[0]
@@ -178,10 +185,9 @@ func test_batches() -> void:
 	check(tank.recoil == 0.0 and not tank.muzzle.visible,"Far shots skip recoil and muzzle animation")
 	check(absf(tank.turret.rotation.y) > 0.1,"Batched turret still traverses")
 	var miner = vehicles[4]
-	var wheel_before: Vector3 = miner.wheels[0].rotation
 	miner.update_motion(Vector2.ZERO,true,0,null,0.0)
 	miner.update_motion(Vector2(3,0),true,0,null,0.1)
-	check(miner.wheels[0].rotation == wheel_before,"Far trucks skip wheel spin")
+	check(miner.batched and miner.wheels.is_empty(),"Far trucks stay batched with merged wheels")
 	convoy.visible = false
 	renderer._process(0.0)
 	for key in renderer.batches:

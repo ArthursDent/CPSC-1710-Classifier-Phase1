@@ -1,5 +1,6 @@
 extends Node3D
 const MuzzleFlash = preload("res://prototype3d/muzzle_flash.gd")
+const Batches = preload("res://world/vehicle_batches.gd")
 
 # Render-only adapter for the Technical pickup family: armed variants traverse their
 # authored gun and flash from <P>_Muzzle; UAS control pickups are weaponless and roll only.
@@ -28,9 +29,13 @@ static var team_paints := {}
 
 var variant := "technical"
 var hostile := false
+var batch_variant := ""
+var batched := false
 var body: Node3D
 var hull: Node3D
 var gun: Node3D
+var turret: Node3D
+var cargo_node: Node3D
 var player: AnimationPlayer
 var muzzle: MeshInstance3D
 var gun_rest := Vector3.ZERO
@@ -47,6 +52,7 @@ func _init(product := "technical", enemy := false) -> void:
 func _ready() -> void:
 	name = "TechnicalVisual"
 	body = SCENES[variant].instantiate()
+	body.name = "VehicleBody"
 	body.rotation.y = PI # Source +Z front (Blender -Y) -> formation -Z front.
 	add_child(body)
 	var first_mesh := true
@@ -64,17 +70,25 @@ func _ready() -> void:
 		if player.has_animation("wheel-roll"):
 			player.get_animation("wheel-roll").loop_mode = Animation.LOOP_LINEAR
 	gun = body.find_child("gun",true,false)
-	if gun == null:
-		return
-	gun_rest = gun.position
-	muzzle = MuzzleFlash.create(0.18)
-	var tip: Node3D = body.find_child(prefix+"_Muzzle",true,false)
-	if tip != null:
-		muzzle.position = Vector3.ZERO
-		tip.add_child(muzzle)
-	else:
-		muzzle.position = Vector3(0,0.9,1.43)
-		gun.add_child(muzzle)
+	turret = gun
+	if gun != null:
+		gun_rest = gun.position
+		muzzle = MuzzleFlash.create(0.18)
+		var tip: Node3D = body.find_child(prefix+"_Muzzle",true,false)
+		if tip != null:
+			muzzle.position = Vector3.ZERO
+			tip.add_child(muzzle)
+		else:
+			muzzle.position = Vector3(0,0.9,1.43)
+			gun.add_child(muzzle)
+	batch_variant = variant
+	Batches.prepare(self,false)
+	call_deferred("_register_batch")
+
+func _register_batch() -> void:
+	add_to_group("rigid_vehicles")
+	if not get_tree().root.has_node("VehicleBatches"):
+		get_tree().root.add_child(Batches.new())
 
 func _team_mark() -> void:
 	if hull == null or (variant == "delivery_truck" and not hostile):
@@ -99,11 +113,12 @@ func update_motion(at: Vector2, alive: bool, shot_count: int, aim_world: Variant
 	if previous_position != null:
 		distance = at.distance_to(previous_position)
 	previous_position = at
-	if player != null:
+	if alive and distance > 0.00001:
+		travelled += distance
+	if player != null and not batched:
 		if alive and distance > 0.00001:
 			if not player.is_playing():
 				player.play("wheel-roll")
-			travelled += distance
 			# One authored wheel-roll clip is one full revolution for this vehicle's wheel radius.
 			var radius := float(WHEEL_RADII.get(variant,0.462))
 			player.advance(distance/(TAU*radius)*player.get_animation("wheel-roll").length)
@@ -119,10 +134,15 @@ func update_motion(at: Vector2, alive: bool, shot_count: int, aim_world: Variant
 		desired = atan2(aim.x,aim.z)
 	var new_shot := alive and shot_count > last_shot_count
 	gun.rotation.y = desired if new_shot else rotate_toward(gun.rotation.y,desired,maxf(delta,0)*7.0)
+	if batched:
+		fire_remaining = 0.0
+		last_shot_count = shot_count
+		if muzzle != null: muzzle.visible = false
+		return
 	fire_remaining = maxf(0,fire_remaining-maxf(delta,0))
 	if new_shot:
 		fire_remaining = 0.14
 	last_shot_count = shot_count
 	if muzzle != null:
-		muzzle.visible = alive and fire_remaining > 0
+		muzzle.visible = alive and not batched and fire_remaining > 0
 		if muzzle.visible: MuzzleFlash.fade(muzzle,fire_remaining/0.14) # Hidden flashes were the costliest part of a vehicle update.

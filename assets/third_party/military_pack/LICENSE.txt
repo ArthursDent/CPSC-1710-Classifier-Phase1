@@ -1,0 +1,32 @@
+Standard Unity Asset Store EULA — Military_pack
+================================================
+
+Publisher (likely): Vladimir Chertoriiskii (Unity Asset Store)
+License: Standard Unity Asset Store EULA (Single Entity)
+Official Terms: https://unity.com/legal/as-terms
+EULA FAQ: https://assetstore.unity.com/browse/eula-faq
+
+Store Listing License Notice:
+- Single Entity: License applies to a single entity. Contractors are required to
+  have their own, separate license.
+- Multi Entity: License applies to an entity as well as parent, child, and sister
+  entities. Contractors working on a project do not need a separate license.
+
+Purchase Receipt (fill in from your Unity Asset Store account -> My Orders / email receipt):
+- Order / Invoice #: [TODO: paste your Unity Asset Store order/invoice number]
+- Purchase Date: [TODO: paste purchase date]
+- Store Listing URL: [TODO: paste exact Asset Store pack URL]
+
+Key License Terms Summary (Standard Unity Asset Store EULA):
+1. Permitted Use: Grants a non-exclusive, worldwide license to use, modify, and
+   incorporate the 3D models and textures into games, applications, and digital
+   media products (including commercial releases and non-Unity engines such as
+   Godot).
+2. No Standalone Redistribution: Raw or converted asset files may NOT be resold,
+   sublicensed, shared, or redistributed standalone (including in a public Git
+   repository where third parties can extract the paid assets). Keep raw source
+   files outside version control (gitignored in outputs/) and keep converted
+   paid GLBs out of any public repository unless packaged inside a compiled
+   game build.
+3. No AI/ML Training: Assets from the Unity Asset Store may not be used to train
+   AI or machine learning models.

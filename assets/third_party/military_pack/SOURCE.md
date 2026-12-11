@@ -1,0 +1,25 @@
+# Military_pack (Unity Asset Store)
+
+- **Status:** Approved & kept by user (2026-12-11).
+- **Source:** Purchased Unity Asset Store pack (`Military_pack`, provided locally via `C:\Users\Andrew\Downloads\Military_pack`; raw source kept outside version control in gitignored `outputs/military_pack_source/`).
+- **License:** Standard Unity Asset Store EULA (commercial game use in Godot permitted for 3D models/textures; do not redistribute raw source files publicly). Add the invoice/license text to `LICENSE.txt` before any public release.
+- **Converted assets in repo (`assets/models/vehicles/`):**
+  - `abrams.glb` / `abrams_lod1.glb` ← `Leopard.fbx` + `Leopard.png`
+  - `apc.glb` / `apc_lod1.glb` ← `Piranha.fbx` + `Piranha.png`
+  - `bradley.glb` / `bradley_lod1.glb` ← `Bradley.fbx` + `Bradley.png`
+  - `bmp2.glb` / `bmp2_lod1.glb` ← `Landing_vehicle.fbx` + `Landing_vehicle.png`
+  - `s300.glb` / `s300_lod1.glb` ← `Iris.fbx` + `Iris.png`
+  - `ew_vehicle.glb` / `ew_vehicle_lod1.glb` ← `Truck_with_antenna.fbx` + `Truck_with_antenna.png`
+  - `cargo_truck.glb` / `cargo_truck_lod1.glb` ← `Truck.fbx` + `Truck.png`
+  - `technical.glb` / `technical_lod1.glb` ← `Off-road vehicle.fbx` + `Off-road vehicle.png`
+  - `anti_armor.glb` / `anti_armor_lod1.glb` ← `Tactical Vehicle (JLTV).fbx` + `Tactical Vehicle (JLTV).png`
+  - `engineer_technical.glb` / `engineer_technical_lod1.glb` ← `Off-road vehicle_2.fbx` + `Off-road vehicle_2.png`
+  - `mortar_technical.glb` / `mortar_technical_lod1.glb` ← `Buggy.fbx` + `Buggy.png`
+  - `uas_team_medium.glb` / `uas_team_medium_lod1.glb` ← `Car_with_antenna_2.fbx` + `Car_with_antenna_2.png`
+  - `uas_team_large.glb` / `uas_team_large_lod1.glb` ← `Car_with_antenna.fbx` + `Car_antenna.png`
+  - `delivery_truck.glb` / `delivery_truck_lod1.glb` ← `Truck.fbx` (open bed) + `Truck.png`
+  - `howitzer.glb` ← `Artillery_weapons.fbx` + `Artillery_weapons.png`
+  - `heavy_howitzer.glb` ← `M777.fbx` + `M777.png`
+  - `breacher.glb` / `breacher_lod1.glb` ← `Leopard.fbx` hull kitbashed with mine plow + `Leopard.png`
+  - `bulldozer.glb` / `bulldozer_lod1.glb` ← `Armoured vehicle.fbx` hull kitbashed with combat dozer blade + `Armoured_vehicle.png`
+- **Processing:** Converted in Blender 5.3 (`outputs/military_pack_work/convert_pack.py` + `gen_pbr_maps.py`): ≤ 4k tris LOD0, ≤ 1.3k tris LOD1, merged hull/wheel surfaces, 2K Albedo + derived Normal + ORM maps.
