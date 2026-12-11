@@ -110,11 +110,10 @@ func _structure_site(kind: String, side := "red") -> Dictionary:
 func _red_sites(_side := "red") -> Array:
 	return []
 
-func observation(side := "red", faction_knowledge = null, faction_orders = null) -> Dictionary:
-	var view := super(side,faction_knowledge,faction_orders)
+func _finish_observation(view: Dictionary, side: String) -> void:
 	view.home = Layout.mirror(BASE) if side == "red" else BASE
 	view.objectives = [{"id":"enemy_base","kind":"base","position":BASE if side == "red" else Layout.mirror(BASE)}]
-	return Setup.observation(self,side,view)
+	Setup.observation(self,side,view)
 
 func _step_economy(delta: float) -> void:
 	super(delta)

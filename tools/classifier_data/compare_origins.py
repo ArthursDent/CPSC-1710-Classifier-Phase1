@@ -23,6 +23,7 @@ ORIGINS = {
     'z-ai/glm-5.3-flash': 'China',
     'minimax/minimax-m3.1-flash': 'China',
     'openai/gpt-oss-20b': 'US',
+    'google/gemma-3-27b-it': 'US',
 }
 CLASSES = ['China', 'US']
 

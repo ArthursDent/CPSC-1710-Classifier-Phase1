@@ -29,6 +29,39 @@ def record(step=0):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_current_orders_and_coordinates_survive_export(self):
+        import ast
+        helper = ast.parse((TOOLS.parent/'commander_helper/helper.py').read_text(encoding='utf-8'))
+        current = next(ast.literal_eval(n.value) for n in helper.body if isinstance(n, ast.Assign)
+                       and any(isinstance(t, ast.Name) and t.id == 'ORDER_TYPES' for t in n.targets))
+        self.assertTrue(set(current) <= set(build_dataset.ORDER_TYPES))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            r = record()
+            r['decision']['orders'] = [{'type':t,'units':['R-1']} for t in current]
+            r['decision']['orders'][0]['target'] = 'point:150,0'
+            self.source(root,'current',[r])
+            out = root/'export'
+            summary = comparison.prepare(root,['current'],out,window=1)
+            row = json.loads((out/'index.jsonl').read_text())
+            self.assertEqual(row['unresolved_order_targets'],0)
+            inputs = json.loads((out/row['structured_path']).read_text())
+            self.assertEqual(inputs['orders'],r['decision']['orders'])
+            with (out/'baseline.csv').open() as stream:
+                numeric = next(comparison.csv.DictReader(stream))
+            for kind in current:
+                self.assertEqual(float(numeric['order_'+kind]),1)
+            self.assertEqual(float(numeric['target_point']),1)
+            self.assertEqual(float(numeric['target_point_distance_home_mean']),0.5)
+            self.assertFalse({'country','provider','model'} & set(summary['feature_columns']))
+            end = comparison.project([150,0],[0,0],[300,0])
+            with comparison.Image.open(out/row['image_path']) as image:
+                self.assertEqual(image.getpixel((end[0]-2,end[1]-2)),(207,130,255))
+
+    def test_invalid_coordinate_targets_are_not_drawn(self):
+        for target in ('point:nan,0','point:1,inf','point:1','point:1,2,3','point:a,b'):
+            self.assertIsNone(build_dataset.coordinate_target(target))
+
     def test_v5_breach_survives_all_export_modalities(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -38,7 +71,7 @@ class ComparisonTests(unittest.TestCase):
             self.source(root, "breach", [r])
             out = root / "export"
             summary = comparison.prepare(root, ["breach"], out, window=1)
-            self.assertEqual(summary["version"], "commander-comparison-v5")
+            self.assertEqual(summary["version"], "commander-comparison-v6")
             self.assertIn("order_breach", summary["feature_columns"])
             row = json.loads((out / "index.jsonl").read_text())
             self.assertEqual(row["label"], "example/model-a")

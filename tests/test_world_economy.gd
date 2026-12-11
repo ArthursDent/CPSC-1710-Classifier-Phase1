@@ -142,6 +142,19 @@ func _run() -> void:
 	check(game.load_game(path),"Loading")
 	var again: Dictionary = game.mining.deposits.filter(func(d): return d.id == "IRN-B1")[0]
 	check(Field.road_cells.has(cell) and again.owner == "blue" and game.economy.stockpiles.steel == steel,"The save restores the road, the claim and the Steel")
+
+	# The site economy steps at 10 Hz with the summed time: two 1/30 s ticks wait, the third earns all three.
+	game.site_delta = 0.0
+	var gold: float = game.economy.gold
+	game._physics_process(1.0/30)
+	game._physics_process(1.0/30)
+	var waited: float = game.economy.gold
+	game._physics_process(1.0/30)
+	check(waited == gold and game.economy.gold > gold and game.site_delta == 0.0,"The economy steps every third tick (%.3f, %.3f, %.3f)" % [gold,waited,game.economy.gold])
+	game.site_delta = 0.05
+	check(game.save_game(path),"Saving mid-interval")
+	game.site_delta = 0.0
+	check(game.load_game(path) and is_equal_approx(game.site_delta,0.05),"The save keeps the economy time not yet stepped")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	if not failures:
 		print("PASS: revised start, Iron Mine beside a deposit, Steel Mill and Steel, Bulldozer mountain road, save")

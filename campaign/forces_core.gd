@@ -564,7 +564,7 @@ func set_world_buildings(buildings: Dictionary) -> void:
 	rail.sync_stations(buildings)
 	_update_observations()
 
-func add_unit(kind: String, at: Vector2, prefix := "") -> String:
+func add_unit(kind: String, at: Vector2, prefix := "", observe := true) -> String:
 	var special := kind == "special_forces"
 	if special:
 		kind = "rifle"
@@ -586,7 +586,7 @@ func add_unit(kind: String, at: Vector2, prefix := "") -> String:
 		_units[id].max_hp = 80.0
 		_units[id].hp = 80.0
 	_update_cover()
-	_update_observations()
+	if observe: _update_observations()
 	return id
 
 
@@ -1018,13 +1018,33 @@ func _air_pool(unit: Dictionary) -> Array:
 # and can spill a transport's passengers into a roster.
 var _air_pools: Variant = null
 
+# The pool targets within the aircraft's longest weapon range, in pool order: one C# call per aircraft per pass.
+func _air_near(unit: Dictionary) -> Array:
+	var pool := _air_pool(unit)
+	if _air_pools == null: return pool
+	var key := "near:"+String(unit.id)
+	if _air_pools.has(key): return _air_pools[key]
+	var red := _enemies.has(unit.id)
+	if not _air_pools.has([red]): # The pool's positions, listed once per side.
+		var listed := PackedVector2Array()
+		for target: Dictionary in pool: listed.append(target.position)
+		_air_pools[[red]] = listed
+	var reach := 0.0
+	for weapon: Dictionary in unit.weapons: reach = maxf(reach,float(weapon.range))
+	var near := []
+	# Slack for squared-distance rounding; _aircraft_target keeps the exact range test.
+	for i: int in _combat_kernel.WithinRange(unit.position,_air_pools[[red]],reach+0.001):
+		near.append(pool[i])
+	_air_pools[key] = near
+	return near
+
 func _aircraft_target(unit: Dictionary, weapon: Dictionary) -> Dictionary:
 	var focus := _focus(unit)
 	if not focus.is_empty() and _air_sees(unit,focus) and _weapon_can_hit(weapon,focus) and unit.position.distance_to(focus.position) <= weapon.range:
 		return focus
 	var best := {}
 	var best_distance := INF
-	for target: Dictionary in _air_pool(unit):
+	for target: Dictionary in _air_near(unit):
 		var distance: float = unit.position.distance_to(target.position) # Cheapest rejection first.
 		if distance > weapon.range or distance >= best_distance or target.hp <= 0.0 or float(target.get("build_remaining",0.0)) > 0.0 				or not _weapon_can_hit(weapon,target) or not _air_sees(unit,target):
 			continue
@@ -1550,14 +1570,39 @@ func launch_drone(id: String, role: String, size := "small") -> String:
 		drone.mission_range *= DroneTech.FIBER_RANGE
 	(_enemies if red else _units)[drone_id]["slot"] = slot
 	squad.drones[slot] = drone_id
-	_update_observations()
+	_observe_new_drone((_enemies if red else _units)[drone_id],red)
 	return drone_id
+
+# The launch rule (the drone sees, and is seen, at once) without a full refresh: one new observer or
+# subject only adds sightings; everything else is revised by the next spotting refresh as before.
+func _observe_new_drone(drone: Dictionary, red: bool) -> void:
+	_invalidate_red_sight()
+	if red:
+		if _observed(drone):
+			_remembered[drone.id] = {"id":drone.id, "kind":drone.kind, "position":drone.position}
+			_visible[drone.id] = _remembered[drone.id].merged({"hp":drone.hp, "max_hp":drone.max_hp})
+		return
+	_begin_spot(_enemies)
+	for enemy: Dictionary in _enemies.values():
+		if not _visible.has(enemy.id) and _can_see(drone,enemy):
+			_remembered[enemy.id] = {"id":enemy.id, "kind":enemy.kind, "position":enemy.position}
+			_visible[enemy.id] = _remembered[enemy.id].merged({"hp":enemy.hp, "max_hp":enemy.max_hp})
+	for neutral: Dictionary in _neutrals.values():
+		if not _visible.has(neutral.id) and _in_bounds(neutral.position) and _can_see(drone,neutral):
+			_visible[neutral.id] = {"id":neutral.id,"kind":neutral.kind,"position":neutral.position,
+				"hp":neutral.hp,"max_hp":neutral.max_hp}
+	if drone.kind != "large_drone":
+		for id: String in _remembered.keys():
+			var report: Dictionary = _remembered[id]
+			if not _visible.has(id) and drone.position.distance_to(report.position) <= Sector.PICK_RADIUS and _can_see(drone,report):
+				_remembered.erase(id)
+	_end_spot()
 
 # Creates the flying unit only: stock, slot and observations belong to the caller.
 func _spawn_drone(squad: Dictionary, role: String, size: String, at: Vector2, team_weapon: bool) -> String:
 	var id: String = squad.id
 	var spec := drone_spec(role,size)
-	var drone_id := add_unit("scout",at)
+	var drone_id := add_unit("scout",at,"",false) # Its sight is set below; callers observe.
 	if drone_id == "":
 		return ""
 	var drone: Dictionary = _units[drone_id]
@@ -2202,6 +2247,7 @@ func _end_spot() -> void:
 func _update_observations() -> void:
 	_invalidate_red_sight()
 	_begin_pass_footprints()
+	field.begin_wall_pass()
 	_visible.clear()
 	_visible_buildings.clear()
 	var observers := _units.values()
@@ -2240,6 +2286,7 @@ func _update_observations() -> void:
 				_remembered.erase(unseen[i])
 				break
 	_end_spot()
+	field.end_wall_pass()
 	_end_pass_footprints()
 
 

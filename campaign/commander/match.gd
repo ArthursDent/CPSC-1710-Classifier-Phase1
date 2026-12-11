@@ -458,7 +458,31 @@ func _recording() -> bool:
 	return true
 
 func observation(side := "red", faction_knowledge = null, faction_orders = null) -> Dictionary:
+	var view := {}
+	for part: String in _observation_parts(): _observe(part,view,side,faction_knowledge,faction_orders)
+	_finish_observation(view,side)
+	return view
+
+# Map-specific additions once every part is in: override this, not observation(), so staged decisions get them too.
+func _finish_observation(_view: Dictionary, _side: String) -> void:
+	pass
+
+# The observation's parts, in order: the live world builds one per step, each reading the world as it is then.
+func _observation_parts() -> Array:
+	return ["units","economy","oil","structures","research"]
+
+func _observe(part: String, view: Dictionary, side: String, faction_knowledge = null, faction_orders = null) -> void:
 	var known = knowledge if faction_knowledge == null else faction_knowledge
+	if part == "economy":
+		view.own.economy = _economy_part(part,{},side)
+		view.own.sites = _red_sites(side)
+		view.expansions = _expansion_view(side)
+		if capture_spatial:
+			view["spatial"] = SpatialCapture.capture(forces,known,time(),tick)
+		return
+	if part in ECONOMY_PARTS:
+		_economy_part(part,view.own.economy,side)
+		return
 	var issued = orders if faction_orders == null else faction_orders
 	var units := []
 	# Scripted commanders never read the prompt-only fields added below.
@@ -493,7 +517,7 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 			"paradrop":bool(forces.ProductionData.PRODUCTS.get(unit.get("variant",""),{}).get("paradrop",false)),"descending":forces.descending(unit),"ammo":unit.get("ammo",{}).duplicate(),
 			"carrying_goods":unit.get("cargo_truck",false) and not forces.Rail.clean_freight(unit.get("freight",{})).is_empty(),
 			"hp":unit.hp,"max_hp":unit.max_hp,"moving":unit.destination != null,"suppression":float(unit.get("suppression",0.0)),
-			"order":issued.order_of(unit.id),"load":float(unit.get("mining",{}).get("load",0.0))})
+			"order":issued.order_of(unit.id),"destination":unit.destination,"load":float(unit.get("mining",{}).get("load",0.0))})
 		if prompt:
 			units[-1].merge({"ground_height_m":forces.Map.height_at(forces.World.to_metres(unit.position)) if forces.Map.enabled else 0.0,
 				"maximum_downhill_range":forces.direct_reach(unit)*(1.0+forces.Combat.ELEVATION_RANGE) if forces.elevation_weapon(unit) else float(unit.get("fire_range",0.0)),
@@ -508,14 +532,13 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 		reports.append(entry)
 		if known.visible.has(id):
 			contacts.append(id)
-	var view := {"time":time(),"side":side,"own":{"units":units,"economy":_red_economy_view(side),"sites":_red_sites(side)},"contacts":contacts,"reports":reports,
-		"expansions":_expansion_view(side),
+	view.merge({"time":time(),"side":side,"own":{"units":units,"economy":{},"sites":[]},"contacts":contacts,"reports":reports,
+		"expansions":[],
 		# Radar-reported enemy firing positions: named by place, never by the gun that fired.
 		"radar_fire":forces.radar_reports[side].values().map(func(r): return {"id":"radar:%d,%d" % [roundi(r.position.x),roundi(r.position.y)],"position":r.position,"expires_in":r.remaining}),
-		"objectives":OBJECTIVES.duplicate(true) if side == "red" else [{"id":"enemy_base","kind":"base","position":RED_HOME}],"home":RED_HOME if side == "red" else BASE}
-	if capture_spatial:
-		view["spatial"] = SpatialCapture.capture(forces,known,time(),tick)
-	return view
+		"objectives":OBJECTIVES.duplicate(true) if side == "red" else [{"id":"enemy_base","kind":"base","position":RED_HOME}],"home":RED_HOME if side == "red" else BASE})
+	var bounds: Rect2 = World.BOUNDS if forces.theatre else forces.MAP_BOUNDS
+	view["map_bounds"] = [bounds.position.x,bounds.position.y,bounds.size.x,bounds.size.y]
 
 func _launch_errors(unit: Dictionary) -> Dictionary:
 	if not forces.can_operate_drones(unit): return {}
@@ -549,15 +572,32 @@ func _red_sites(side := "red") -> Array:
 
 # Red's own economy: gold, buildings and queues, what it can build now, deposits.
 func _red_economy_view(side := "red") -> Dictionary:
+	var economy := _economy_part("economy",{},side)
+	for part: String in ECONOMY_PARTS: _economy_part(part,economy,side)
+	return economy
+
+# The economy view's later parts, filled into the "economy" part's placeholders (one step each in the live world).
+const ECONOMY_PARTS := ["oil","structures","research"]
+
+func _economy_part(part: String, economy: Dictionary, side: String) -> Dictionary:
 	if scenario not in ["economy","fronts"]:
 		return {}
 	var producer = red_production if side == "red" else production
 	var bank = red_economy if side == "red" else blue_economy
+	match part:
+		"oil":
+			var oil_posts: Dictionary = call("outposts") if has_method("outposts") else {}
+			(orders if side == "red" else blue_orders).outposts_for_oil = oil_posts
+			var oil_state := HardOil.observe(producer,bank,forces,side,oil_posts)
+			for pipe: Dictionary in oil_state.pipes: pipe.erase("sections")
+			economy.hard_oil = oil_state
+		"structures": economy.structures = _structure_offers(side,producer,bank,economy.hard_oil)
+		"research": economy.research = _research_view(side)
+		_: return _economy_core(side,producer,bank)
+	return economy
+
+func _economy_core(side: String, producer, bank) -> Dictionary:
 	var trade_office = red_diplomacy if side == "red" else blue_diplomacy
-	var oil_posts: Dictionary = call("outposts") if has_method("outposts") else {}
-	(orders if side == "red" else blue_orders).outposts_for_oil = oil_posts
-	var oil_state := HardOil.observe(producer,bank,forces,side,call("outposts") if has_method("outposts") else {})
-	for pipe: Dictionary in oil_state.pipes: pipe.erase("sections")
 	var buildings := []
 	var makers := {}
 	for building: Dictionary in producer.buildings.values():
@@ -571,12 +611,8 @@ func _red_economy_view(side := "red") -> Dictionary:
 	var people: int = producer.available_population(bank)
 	for product: String in Data.PRODUCTS:
 		var spec: Dictionary = Data.PRODUCTS[product]
-		var error := "No %s" % Data.BUILDINGS.get(spec.get("building",""),{}).get("name","building")
-		for maker: Dictionary in makers.get(product,[]):
-			error = producer.queue_error(maker.id,product,bank.gold,bank.stockpiles,people,bank)
-			if error == "": break
 		var entry := {"product":product,"building":spec.get("building",""),"cost":Production.price(product,bank),
-			"seconds":float(spec.get("seconds",0.0)),"error":error}
+			"seconds":float(spec.get("seconds",0.0)),"error":catalogue_error(producer,bank,product,people,makers.get(product,[]))}
 		var materials: Dictionary = Diplomacy.production_inputs(spec.get("building",""),product)
 		if not materials.is_empty():
 			entry["materials"] = materials # Per unit, besides gold: e.g. {"steel":1}.
@@ -595,12 +631,51 @@ func _red_economy_view(side := "red") -> Dictionary:
 			"agreed":bool(trade_office.agreements.get(supplier,false)),"in_transit":pending,"minimum_order":Diplomacy.MIN_ORDER,"order_multiple":Diplomacy.UAS_IMPORT_GROUP if supplier == "uas" else 1,
 			"export_prices":Diplomacy.price_options(supplier),"export_agreed":bool(trade_office.export_agreements.get(supplier,false)),"export_fee":Diplomacy.export_fee(),
 			"free_stock":trade_office.available_export_stock(supplier,bank) if not Diplomacy.price_options(supplier).is_empty() else 0})
+	var embassy: bool = producer.buildings.values().any(func(b): return b.kind == "embassy" and producer.operational(b.id))
+	var trucks: Array = trade_office.trucks(forces).values()
+	var factories := []
+	for building: Dictionary in producer.buildings.values():
+		if building.kind != "uav_factory":
+			continue
+		var level := int(building.get("uav_level",1))
+		var capacity := {}
+		for size: String in Data.UAV_SIZES:
+			capacity[size] = int(Production.uav_capacity(size))
+		factories.append({"id":building.id,"operational":producer.operational(building.id),"level":level,
+			"upgrade_remaining":Production.upgrade_remaining(building,"uav_level"),"upgrade_error":producer.upgrade_error(building.id,bank.gold),
+			"upgrade_cost":Production.uav_upgrade_cost(level),"upgrade_seconds":Production.uav_upgrade_seconds(level),
+			"sizes":Data.UAV_SIZES.slice(0,level),"capacity":capacity,"small_isr_locked":producer.uav_import_locked,
+			"allocation":{"isr":producer.uav_allocation(building.id,"isr"),"attack":producer.uav_allocation(building.id,"attack")}})
+	var vehicle_factories := []
+	for building: Dictionary in producer.buildings.values():
+		if building.kind != "vehicle_factory": continue
+		var level := Production.logistics_level(building)
+		vehicle_factories.append({"id":building.id,"level":level,"operational":producer.operational(building.id),
+			"upgrade_error":producer.logistics_upgrade_error(building.id,bank),"upgrade_cost":Production.logistics_upgrade_spec(level).gold,"upgrade_seconds":Production.logistics_upgrade_spec(level).seconds,
+			"materials":{"steel":Production.logistics_upgrade_spec(level).steel,"semiconductor_chips":Production.logistics_upgrade_spec(level).semiconductor_chips}})
+	return {"gold":bank.gold,"baseline_per_second":mining.baseline_rate(producer),"base_income_per_second":bank.income_per_minute/60.0,
+		"mining":{"miner_load_per_second":Mining.LOAD_RATE,"miner_ore_per_second":Mining.ORE_RATE,"miner_trip_capacity":Mining.CAPACITY,
+			"full_rate_miners_per_deposit":Mining.FULL_MINERS,"extra_miner_loss":Mining.CROWD_LOSS,
+			"miner_prices":[float(Data.SETTINGS.get("miner_first_cost",Data.PRODUCTS.miner.cost)),float(Data.SETTINGS.get("miner_second_cost",Data.PRODUCTS.miner.cost)),
+				float(Data.PRODUCTS.miner.cost)],"miners_bought":bank.miners_bought,
+			"note":"A Miner earns only while loading; trip income depends on deposit-to-mine distance and crowding. Moving it with an order interrupts its trip."},
+		"buildings":buildings,"hard_oil":{},
+		"population":{"total":floori(bank.population+0.000001),"working_age":bank.working_age_count(),
+			"staffed":producer.staffed_workers(),"available":producer.available_population(bank),
+			"subsidize_remaining":bank.subsidize_remaining,"subsidize_cost":bank.subsidize_cost(),
+			"subsidize_seconds":bank.subsidize_duration(),"subsidize_error":bank.subsidize_error(producer)},
+		"uav_factories":factories,"vehicle_factories":vehicle_factories,"research":{},
+		"catalogue":catalogue,"structures":[],"deposits":deposits,"stockpiles":bank.stockpiles.duplicate(),
+		"trade":{"embassy":embassy,"suppliers":suppliers,"trucks":trucks.size(),
+			"idle_trucks":trucks.filter(func(t): return t.delivery_state == "idle").size()}}
+
+func _structure_offers(side: String, producer, bank, oil_state: Dictionary) -> Array:
 	var structures := []
 	# World blue builds through the player's Bulldozer queue; a scripted fronts Blue is offered structures (fronts_commander.gd).
 	if side == "red" or (blue_provider != null and (not human_mode or scenario == "fronts")):
 		for kind: String in STRUCTURE_KINDS:
 			var spot := _structure_site(kind,side)
-			var sites: Array = oil_state.wells if kind == "oil_well" else _deposit_sites(kind,side,spot)
+			var sites: Array = oil_state.get("wells",[]) if kind == "oil_well" else _deposit_sites(kind,side,spot)
 			# The first well unlocks the Refinery; preserve bare-start construction before there is pipe capacity.
 			if kind == "oil_well" and not spot.is_empty() and not producer.buildings.values().any(func(b): return b.kind == "oil_well"):
 				var reservoir: Dictionary = producer.oil.site_at(spot.position,true)
@@ -624,28 +699,9 @@ func _red_economy_view(side := "red") -> Dictionary:
 			if Production.repeatable(kind): offer["sites"] = sites
 			offer.merge(structure_facts(kind))
 			structures.append(offer)
-	var embassy: bool = producer.buildings.values().any(func(b): return b.kind == "embassy" and producer.operational(b.id))
-	var trucks: Array = trade_office.trucks(forces).values()
-	var factories := []
-	for building: Dictionary in producer.buildings.values():
-		if building.kind != "uav_factory":
-			continue
-		var level := int(building.get("uav_level",1))
-		var capacity := {}
-		for size: String in Data.UAV_SIZES:
-			capacity[size] = int(Production.uav_capacity(size))
-		factories.append({"id":building.id,"operational":producer.operational(building.id),"level":level,
-			"upgrade_remaining":Production.upgrade_remaining(building,"uav_level"),"upgrade_error":producer.upgrade_error(building.id,bank.gold),
-			"upgrade_cost":Production.uav_upgrade_cost(level),"upgrade_seconds":Production.uav_upgrade_seconds(level),
-			"sizes":Data.UAV_SIZES.slice(0,level),"capacity":capacity,"small_isr_locked":producer.uav_import_locked,
-			"allocation":{"isr":producer.uav_allocation(building.id,"isr"),"attack":producer.uav_allocation(building.id,"attack")}})
-	var vehicle_factories := []
-	for building: Dictionary in producer.buildings.values():
-		if building.kind != "vehicle_factory": continue
-		var level := Production.logistics_level(building)
-		vehicle_factories.append({"id":building.id,"level":level,"operational":producer.operational(building.id),
-			"upgrade_error":producer.logistics_upgrade_error(building.id,bank),"upgrade_cost":Production.logistics_upgrade_spec(level).gold,"upgrade_seconds":Production.logistics_upgrade_spec(level).seconds,
-			"materials":{"steel":Production.logistics_upgrade_spec(level).steel,"semiconductor_chips":Production.logistics_upgrade_spec(level).semiconductor_chips}})
+	return structures
+
+func _research_view(side: String) -> Dictionary:
 	var res_state = forces.research.get(side)
 	var research_info := {}
 	if res_state != null:
@@ -672,21 +728,7 @@ func _red_economy_view(side := "red") -> Dictionary:
 		research_info = {"operational":forces.research_operational(side),"active":res_state.active,
 			"combat_score":res_state.combat_score,"completed":res_state.completed.keys(),
 			"projects":projects,"equipment":equip_offers,"free_snipers":free_snipers}
-	return {"gold":bank.gold,"baseline_per_second":mining.baseline_rate(producer),"base_income_per_second":bank.income_per_minute/60.0,
-		"mining":{"miner_load_per_second":Mining.LOAD_RATE,"miner_ore_per_second":Mining.ORE_RATE,"miner_trip_capacity":Mining.CAPACITY,
-			"full_rate_miners_per_deposit":Mining.FULL_MINERS,"extra_miner_loss":Mining.CROWD_LOSS,
-			"miner_prices":[float(Data.SETTINGS.get("miner_first_cost",Data.PRODUCTS.miner.cost)),float(Data.SETTINGS.get("miner_second_cost",Data.PRODUCTS.miner.cost)),
-				float(Data.PRODUCTS.miner.cost)],"miners_bought":bank.miners_bought,
-			"note":"A Miner earns only while loading; trip income depends on deposit-to-mine distance and crowding. Moving it with an order interrupts its trip."},
-		"buildings":buildings,"hard_oil":oil_state,
-		"population":{"total":floori(bank.population+0.000001),"working_age":bank.working_age_count(),
-			"staffed":producer.staffed_workers(),"available":producer.available_population(bank),
-			"subsidize_remaining":bank.subsidize_remaining,"subsidize_cost":bank.subsidize_cost(),
-			"subsidize_seconds":bank.subsidize_duration(),"subsidize_error":bank.subsidize_error(producer)},
-		"uav_factories":factories,"vehicle_factories":vehicle_factories,"research":research_info,
-		"catalogue":catalogue,"structures":structures,"deposits":deposits,"stockpiles":bank.stockpiles.duplicate(),
-		"trade":{"embassy":embassy,"suppliers":suppliers,"trucks":trucks.size(),
-			"idle_trucks":trucks.filter(func(t): return t.delivery_state == "idle").size()}}
+	return research_info
 
 # Interface v7 (2026-11-29): what a building makes, unlocks and does, from the live rules, so a commander can judge an
 # investment. Factual only: no advice. "unlocks" lists buildings that require it; "unlocks_products" products that require it.
@@ -786,6 +828,14 @@ func _mine_site(kind: String, producer, deposit: Vector2) -> Vector2:
 			if producer.placement_error(kind,at,mining) == "": return at
 	return Vector2.INF
 
+# The catalogue's reason a product cannot be queued now ("" when the first able maker can take it).
+static func catalogue_error(producer, bank, product: String, people: int, makers: Array) -> String:
+	var error := "No %s" % Data.BUILDINGS.get(Data.PRODUCTS[product].get("building",""),{}).get("name","building")
+	for maker: Dictionary in makers:
+		error = producer.queue_error(maker.id,product,bank.gold,bank.stockpiles,people,bank)
+		if error == "": break
+	return error
+
 func _open_near(producer, anchor: Vector2) -> Vector2:
 	var buildings: Array = producer.buildings.values()
 	for ring in 12:
@@ -797,32 +847,61 @@ func _open_near(producer, anchor: Vector2) -> Vector2:
 	return anchor
 
 func _decide(trigger: String) -> void:
-	var seen := observation()
-	var actions := Orders.available(seen,forces,not (provider is ScriptedProvider))
+	var step := _decide_look(trigger)
+	_decide_choose(step)
+	_decide_apply(step)
+	_pending_events.clear() # As before the split: events raised by executing the orders are not news to the next decision.
+
+# A red decision in parts: look (the observation's parts), list the actions, choose, apply. The live world runs one
+# part per step (live_commander._step_staged), so their costs do not stack in one tick; headless runs do them at once.
+func _decide_look(trigger: String) -> Dictionary:
+	var step := _decide_begin(trigger)
+	for part: String in _observation_parts(): _observe(part,step.seen,"red")
+	_finish_observation(step.seen,"red")
+	return step
+
+# The decision's context, taken when it starts looking; its observation is still empty.
+func _decide_begin(trigger: String) -> Dictionary:
 	var fingerprint := state_hash() if _recording() else ""
 	hashes.append([tick,fingerprint])
 	var context := {"match_id":match_id,"time":time(),"tick":tick,"decision":decision,"trigger":trigger,
 		"events":_pending_events.duplicate(true)}
-	var options := Orders.option_count(actions)
-	var choice: Dictionary = provider.decide(seen,actions,context)
-	if choice.get("missing",false) or (choice.has("recorded_tick") and int(choice.recorded_tick) != tick):
-		replay_mismatches.append({"decision":decision,"tick":tick,"recorded_tick":choice.get("recorded_tick",-1)})
+	_last_decision_tick = tick
+	_pending_events.clear()
+	return {"seen":{},"fingerprint":fingerprint,"context":context}
+
+func _decide_choose(step: Dictionary) -> void:
+	_decide_actions(step)
+	_decide_pick(step)
+
+func _decide_actions(step: Dictionary) -> void:
+	step["actions"] = Orders.available(step.seen,forces,not (provider is ScriptedProvider))
+	step["options"] = Orders.option_count(step.actions)
+
+func _decide_pick(step: Dictionary) -> void:
+	var choice: Dictionary = provider.decide(step.seen,step.actions,step.context)
+	if choice.get("missing",false) or (choice.has("recorded_tick") and int(choice.recorded_tick) != int(step.context.tick)):
+		replay_mismatches.append({"decision":decision,"tick":step.context.tick,"recorded_tick":choice.get("recorded_tick",-1)})
+	step["choice"] = choice
+
+func _decide_apply(step: Dictionary) -> void:
+	var choice: Dictionary = step.choice
 	var issued: Array = choice.get("orders",[])
 	var executions := []
 	for order: Dictionary in issued:
-		executions.append(orders.execute(order,seen,forces,time(),{"production":red_production,"economy":red_economy,"diplomacy":red_diplomacy,"mining":mining}))
+		executions.append(orders.execute(order,step.seen,forces,time(),{"production":red_production,"economy":red_economy,"diplomacy":red_diplomacy,"mining":mining}))
 	if provider.has_method("report"):
 		provider.report(issued,executions)
 	for record: Dictionary in executions:
 		_record("execution",record)
-	_record("decisions",{"side":"red","context":context,"state_hash":fingerprint,"observation":seen,"available_actions":actions,"options":options,
-		"decision":{"orders":issued,"executions":executions},"annotation":choice.get("annotation",""),"provider":choice.get("meta",{})})
+	var row := {"side":"red","context":step.context,"state_hash":step.fingerprint,"observation":step.seen,"available_actions":step.actions,"options":step.options,
+		"decision":{"orders":issued,"executions":executions},"annotation":choice.get("annotation",""),"provider":choice.get("meta",{})}
+	if tick != int(step.context.tick): row["applied_tick"] = tick
+	_record("decisions",row)
 	if _recording():
-		_record("evaluation",{"tick":tick,"decision":decision,"state_hash":fingerprint,"world":full_state()})
+		_record("evaluation",{"tick":tick,"decision":decision,"state_hash":step.fingerprint,"world":full_state()})
 	_record("inputs",{"tick":tick,"side":"red","decision":decision,"orders":issued})
 	decision += 1
-	_last_decision_tick = tick
-	_pending_events.clear()
 
 # ---------------------------------------------------------------- blue
 

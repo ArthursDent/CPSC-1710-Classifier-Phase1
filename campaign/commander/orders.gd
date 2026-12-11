@@ -51,6 +51,7 @@ const TYPES := ["scout_area","attack_objective","defend_position","withdraw","ho
 	"subsidize_birthrate","allocate_uav","upgrade_uav_factory","upgrade_vehicle_factory","lay_guns","recover_guns","fire_mission","breach","build_pipeline","paradrop","flank",
 	"select_research","equip_unit","attach_sniper","suppress","resupply","drone_drop"]
 const MOVES := ["scout_area","attack_objective","defend_position","withdraw","hold"]
+const POSITION_TYPES := ["scout_area","attack_objective","defend_position"]
 const UNAVAILABLE := {} # Order types the faction cannot use at all.
 const RED_WORKS := ["wall","bunker","trench"]
 const BUILDER_ROLES := ["engineer","builder"] # Engineers and Bulldozers build works.
@@ -204,7 +205,8 @@ static func available(observation: Dictionary, forces = null, include_suppress :
 		var products := []
 		for item: Dictionary in catalogue:
 			if item.error == "":
-				products.append({"product":item.product,"building":item.building,"cost":{"gold":item.cost},"seconds":item.seconds})
+				products.append({"product":item.product,"building":item.building,"cost":{"gold":item.cost},"seconds":item.seconds,
+					"personnel":int(Data.PRODUCTS[item.product].get("personnel",0)),"materials":item.get("materials",{})})
 			else:
 				unavailable.append({"type":"build_unit","product":item.product,"reason":item.error})
 		if not products.is_empty():
@@ -319,7 +321,9 @@ static func available(observation: Dictionary, forces = null, include_suppress :
 			unavailable.append({"type":"upgrade_vehicle_factory","reason":factory.upgrade_error})
 	if economy.has("catalogue") and economy.get("uav_factories",[]).is_empty():
 		unavailable.append({"type":"allocate_uav","reason":"No UAV Factory"})
-	return {"orders":legal,"unavailable":unavailable}
+	return {"orders":legal,"unavailable":unavailable,"position_targets":{
+		"types":POSITION_TYPES,"format":"point:x,y","bounds":position_bounds(observation),
+		"constraints":"Map units; minimum edges included, maximum edges excluded. Exact destination for each unit; unreachable orders are rejected without replacing ongoing orders. Attack-move may stop to fight."}}
 
 # How many distinct choices the legal orders offer (user, 2026-11-19: measure how many choices each decision had).
 # A choice is one distinct (order type, parameter) pair; which units carry out a move is not counted (that would be
@@ -386,7 +390,9 @@ static func option_count(actions: Dictionary) -> Dictionary:
 		total += by_type[type]
 		if not MOVES.has(type):
 			non_move += by_type[type] if type != "combat_parameters" else 0
-	return {"total":total,"non_move":non_move,"by_type":by_type}
+	# Coordinates are continuous; the finite totals above count only named targets and discrete parameters.
+	return {"total":total,"non_move":non_move,"by_type":by_type,
+		"continuous_target_types":POSITION_TYPES.filter(func(t): return by_type.has(t)) if actions.has("position_targets") else []}
 
 # The number of whole-number allocations {size: UAVs/minute} that fit one role pool's capacity.
 static func allocations(sizes: Array, capacity: Dictionary) -> int:
@@ -411,8 +417,21 @@ static func site_of(id: String, observation: Dictionary) -> Dictionary:
 			return site
 	return {}
 
-# The point a target name stands for, or null.
+static func position_bounds(observation: Dictionary) -> Array:
+	return observation.get("map_bounds",[World.BOUNDS.position.x,World.BOUNDS.position.y,World.BOUNDS.size.x,World.BOUNDS.size.y])
+
+# Coordinate targets reuse the string slot so every backend keeps the same compact schema.
+static func position_target(target: String, observation: Dictionary) -> Variant:
+	if not target.begins_with("point:"): return null
+	var parts := target.substr(6).split(",",true)
+	if parts.size() != 2 or not parts[0].is_valid_float() or not parts[1].is_valid_float(): return null
+	var point := Vector2(float(parts[0]),float(parts[1]))
+	var bounds := position_bounds(observation)
+	return point if point.is_finite() and Rect2(bounds[0],bounds[1],bounds[2],bounds[3]).has_point(point) else null
+
+# The point a target name or coordinate stands for, or null.
 static func resolve(target: String, observation: Dictionary) -> Variant:
+	if target.begins_with("point:"): return position_target(target,observation)
 	if observation.get("waypoints",{}).has(target): return observation.waypoints[target]
 	for breach: Dictionary in observation.get("breaches",[]):
 		if breach.id == target: return breach.position
@@ -458,6 +477,9 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 		return UNAVAILABLE[type]
 	if not TYPES.has(type):
 		return "Unknown order type %s" % type
+	if order.get("target") is String and order.target.begins_with("point:"):
+		if type not in POSITION_TYPES: return "Coordinate targets support scout_area, attack_objective and defend_position only"
+		if position_target(order.target,observation) == null: return "Use point:x,y with two finite coordinates inside map bounds"
 	if type == "breach":
 		var given: Variant = order.get("units",[])
 		if not given is Array or given.size() != 1: return "Breach needs one Breaching Vehicle"
@@ -727,6 +749,18 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 	var fire_mission: bool = order.get("type") is String and order.type == "fire_mission"
 	var mission_view: Dictionary = side.get("decision_observation",observation) if fire_mission else observation
 	var error := validate(order,mission_view)
+	# The observation can be a step or two old (live_commander.spread, external replies): a unit may have died since.
+	if error == "" and order.get("units") is Array and order.units.any(func(u): return not _roster(forces).has(u)): error = "Unit lost before the order"
+	var exact_routes := {}
+	if error == "" and order.get("target") is String and order.target.begins_with("point:"):
+		var point: Vector2 = position_target(order.target,observation)
+		# Preflight the whole group on copies: a rejected point must leave existing assignments intact.
+		for unit_id: String in order.units:
+			var copy: Dictionary = _roster(forces)[unit_id].duplicate()
+			if not _route_to(forces,copy,point,order.get("route")):
+				error = "No route to exact position for %s" % unit_id
+				break
+			exact_routes[unit_id] = copy
 	var id := "O-%03d" % next_id
 	next_id += 1
 	if error == "":
@@ -837,14 +871,17 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 		unit["attack_move"] = type == "attack_objective" and not unit.get("aircraft",false) # Halts to fight, see Forces._fire.
 		unit.erase("halt_s")
 		var goal: Variant = point
-		if point != null and type == "attack_objective" and unit.has("artillery"):
+		if point != null and type == "attack_objective" and unit.has("artillery") and exact_routes.is_empty():
 			# A named contact is the preferred target, subject to live sight and safety.
 			if target.begins_with("contact:"):
 				unit["focus"] = target.substr(8)
 			var distance: float = unit.position.distance_to(point)
 			goal = point+point.direction_to(unit.position)*minf(distance,float(unit.fire_range)*ARTILLERY_STANDOFF)
 		var lane = order.get("route") if type in ["scout_area","attack_objective","defend_position"] else null
-		if goal != null and not _route_to(forces,unit,goal,lane):
+		if exact_routes.has(unit_id):
+			for key: String in ["route","destination","gun_action","landed"]:
+				if exact_routes[unit_id].has(key): unit[key] = exact_routes[unit_id][key]
+		elif goal != null and not _route_to(forces,unit,goal,lane):
 			goal = _beside(forces,unit,goal,lane)
 		goals[unit_id] = goal
 		if goal == null:
@@ -1250,7 +1287,11 @@ func order_of(unit_id: String) -> Dictionary:
 	if id == "" or not orders.has(id):
 		return {}
 	var order: Dictionary = orders[id]
-	return {"order":id,"type":order.type,"target":order.target,"status":order.status}
+	var view := {"order":id,"type":order.type,"target":order.target,"status":order.status}
+	for key: String in ["point","route","priority","stance","withdraw_at","side","work"]:
+		if order.has(key): view[key] = order[key].duplicate(true) if order[key] is Dictionary or order[key] is Array else order[key]
+	if order.has("goals"): view["goal"] = order.goals.get(unit_id,order.point)
+	return view
 
 func export_state() -> Dictionary:
 	return {"next_id":next_id,"orders":orders.duplicate(true),"assigned":assigned.duplicate(),"queued":queued.duplicate(true)}

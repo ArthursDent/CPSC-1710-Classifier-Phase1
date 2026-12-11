@@ -1,0 +1,96 @@
+{
+  "name": "experiment-2-v19-pilot",
+  "stage": "pilot",
+  "purpose": "24-match EC2 recording/export pilot for developer-country classification and next-order-type prediction.",
+  "created": "2026-12-10",
+  "interface_version": "v19",
+  "authorization": "24-match pilot on EC2 requested by user; numerical spending limits pending.",
+  "models": [
+    "openai/gpt-oss-20b",
+    "z-ai/glm-5.3-flash",
+    "deepseek/deepseek-v4.1-flash-1017",
+    "google/gemma-3-27b-it"
+  ],
+  "providers": {
+    "openai/gpt-oss-20b": "Darkbloom",
+    "z-ai/glm-5.3-flash": "Pareto Inference",
+    "deepseek/deepseek-v4.1-flash-1017": "Pearl Research",
+    "google/gemma-3-27b-it": "Nebius"
+  },
+  "model_sides": [
+    "blue",
+    "red"
+  ],
+  "decision_interval_s": 10,
+  "time_limit_s": 300,
+  "helper_port_base": 20611,
+  "mission": "Defeat the enemy commander.",
+  "groups": [
+    {
+      "group": "e2-pilot-O-01",
+      "map": "original",
+      "partition": "pilot",
+      "playbook": false,
+      "start": "start_2",
+      "opponent": "infantry_rush",
+      "difficulty": "hard",
+      "seed": 24190,
+      "time_limit_s": 300
+    },
+    {
+      "group": "e2-pilot-T-01",
+      "map": "two_site",
+      "partition": "pilot",
+      "playbook": true,
+      "start": "start_3",
+      "opponent": "drone_raid",
+      "difficulty": "hard",
+      "seed": 24290,
+      "time_limit_s": 300
+    },
+    {
+      "group": "e2-pilot-F-01",
+      "map": "fronts",
+      "partition": "pilot",
+      "playbook": false,
+      "start": "start_2",
+      "opponent": "armor",
+      "difficulty": "medium",
+      "seed": 24390,
+      "time_limit_s": 300
+    }
+  ],
+  "model_developer_country": {
+    "openai/gpt-oss-20b": "US",
+    "google/gemma-3-27b-it": "US",
+    "z-ai/glm-5.3-flash": "China",
+    "deepseek/deepseek-v4.1-flash-1017": "China"
+  },
+  "budget": {
+    "total_max_cost_usd": 15,
+    "stage_max_cost_usd": {
+      "pilot": 15
+    },
+    "per_model_max_cost_usd": {
+      "openai/gpt-oss-20b": 1,
+      "z-ai/glm-5.3-flash": 6,
+      "deepseek/deepseek-v4.1-flash-1017": 6,
+      "google/gemma-3-27b-it": 2
+    },
+    "per_model_max_calls": 280,
+    "max_tokens": 12288,
+    "max_tokens_by_model": {
+      "google/gemma-3-27b-it": 8192
+    },
+    "effort": "medium",
+    "effort_by_model": {
+      "google/gemma-3-27b-it": "off"
+    },
+    "request_timeout_s": {
+      "openai/gpt-oss-20b": 180,
+      "z-ai/glm-5.3-flash": 180,
+      "deepseek/deepseek-v4.1-flash-1017": 180,
+      "google/gemma-3-27b-it": 180
+    }
+  }
+}

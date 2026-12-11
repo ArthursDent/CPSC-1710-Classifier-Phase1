@@ -40,6 +40,9 @@ func _initialize() -> void:
 			break
 		OS.delay_msec(100)
 	check(provider.helper.get("backend","") == "mock","The helper answers /info: %s" % [provider.helper])
+	var invalid_hold := provider.request("POST","/validate",{"orders":[{"type":"hold","units":["u"],"target":"point:9,8"}],
+		"observation":{"own":{"units":[]}},"actions":{"orders":[{"type":"hold","units":["u"],"targets":[]}]}})
+	check(invalid_hold.get("valid",true) == false and invalid_hold.get("issues",[]).any(func(i): return i.get("code","") == "unused_field" and i.get("field","") == "target"),"Godot transport retains raw hold targets for field validation")
 
 	var game := Match.new({"match_id":"test-commander-external","scenario":"economy","seed":1,"provider":provider,"time_limit":LIMIT})
 	var first: Dictionary = game.run()
@@ -57,10 +60,17 @@ func _initialize() -> void:
 			if order.type == "attack_objective" and row.decision.executions[i].status == "accepted":
 				attacks += 1
 	check(builds >= 3 and attacks >= 1,"The helper's orders were carried out (%d builds, %d attacks)" % [builds,attacks])
-	check(decisions.all(func(r): return r.provider.get("order_filter",{}).get("version","") == "offers-v1"),"Every recorded decision carries the shared filter policy")
+	check(decisions.all(func(r): return r.provider.get("order_filter",{}).get("version","") == "offers-v3" and r.provider.has("batch_validation")),"Every recorded decision carries the shared batch preflight policy")
+	check(decisions.any(func(r): return str(r.provider.get("usage",{}).get("prompt",{}).get("user","")).contains("position_status")),"Observed own movement progress reaches the recorded model prompt")
 	check(decisions.all(func(r): return r.provider.get("backend","") == "mock"),"Each decision records the provider's backend")
 	check(decisions.any(func(r): return r.annotation == "mock, results seen"),"The helper is told the results of the previous orders")
 	check(provider.errors == 0,"No helper errors (%d)" % provider.errors)
+	var region_provider := External.new({"port":PORT})
+	region_provider.match_id = "test-commander-region-facts"
+	var region_view: Dictionary = decisions.back().observation.duplicate(true)
+	region_view["position_regions"] = [{"id":"home-sector","centre":region_view.home,"radius":25.0}]
+	var region_choice: Dictionary = region_provider.decide(region_view,decisions.back().available_actions,{"time":region_view.time})
+	check(region_provider.errors == 0 and str(region_choice.meta.get("usage",{}).get("prompt",{}).get("user","")).contains("POSITION REGIONS (current own-unit snapshot): "),"Public scenario regions reach the helper through the normal external-provider entry point")
 
 	var inputs := Recorder.read_lines(folder.path_join("inputs.jsonl"))
 	var replayed := Replay.new(inputs,"test-commander-external")

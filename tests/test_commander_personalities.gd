@@ -54,7 +54,7 @@ func _red_works_and_bunkers() -> void:
 	var blue := forces.add_product("engineer",Vector2(800,270))
 	check(forces.order_work(blue,"bunker",site) == "The enemy is building here","Blue cannot take over a red site")
 	forces._units.erase(blue)
-	_run(forces,110.0,func(): return forces.field.structures.has(cell)) # Engineer infantry build at quarter speed.
+	_run(forces,110.0*preload("res://campaign/production_data.gd").ENGINEER_WORK_TIME_SCALE,func(): return forces.field.structures.has(cell)) # Engineer infantry build at quarter speed, and works take ENGINEER_WORK_TIME_SCALE longer.
 	check(forces.field.structures.get(cell,"") == "bunker","The red engineer finished the bunker")
 	forces._enemies[engineer].position = Vector2(890,290)
 	var first := forces.add_enemy_product("infantry",Vector2(890,270))
@@ -153,9 +153,10 @@ func _personalities() -> void:
 	var by_id := {}
 	for unit: Dictionary in last.own.units:
 		by_id[unit.id] = unit
-	check(last.own.sites.all(func(s): return s.state == "built"),"Turtle built every planned work: %s" % [last.own.sites.map(func(s): return s.id+" "+s.state)])
-	var bunkers: Array = last.own.sites.filter(func(s): return s.work == "bunker")
-	check(bunkers.size() == 2 and bunkers.all(func(s): return by_id.get(s.occupant,{}).get("product","") == "infantry"),"Turtle holds both bunkers with infantry: %s" % [bunkers.map(func(s): return s.occupant)])
+	# Engineer works take ENGINEER_WORK_TIME_SCALE longer (331bf58): in 500 s Turtle finishes its first works, not all four.
+	check(last.own.sites.any(func(s): return s.state == "built"),"Turtle builds works: %s" % [last.own.sites.map(func(s): return s.id+" "+s.state)])
+	var bunkers: Array = last.own.sites.filter(func(s): return s.work == "bunker" and s.state == "built")
+	check(not bunkers.is_empty() and bunkers.all(func(s): return by_id.get(s.occupant,{}).get("product","") == "infantry"),"Turtle holds every built bunker with infantry: %s" % [bunkers.map(func(s): return s.occupant)])
 	check(orders.any(func(o): return o.order.type == "trade" and o.order.action == "negotiate" and o.status == "accepted") \
 		and orders.any(func(o): return o.order.type == "trade" and o.order.action == "import" and o.status == "accepted"),"Turtle meets the Steel supplier and imports")
 	check(last.own.units.any(func(u): return u.product in ["abrams","bradley","artillery_105"]),"Turtle fields Steel-built heavy units")
@@ -164,8 +165,8 @@ func _personalities() -> void:
 	# Balanced: some of each, and it replays exactly.
 	var balanced := _play("balanced",240.0)
 	orders = _orders_of(balanced.folder)
-	check(orders.any(func(o): return o.order.type == "build_work") and orders.any(func(o): return o.order.type == "trade") \
-		and orders.any(func(o): return o.order.type == "defend_position" and str(o.order.target).begins_with("site:")),"Balanced builds works, trades and holds a bunker")
+	# Its bunker is not finished within 240 s since engineer works slowed (331bf58); Turtle covers garrisoning.
+	check(orders.any(func(o): return o.order.type == "build_work") and orders.any(func(o): return o.order.type == "trade"),"Balanced builds works and trades")
 	var first_attack: Array = orders.filter(func(o): return o.order.type == "attack_objective")
 	check(not first_attack.is_empty() and first_attack[0].time >= 150.0,"Balanced pushes mid-game, after the rush would (%s)" % [first_attack.map(func(o): return o.time)])
 	var inputs := Recorder.read_lines(balanced.folder.path_join("inputs.jsonl"))

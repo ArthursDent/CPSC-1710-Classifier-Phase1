@@ -276,8 +276,13 @@ func placement_error(kind: String, at: Vector2, mining = null, working_age: floa
 		if Rail.local_slope(World.to_metres(at),height_fn) > max_s or Rail.local_slope(start_m,height_fn) > max_s or Rail.local_slope(end_m,height_fn) > max_s:
 			return "Slope exceeds 4% maximum"
 	# A building over a pipe would sit on pieces vehicles cannot enter, so Miners and trucks could never reach it.
-	if oil.pipes.keys().any(func(cell: Vector2i) -> bool: return rect.has_point(OilNetwork.centre(cell))):
-		return "A pipeline runs here"
+	# Only pieces under the footprint can have their centre in it.
+	var low := OilNetwork.cell(rect.position)
+	var high := OilNetwork.cell(rect.end)
+	for y in range(low.y,high.y+1):
+		for x in range(low.x,high.x+1):
+			if oil.pipes.has(Vector2i(x,y)) and rect.has_point(OilNetwork.centre(Vector2i(x,y))):
+				return "A pipeline runs here"
 	if Data.BUILDINGS[kind].get("flat",false): # Airstrip: the whole runway on level open ground, not hills.
 		for probe: Vector2 in [rect.position,Vector2(rect.end.x,rect.position.y),rect.end,Vector2(rect.position.x,rect.end.y),rect.get_center()]:
 			if not World.BOUNDS.has_point(probe): return "Outside the theatre"

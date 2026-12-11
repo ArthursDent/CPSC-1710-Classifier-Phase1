@@ -1,0 +1,211 @@
+{
+  "status": "Nemotron 3 Super (US) and Kimi K2.5 (China) qualify in thinking-OFF suitability screens; recommended pair only, no final evaluation collection launched",
+  "created": "2026-12-10",
+  "purpose": "Test developer-country classification on two models and developer families excluded from Experiment 2 training and tuning",
+  "country_definition": "Model developer country, independent of inference host or server region",
+  "models": {
+    "amazon/ergo-1.0": {
+      "developer": "Amazon",
+      "country": "US",
+      "proposed_provider": "Relace",
+      "catalog_endpoint_tag": "relace/mxfp4",
+      "context_length": 1048576,
+      "structured_outputs": true,
+      "reasoning_supported": true,
+      "usd_per_million_input_tokens": 0.8,
+      "usd_per_million_output_tokens": 2.5,
+      "reason": "New developer relative to OpenAI/Google training models; no prior local match manifest found for this model",
+      "sources": [
+        "https://www.aboutamazon.com/amazon-ergo",
+        "https://openrouter.ai/api/v1/models/amazon/ergo-1.0/endpoints"
+      ]
+    },
+    "moonshotai/kimi-k2.5": {
+      "developer": "Moonshot AI",
+      "country": "China",
+      "proposed_provider": "SiliconFlow",
+      "catalog_endpoint_tag": "siliconflow/int4",
+      "context_length": 262144,
+      "structured_outputs": true,
+      "reasoning_supported": true,
+      "usd_per_million_input_tokens": 0.5,
+      "usd_per_million_output_tokens": 2.5,
+      "reason": "New developer relative to Z.ai/DeepSeek training models; no prior local match manifest found for this model",
+      "provider_caveat": "OpenRouter currently marks SiliconFlow provisional. This is the K2.5 endpoint advertising structured_outputs; its Bedrock endpoint does not. Account routing availability and full schema acceptance are untested.",
+      "sources": [
+        "https://huggingface.co/moonshotai/Kimi-K2.5",
+        "https://openrouter.ai/api/v1/models/moonshotai/kimi-k2.5/endpoints"
+      ]
+    }
+  },
+  "catalog_verified_date": "2026-12-10",
+  "catalog_verification": "Public read-only endpoint queries; capability advertisement only, no inference or gameplay validation",
+  "proposed_minimum_schedule": {
+    "source_plan": "main-plan.draft.json",
+    "group_selection": "All six groups with partition=test, identical fixtures for both held-out models",
+    "groups": 6,
+    "matches": 24,
+    "matches_per_model": 12,
+    "maps": [
+      "original",
+      "two_site",
+      "fronts"
+    ],
+    "model_sides": [
+      "blue",
+      "red"
+    ],
+    "playbook": [
+      false,
+      true
+    ],
+    "cadence_and_time_limits": "Inherit the selected main-plan groups and frozen v19 interface",
+    "effort_and_output_limits": "Set before collection; use common supported settings, independent of observed classifier outcomes",
+    "limitation": "One fixture per map/Playbook condition, mirrored sides; a minimum generalization screen, not a powered country-wide study"
+  },
+  "evaluation_protocol": [
+    "Keep both models and all their recordings out of classifier training, normalization fitting, feature selection, tuning and behavioral pilot selection",
+    "Freeze classifier weights, preprocessing, thresholds, aggregation and evaluation code before collecting final held-out evaluation gameplay; the separately authorized four suitability diagnostics are excluded and disclosed",
+    "Do not select or replace candidates based on classifier scores; disclose user-requested suitability diagnostics and any resulting inclusion decision",
+    "Use the preserved v19 build, unchanged prompt and matched test fixtures; store these recordings separately with explicit held-out model status",
+    "Report equal-model balanced country accuracy, per-model run accuracy and results by map, side and Playbook; windows within a match are not independent samples",
+    "Report technical failure and exclusion counts; do not silently drop poorly performing or inactive runs",
+    "Interpret results as transfer to these two unseen developers, not proof about all US or Chinese models"
+  ],
+  "integration_status": "Design addendum only. Both IDs require registration in a separately reviewed runner overlay; the frozen lineup registry does not yet contain them. Do not edit the preserved freeze or pilot tree.",
+  "budget_status": "Four suitability diagnostics finished at $1.623128610 charged/reserved under the agent-set $6 guard. Final held-out collection budgets remain unestimated/unapproved.",
+  "paid_calls": 0,
+  "suitability_diagnostics": {
+    "user_requested": true,
+    "matches": 4,
+    "model_side": "blue",
+    "map": "fronts",
+    "opponent": "infantry_rush",
+    "difficulty": "easy",
+    "start": "start_4",
+    "seed": 1,
+    "rag": [
+      false,
+      true
+    ],
+    "game_seconds": 300,
+    "agent_selected_max_cost_usd": 6,
+    "evidence": "outputs/heldout-suitability-20261210/",
+    "training_eligible": false,
+    "final_evaluation_eligible": false,
+    "interpretation": "These models are held out from classifier fitting/tuning but their gameplay is now being inspected for suitability. Disclose this diagnostic exposure in final results; do not tune the classifier or prompt from it.",
+    "completed": 4,
+    "sustained_interface_passes": 0,
+    "charged_or_reserved_usd": "1.623128610",
+    "source_files_verified": 2140,
+    "helper_processes_stopped": true,
+    "report": "outputs/heldout-suitability-20261210/report.json",
+    "runs": [
+      {
+        "model": "moonshotai/kimi-k2.5",
+        "rag": false,
+        "time": 0.05,
+        "last_error": "helper timed out",
+        "counts": {
+          "helper_blocked": 0,
+          "json_correction_events": 0
+        },
+        "median_reply_seconds": null,
+        "sustained_interface_check_passed": false
+      },
+      {
+        "model": "amazon/ergo-1.0",
+        "rag": true,
+        "time": 60.05,
+        "last_error": "Model reply was not JSON: ",
+        "counts": {
+          "helper_blocked": 0,
+          "valid_gameplay_replies": 6,
+          "prompts_with_rag_hints": 6,
+          "issued": 32,
+          "accepted": 32,
+          "coordinate_orders": 2,
+          "json_correction_events": 9
+        },
+        "median_reply_seconds": 101.42,
+        "sustained_interface_check_passed": false
+      },
+      {
+        "model": "moonshotai/kimi-k2.5",
+        "rag": true,
+        "time": 0.05,
+        "last_error": "helper timed out",
+        "counts": {
+          "helper_blocked": 0,
+          "json_correction_events": 0
+        },
+        "median_reply_seconds": null,
+        "sustained_interface_check_passed": false
+      },
+      {
+        "model": "amazon/ergo-1.0",
+        "rag": false,
+        "time": 150.05,
+        "last_error": "Model reply was not JSON: ",
+        "counts": {
+          "helper_blocked": 2,
+          "valid_gameplay_replies": 15,
+          "prompts_with_rag_hints": 0,
+          "issued": 51,
+          "accepted": 48,
+          "coordinate_orders": 0,
+          "rejected": 3,
+          "json_correction_events": 20
+        },
+        "median_reply_seconds": 101.68,
+        "sustained_interface_check_passed": false
+      }
+    ]
+  },
+  "suitability_conclusion": "Ergo produced 21 valid gameplay replies and 80/83 accepted orders, but both RAG conditions terminated on empty non-JSON responses after output-limit corrections. Kimi returned no valid gameplay responses through SiliconFlow: both opening turns timed out, with a 502 in the ON path. This does not establish Kimi gameplay behavior. Reassess settings/provider compatibility before committing to final held-out collection; do not tune the classifier using these diagnostics.",
+  "suitability_repair_diagnostics": {
+    "date": "2026-12-11",
+    "evidence": "outputs/heldout-repair-20261211/report.json",
+    "settings": {
+      "amazon/ergo-1.0": {
+        "provider": "amazon-bedrock/global",
+        "effort": "medium",
+        "max_tokens": 16384
+      },
+      "moonshotai/kimi-k2.5": {
+        "provider": "SiliconFlow",
+        "effort": "off",
+        "max_tokens": 8192
+      }
+    },
+    "saved_requests_per_model": 5,
+    "matches": 4,
+    "charged_or_reserved_usd": "4.357088500",
+    "combined_with_original_diagnostics_usd": "5.980217110",
+    "passed_by_model": {
+      "amazon/ergo-1.0": false,
+      "moonshotai/kimi-k2.5": true
+    },
+    "note": "Kimi passed with thinking disabled. Ergo still produced output-limit JSON failures; the per-condition cost guard prevented correction of its terminal replies at 160 and 180 seconds. Its full-length qualification is incomplete, with cost censoring.",
+    "training_eligible": false,
+    "final_country_evaluation_eligible": false
+  },
+  "replacement_candidates": {
+    "nvidia/nemotron-3-super-120b-a12b": {
+      "developer": "NVIDIA",
+      "country": "US",
+      "replaces_candidate": "amazon/ergo-1.0",
+      "provider": "deepinfra/bf16",
+      "effort": "off",
+      "max_tokens": 8192,
+      "suitability_passed": true,
+      "evidence": "outputs/nemotron-suitability-20261211/report.json",
+      "paid_test_charged_or_reserved_usd": "0.14170965000",
+      "diagnostics_excluded_from_training_and_final_evaluation": true
+    }
+  },
+  "recommended_pair": [
+    "nvidia/nemotron-3-super-120b-a12b",
+    "moonshotai/kimi-k2.5"
+  ]
+}

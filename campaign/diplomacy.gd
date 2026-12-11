@@ -475,24 +475,25 @@ func step(delta: float, forces, economy, production) -> Array[String]:
 	_check_hub_loads(forces)
 	notices.append_array(_notices)
 	_notices.clear()
-	for truck: Dictionary in trucks(forces).values(): forces.configure_truck_speed(truck)
+	var fleet := trucks(forces) # Nothing below adds or removes a truck before the dispatch.
+	for truck: Dictionary in fleet.values(): forces.configure_truck_speed(truck)
 	var embassy := _note_embassy(production)
 	var completed_orders := []
 	for index in range(orders.size()-1,-1,-1):
 		var order: Dictionary = orders[index]
-		if order.truck != "" and not trucks(forces).has(order.truck):
+		if order.truck != "" and not fleet.has(order.truck):
 			notices.append("%s destroyed; %s" % [order.id,"export cargo lost, no payment" if order.get("direction","") == "export" and order.loaded else ("export pickup canceled" if order.get("direction","") == "export" else "paid cargo lost")])
 			completed_orders.append(index)
 	for index in completed_orders:
 		orders.remove_at(index)
-	if trucks(forces).is_empty():
+	if fleet.is_empty():
 		for index in range(orders.size()-1,-1,-1):
 			var order: Dictionary = orders[index]
 			if order.truck == "" and not order.get("hub",false):
 				economy.gold += float(order.cost)
 				notices.append("%s canceled; no delivery trucks remain%s" % [order.id,"" if order.get("direction","") == "export" else ", import payment refunded"])
 				orders.remove_at(index)
-	for truck: Dictionary in trucks(forces).values():
+	for truck: Dictionary in fleet.values():
 		match truck.get("delivery_state",""):
 			"export_pickup":
 				forces._advance(truck,delta)

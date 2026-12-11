@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 142 # Outposts record the date they changed hands.
+const VERSION := 145 # Site economy time not yet stepped (10 Hz).
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces
@@ -34,6 +34,7 @@ static func snapshot(game) -> Dictionary:
 		"shell_effects": forces.shell_effects.duplicate(true),
 		"rounds": forces.rounds.duplicate(true),
 		"combat_clock": forces.combat_clock,
+		"site_delta": game.site_delta,
 		"player_kills": forces.player_kills,
 		"commander_best_kills": forces.commander_best_kills,
 		"trained_formations": game.trained_formations.duplicate(true),
@@ -113,6 +114,7 @@ static func restore(game, data: Variant) -> String:
 	forces.shell_effects.assign(data.shell_effects.duplicate(true))
 	forces.rounds.assign(data.rounds.duplicate(true))
 	forces.combat_clock = data.combat_clock
+	game.site_delta = float(data.get("site_delta",0.0))
 	forces.player_kills = data.player_kills
 	forces.commander_best_kills = int(data.get("commander_best_kills",0))
 	game.trained_formations = data.get("trained_formations",[]).duplicate(true)

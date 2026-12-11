@@ -91,7 +91,7 @@ func _choice(reply: Dictionary) -> Dictionary:
 	if budget.is_empty(): spent += float(usage.get("cost",0.0))
 	return {"orders":orders,"annotation":reply.get("annotation",""),
 		"meta":{"notes":reply.get("notes",""),"backend":reply.get("backend",""),"model":reply.get("model",""),
-			"usage":usage,"seconds":reply.get("seconds",0.0),"budget":budget,"dropped_fields":int(reply.get("dropped_fields",0)),"order_filter":reply.get("order_filter",{})}}
+			"usage":usage,"seconds":reply.get("seconds",0.0),"budget":budget,"dropped_fields":int(reply.get("dropped_fields",0)),"order_filter":reply.get("order_filter",{}),"batch_validation":reply.get("batch_validation",{})}}
 
 # Live transport: every poll does bounded work and never sleeps or waits for a
 # socket. Headless decide() remains blocking for deterministic record/replay.
@@ -167,7 +167,7 @@ func cancel_pending() -> void:
 func report(orders: Array, executions: Array) -> void:
 	_results = []
 	for i in mini(orders.size(),executions.size()):
-		_results.append([Recorder.plain(orders[i]),{"status":executions[i].status,"reason":executions[i].reason}])
+		_results.append([Recorder.plain(orders[i]),Recorder.plain(executions[i])])
 
 # A blocking JSON request to the helper. Returns the reply, or {"error": text}.
 func request(method: String, path: String, body: Variant = null) -> Dictionary:

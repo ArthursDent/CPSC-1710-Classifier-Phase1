@@ -16,6 +16,17 @@ helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)
 
 
+class AnthropicCost(unittest.TestCase):
+    def test_cached_prompt_tokens_are_billed(self):
+        from types import SimpleNamespace
+        price = helper.Anthropic.PRICE
+        usage = SimpleNamespace(input_tokens=100, output_tokens=10, cache_creation_input_tokens=1000, cache_read_input_tokens=2000)
+        expected = ((100 + 1250 + 200) * price["input"] + 10 * price["output"]) / 1e6
+        self.assertAlmostEqual(helper.Anthropic.cost(usage), expected)
+        bare = SimpleNamespace(input_tokens=100, output_tokens=10, cache_creation_input_tokens=None, cache_read_input_tokens=None)
+        self.assertAlmostEqual(helper.Anthropic.cost(bare), (100 * price["input"] + 10 * price["output"]) / 1e6)
+
+
 class ProviderSelection(unittest.TestCase):
     def test_preflight_validates_both_keys_without_serializing_secrets(self):
         spec = importlib.util.spec_from_file_location("backup_preflight", Path(helper.__file__).with_name("preflight.py"))
@@ -352,6 +363,41 @@ class DroppedConnections(unittest.TestCase):
 
 
 class StandardPrompt(unittest.TestCase):
+    def test_offer_compaction_does_not_change_launch_validation(self):
+        import copy
+        targets = ["contact:a", "contact:b", "contact:c"]
+        actions = {"orders": [
+            {"type": "launch_uav", "units": ["operator"], "roles": [role],
+             "sizes": ["small"], "targets": targets[:]} for role in ("isr", "fpv")], "unavailable": []}
+        original = copy.deepcopy(actions)
+        order = {"type": "launch_uav", "units": ["operator"], "role": "fpv", "size": "small", "target": "contact:a"}
+        self.assertEqual(helper.filter_orders([order], actions), ([order], []))
+        compacted = helper.legal_summary(actions)
+        self.assertIn("target_groups", compacted)
+        self.assertEqual(actions, original)
+        self.assertEqual(helper.filter_orders([order], actions), ([order], []))
+
+    def test_exact_position_reaches_prompt_cleaning_and_normal_decision(self):
+        request = DroppedConnections._request(self)
+        spec = {"types": ["scout_area", "attack_objective", "defend_position"],
+                "format": "point:x,y", "bounds": [0, -540, 960, 1620]}
+        request["actions"]["position_targets"] = spec
+        request["actions"]["orders"].append({"type":"defend_position","units":["E-1"],"targets":["enemy_base"]})
+        order = helper._order("defend_position", units=["E-1"], target="point:320.5,-180.25")
+        expected = {"type": "defend_position", "units": ["E-1"], "target": "point:320.5,-180.25"}
+        self.assertEqual(helper.clean_order(order), (expected, 0))
+        self.assertEqual(helper.legal_summary(request["actions"])["position_targets"], spec)
+        commander = helper.Commander()
+        reply = json.dumps({"orders": [order], "annotation": "Move to cover.", "notes": ""})
+        with patch.object(commander, "_ask", return_value=(reply, {"cost": 0}, helper.Mock())) as ask:
+            result = commander.decide(request)
+        self.assertEqual(result["orders"], [expected])
+        self.assertEqual(result["order_filter"]["blocked_orders"], [])
+        system, user = ask.call_args.args[:2]
+        self.assertIn('point:x,y', system)
+        self.assertIn('"bounds":[0,-540,960,1620]', user)
+        self.assertIn('"position_targets"', user)
+
     def test_remaining_error_constraints_survive_legal_compaction(self):
         actions = {"orders": [
             {"type": "build_unit", "products": [
@@ -400,7 +446,7 @@ class StandardPrompt(unittest.TestCase):
             self.assertEqual(compacted[key], observation[key])
         self.assertEqual(compacted["objectives"][0]["works"], [[9, 19]])
         self.assertTrue(compacted["units"][0]["breaching"])
-        self.assertIn("breach:north", compacted["units"][0]["order"])
+        self.assertEqual(compacted["units"][0]["order"]["target"], "breach:north")
         self.assertEqual(compacted["economy"]["buildings"][0]["queue"][0]["remaining_s"], 7.5)
         self.assertEqual(compacted["economy"]["production_limits"][0]["slots"], 4)
         self.assertNotIn("build_times_s", compacted["economy"])
@@ -528,7 +574,7 @@ class NewerOrders(unittest.TestCase):
         self.assertEqual(helper.clean_order({"type": "flank", "units": ["B-1", "B-2"], "target": "contact:E-1", "item": "left"}), (order, 0))
         self.assertIn("side=left", helper._describe(order))
         self.assertIn("item", helper.SCHEMA["properties"]["orders"]["items"]["required"])
-        self.assertEqual(helper.VERSION, "0.5")
+        self.assertEqual(helper.VERSION, "0.8")
         actions = {"orders": [{"type": "flank", "units": order["units"], "targets": [order["target"]],
                                "sides": ["left", "right"], "constraints": "Visible ground unit"}], "unavailable": []}
         self.assertEqual(helper.legal_summary(actions)["flank"],
@@ -1147,6 +1193,224 @@ class V16HelperImprovements(unittest.TestCase):
         hints = dict(helper.retrieve_playbook_hints(obs, actions, results, [], max_cards=8))
         for card in ("reject_suppress", "reject_flank", "combat_radar_counterbattery", "research_pick_project", "combat_resupply_squads"):
             self.assertIn(card, hints)
+
+
+class DecisionSupport(unittest.TestCase):
+    def fixture(self):
+        obs = DroppedConnections._request(self)['observation']
+        obs['own']['economy'] = {'gold':100,'baseline_per_second':0,'catalogue':[],'buildings':[],'deposits':[],
+                                 'population':{'available':12,'total':30,'working_age':20,'staffed':8},'stockpiles':{'steel':2}}
+        actions = {'orders':[
+            {'type':'build_unit','products':[
+                {'product':'infantry','building':'barracks','cost':{'gold':40},'personnel':6,'materials':{'steel':1}},
+                {'product':'engineer','building':'barracks','cost':{'gold':60},'personnel':6,'materials':{'steel':2}}],
+             'queue_slots':{'barracks':2}},
+            {'type':'scout_area','units':['u'],'targets':['home']},
+            {'type':'defend_position','units':['u'],'targets':['home']},
+            {'type':'build_work','units':['builder'],'sites':[{'site':'hold:blue:0','works':['bunker'],
+                'cost':[{'work':'bunker','gold':10}]}]}], 'unavailable':[]}
+        return obs, actions
+
+    def test_batch_reserves_shared_slots_gold_population_and_materials_without_mutation(self):
+        import copy
+        obs, actions = self.fixture()
+        orders = [{'type':'build_unit','product':p} for p in ['infantry','engineer','infantry','infantry']]
+        before = copy.deepcopy((obs,actions,orders))
+        report = helper.validate_orders(orders,obs,actions)
+        self.assertEqual([c['valid'] for c in report['checks']],[True,False,True,False])
+        self.assertEqual(report['remaining'],{'gold':20,'population':0,'queue_slots':{'barracks':0},'stockpiles':{'steel':0}})
+        self.assertTrue({'queue_full','insufficient_population','insufficient_materials','insufficient_gold'} <= {i['code'] for i in report['issues']})
+        self.assertEqual((obs,actions,orders),before)
+
+    def test_bad_ids_and_conflicting_assignments_return_indexed_legal_values(self):
+        obs, actions = self.fixture()
+        orders = [{'type':'scout_area','units':['u'],'target':'home'},
+                  {'type':'defend_position','units':['u'],'target':'home'},
+                  {'type':'build_work','units':['builder'],'site':'site:hold:blue:0','work':'bunker'},
+                  {'type':'build_work','units':['builder'],'site':'hold:blue:0','work':'bunker'}]
+        report = helper.validate_orders(orders,obs,actions)
+        self.assertEqual([c['valid'] for c in report['checks']],[True,False,False,True])
+        self.assertIn(dict(index=2,field='site',code='invalid_site',reason='Copy the site ID exactly; do not add a prefix',legal_values=['hold:blue:0']),report['issues'])
+        self.assertEqual(report['remaining']['gold'],90)
+
+    def test_materials_are_reserved_per_local_store_and_not_pooled(self):
+        obs, actions = self.fixture()
+        obs['own']['economy']['production_limits'] = [dict(kind='barracks',slots=1,local=True,materials={'steel':1}) for _ in range(2)]
+        report = helper.validate_orders([{'type':'build_unit','product':p} for p in ['engineer','infantry','infantry']],obs,actions)
+        self.assertEqual([c['valid'] for c in report['checks']],[False,True,True])
+        self.assertEqual(obs['own']['economy']['production_limits'][0]['materials']['steel'],1)
+
+    def test_miner_prices_advance_across_the_batch(self):
+        obs, actions = self.fixture()
+        obs['own']['economy'].update(gold=150,mining={'miner_prices':[50,100,200],'miners_bought':0})
+        actions['orders'][0] = {'type':'build_unit','products':[{'product':'miner','building':'mine','cost':{'gold':50}}],'queue_slots':{'mine':5}}
+        report = helper.validate_orders([{'type':'build_unit','product':'miner'}]*3,obs,actions)
+        self.assertEqual([c['valid'] for c in report['checks']],[True,True,False])
+        self.assertEqual(report['remaining']['gold'],0)
+
+    def test_raw_field_feedback_precedes_cleaning_and_invalid_orders_reserve_nothing(self):
+        import copy
+        obs, actions = self.fixture()
+        actions['orders'].append({'type':'hold','units':['u'],'targets':[]})
+        actions['position_targets'] = {'types':['defend_position'],'bounds':[0,0,100,100]}
+        orders = [helper._order('hold',units=['u'],target='point:9,8'),
+                  helper._order('defend_position',units=['u'],target='point:9,8'),
+                  helper._order('build_unit',product='infantry',price=0),
+                  helper._order('build_unit',product='infantry')]
+        before = copy.deepcopy((obs,actions,orders))
+        report = helper.validate_orders(orders,obs,actions)
+        self.assertEqual([c['valid'] for c in report['checks']],[False,True,True,True])
+        unused = [i for i in report['issues'] if i['code']=='unused_field']
+        self.assertEqual([(i['index'],i['field']) for i in unused],[(0,'target')])
+        self.assertIn('does not move',unused[0]['reason'])
+        self.assertIn('defend_position',unused[0]['reason'])
+        self.assertEqual(report['remaining']['gold'],20)
+        self.assertEqual(report['remaining']['queue_slots']['barracks'],0)
+        self.assertEqual(report['warnings'][0]['fields'],['price'])
+        self.assertEqual((obs,actions,orders),before)
+
+    def test_schema_and_canonical_aliases_validate_but_conflicts_do_not(self):
+        obs, actions = self.fixture()
+        for order in ({'type':'build_unit','item':'infantry'}, {'type':'build_unit','product':'infantry'},
+                      {'type':'build_unit','item':'infantry','product':'infantry'}):
+            self.assertTrue(helper.validate_orders([order],obs,actions)['valid'])
+        report = helper.validate_orders([{'type':'build_unit','item':'infantry','product':'engineer'},
+                                         {'type':'build_unit','item':'infantry'}],obs,actions)
+        self.assertEqual([c['valid'] for c in report['checks']],[False,True])
+        self.assertEqual(report['issues'][0]['code'],'conflicting_alias')
+        self.assertEqual(report['remaining']['gold'],60)
+
+    def test_normal_decide_preserves_raw_unused_target_and_reports_it_next_turn(self):
+        obs, actions = self.fixture()
+        actions['orders'].append({'type':'hold','units':['u'],'targets':[]})
+        actions['position_targets'] = {'types':['defend_position'],'bounds':[0,0,100,100]}
+        proposals = [helper._order('hold',units=['u'],target='point:9,8'),
+                     helper._order('defend_position',units=['u'],target='point:9,8'),
+                     helper._order('build_unit',product='infantry',units=['u'],target='home',quantity=1,price=999)]
+        commander = DroppedConnections._commander(self,[json.dumps(dict(orders=proposals,annotation='Position',notes=''))])
+        result = commander.decide(dict(match_id='unused',observation=obs,actions=actions,context={}))
+        self.assertEqual(result['orders'],[{'type':'defend_position','units':['u'],'target':'point:9,8'},
+                                            {'type':'build_unit','product':'infantry'}])
+        self.assertEqual(result['order_filter']['proposed_orders'],proposals)
+        self.assertEqual(result['order_filter']['blocked_orders'][0]['proposed_order'],proposals[0])
+        user = helper.build_user(commander.matches['unused'],obs,actions,{},[])
+        self.assertIn('unused_field',user)
+        self.assertIn('HELPER IGNORED FIELDS',user)
+        self.assertEqual(result['batch_validation']['warnings'][0]['fields'],['units','target','quantity','price'])
+        self.assertEqual(result['batch_validation']['remaining']['gold'],60)
+        self.assertEqual(commander.backends[0].calls,1)
+
+    def test_position_progress_uses_real_own_positions_and_not_retained_claims(self):
+        import copy
+        obs, actions = self.fixture()
+        obs['position_regions'] = [{'id':'A','centre':[0,0],'radius':5}, {'id':'B','centre':[20,0],'radius':5}]
+        obs['own']['units'] = [
+            dict(id='gun',product='artillery_105',kind='105mm',role='artillery',position=[12,0],hp=100,max_hp=100,
+                 moving=False,destination=[20,0],gun_deployment=0.5,
+                 order=dict(type='defend_position',target='point:20,0',goal=[20,0],status='accepted')),
+            dict(id='foot',product='infantry',kind='rifle',role='combat',position=[3,4],hp=100,max_hp=100,moving=False,destination=None)]
+        before = copy.deepcopy(obs)
+        compact = helper.compact(obs,{})
+        self.assertEqual(compact['units'][0]['position_status'],dict(stopped=False,fully_deployed=False,
+            distance_to_destination_map_units=8.0,distance_to_order_goal_map_units=8.0))
+        memory = helper.Memory()
+        memory.notes = 'Artillery is already deployed in A and Infantry holds B.'
+        user = helper.build_user(memory,obs,actions,{},[])
+        facts = json.loads(user.split('POSITION REGIONS (current own-unit snapshot): ')[1].split('\n')[0])
+        self.assertEqual([u['id'] for u in facts[0]['units'] if u['inside']],['foot'])
+        self.assertEqual([u['id'] for u in facts[1]['units'] if u['inside']],[])
+        self.assertEqual(facts[0]['units'][1]['distance_map_units'],5.0)
+        self.assertFalse(facts[0]['units'][0]['inside'])
+        obs['evaluation'] = {'hidden_enemies':[[0,0]],'position_success':True}
+        self.assertEqual(helper.build_user(memory,obs,actions,{},[]),user)
+        self.assertEqual({k:v for k,v in obs.items() if k!='evaluation'},before)
+        obs['own']['units'][0].update(position=[20,0],destination=None,gun_deployment=1.0)
+        facts = helper._support.position_regions(obs)
+        gun = facts[1]['units'][0]
+        self.assertTrue(gun['inside'] and gun['stopped'] and gun['fully_deployed'])
+        self.assertNotIn('position_success',json.dumps(facts))
+
+    def test_position_facts_handle_no_goal_and_invalid_regions_without_inventing_progress(self):
+        obs, _ = self.fixture()
+        obs['position_regions'] = [{'id':'bad','centre':[float('nan'),0],'radius':5},
+                                   {'id':'bad2','centre':[0,0],'radius':-1}]
+        self.assertEqual(helper._support.position_regions(obs),[])
+        self.assertEqual(helper._support.position_status({'position':[0,0],'moving':False}),{'stopped':True})
+        status = helper._support.position_status({'position':[0,0],'moving':False,'destination':None,
+            'order':{'status':'completed','point':[100,0],'goal':[50,0]}})
+        self.assertEqual(status,{'stopped':True,'distance_to_order_goal_map_units':50.0})
+
+    def test_structured_feedback_order_state_and_public_spatial_facts(self):
+        import copy
+        obs, actions = self.fixture()
+        obs['own']['units'] = [dict(id='u',product='infantry',kind='rifle',role='combat',position=[1,2],hp=100,max_hp=100,
+            destination=[9,8],fire_range=35,maximum_downhill_range=40,
+            order=dict(type='defend_position',target='point:9,8',status='accepted',route='woods',stance='cautious',priority='armor',withdraw_at=50,goals={'u':[9,8]}))]
+        obs['spatial'] = dict(columns=2,rows=2,bounds=[0,0,20,20],terrain_types=['Outside','Open','Road','Woods'],terrain=[[3,2],[1,2]])
+        before = copy.deepcopy(obs)
+        compact = helper.compact(obs,{})
+        self.assertEqual(compact['units'][0]['order'],obs['own']['units'][0]['order'])
+        self.assertEqual(compact['units'][0]['destination'],[9,8])
+        self.assertEqual(compact['units'][0]['fire_range_map_units'],35)
+        self.assertEqual(compact['spatial_facts']['landmarks'],[dict(id='woods:1',terrain='Woods',cells=2,at=[5.0,5.0])])
+        obs['evaluation'] = {'hidden_enemies':[[999,999]]}
+        self.assertEqual(helper.compact(obs,{}),compact)
+        self.assertEqual({k:v for k,v in obs.items() if k!='evaluation'},before)
+        result = [[{'type':'build_work','site':'wrong'},{'status':'rejected','reason':'Unknown site wrong'}]]
+        user = helper.build_user(helper.Memory(),obs,actions,{},result)
+        feedback = json.loads(user.split('RESULTS OF YOUR LAST ORDERS: ')[1].split('\n')[0])
+        self.assertEqual(feedback[0]['index'],0)
+        self.assertEqual(feedback[0]['field'],'site')
+        self.assertEqual(feedback[0]['current_offers'][0]['sites'][0]['site'],'hold:blue:0')
+
+    def test_normal_decide_filters_batch_and_feeds_back_issues_without_repair(self):
+        obs, actions = self.fixture()
+        request = dict(match_id='support',observation=obs,actions=actions,context={})
+        proposals = [helper._order('build_unit',product='infantry') for _ in range(3)]
+        commander = DroppedConnections._commander(self,[json.dumps(dict(orders=proposals,annotation='Recruit',notes=''))])
+        result = commander.decide(request)
+        self.assertEqual(result['orders'],[{'type':'build_unit','product':'infantry'}]*2)
+        self.assertEqual(result['order_filter']['proposed_orders'],proposals)
+        self.assertEqual(result['order_filter']['blocked_orders'][0]['index'],2)
+        self.assertFalse(result['batch_validation']['valid'])
+        self.assertIn('queue_full',helper.build_user(commander.matches['support'],obs,actions,{},[]))
+        self.assertEqual(commander.backends[0].calls,1)
+
+    def test_free_validate_endpoint_and_browser_refusal(self):
+        obs, actions = self.fixture()
+        server = helper.ThreadingHTTPServer(('127.0.0.1',0),helper.Handler)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with patch.object(helper.COMMANDER,'_ask',side_effect=AssertionError('Validation must not call a model')):
+            for headers, status in (({},200),({'Origin':'https://example.com'},403)):
+                connection = helper.http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=10)
+                self.addCleanup(connection.close)
+                connection.request('POST','/validate',json.dumps(dict(observation=obs,actions=actions,orders=[helper._order('build_unit',product='infantry')]*3)),headers)
+                response = connection.getresponse()
+                body = json.loads(response.read())
+                self.assertEqual(response.status,status)
+                if status == 200:
+                    self.assertFalse(body['valid'])
+                    self.assertEqual(body['checks'][2]['index'],2)
+
+    def test_free_validate_endpoint_keeps_raw_field_checks(self):
+        obs, actions = self.fixture()
+        actions['orders'].append({'type':'hold','units':['u'],'targets':[]})
+        orders = [helper._order('hold',units=['u'],target='point:9,8')]
+        server = helper.ThreadingHTTPServer(('127.0.0.1',0),helper.Handler)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with patch.object(helper.COMMANDER,'_ask',side_effect=AssertionError('Validation must not call a model')):
+            connection = helper.http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=10)
+            self.addCleanup(connection.close)
+            connection.request('POST','/validate',json.dumps(dict(observation=obs,actions=actions,orders=orders)))
+            response = connection.getresponse()
+            self.assertEqual(response.status,200)
+            body = json.loads(response.read())
+            self.assertFalse(body['valid'])
+            self.assertEqual(body,helper.validate_orders(orders,obs,actions))
 
 
 if __name__ == "__main__":

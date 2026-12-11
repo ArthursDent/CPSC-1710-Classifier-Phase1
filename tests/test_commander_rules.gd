@@ -7,7 +7,17 @@ const Match = preload("res://campaign/commander/match.gd")
 const Scripted = preload("res://campaign/commander/scripted_commander.gd")
 const Recorder = preload("res://campaign/commander/recorder.gd")
 const Spatial = preload("res://campaign/commander/spatial_capture.gd")
+const Replay = preload("res://campaign/commander/replay_provider.gd")
 var failures := 0
+
+class PointProvider extends "res://campaign/commander/external_provider.gd":
+	func _init() -> void:
+		super({"non_blocking":true})
+	func decide(observation: Dictionary, _actions: Dictionary, context: Dictionary) -> Dictionary:
+		if context.decision != 0: return _choice({"orders":[]})
+		var unit: Dictionary = observation.own.units[0]
+		var point: Vector2 = unit.position+Vector2(12.25,0.5)
+		return _choice({"orders":[{"type":"scout_area","units":[unit.id],"target":"point:%.3f,%.3f" % [point.x,point.y]}]})
 
 func check(ok: bool, message: String) -> void:
 	if not ok:
@@ -18,8 +28,86 @@ func _initialize() -> void:
 	_check_invalid_order_type()
 	_check_miner_resources()
 	_check_spatial_capture()
+	_check_exact_positions()
 	print("PASS: commander rules (invalid order types, miner resources, spatial capture)" if failures == 0 else "FAILED test_commander_rules")
 	quit(0 if failures == 0 else 1)
+
+func _check_exact_positions() -> void:
+	var m := Match.new({"scenario":"economy","condition":"accelerated","record":false,
+		"provider":Scripted.new(),"blue_provider":Scripted.new()})
+	for side: String in ["red","blue"]:
+		var issued = m.orders if side == "red" else m.blue_orders
+		var obs: Dictionary = m.observation(side,m.knowledge if side == "red" else m.blue_knowledge,issued)
+		var unit: Dictionary = m._red_units(side).values().filter(func(u): return u.kind == "rifle")[0]
+		var point: Vector2 = unit.position+Vector2(6.25,0.5)
+		var target := "point:%.3f,%.3f" % [point.x,point.y]
+		point = Orders.resolve(target,obs)
+		var spec := {"type":"scout_area","units":[unit.id],"target":target}
+		var legal := Orders.available(obs,m.forces)
+		check(legal.position_targets.bounds == obs.map_bounds,"Exact movement publishes actual map bounds for "+side)
+		check(Orders.option_count(legal).continuous_target_types == Orders.POSITION_TYPES,"Continuous coordinate choices are identified separately from finite option totals")
+		for kind: String in Orders.POSITION_TYPES:
+			spec.type = kind
+			var result: Dictionary = issued.execute(spec,obs,m.forces,0.0)
+			check(result.status == "accepted" and unit.destination == point,"Exact %s destination for %s" % [kind,side])
+		var params := {"type":"defend_position","units":[unit.id],"target":target,"route":"woods","priority":"armor","stance":"cautious","withdraw_at":40}
+		check(issued.execute(params,obs,m.forces,0.0).status == "accepted","Parameterized order accepted")
+		var ongoing: Dictionary = issued.order_of(unit.id)
+		check(ongoing.route == "woods" and ongoing.priority == "armor" and ongoing.stance == "cautious" and ongoing.withdraw_at == 40 and ongoing.goal == point,"Ongoing order retains route, priority, stance, withdrawal and per-unit goal")
+		var updated: Dictionary = m.observation(side,m.knowledge if side == "red" else m.blue_knowledge,issued)
+		check(updated.own.units.any(func(u): return u.id == unit.id and u.destination == point and u.order.stance == "cautious"),"Normal faction observation carries full ongoing order and current destination")
+		var before: Dictionary = issued.export_state()
+		var assigned: String = issued.assigned[unit.id]
+		for bad: Variant in ["point:","point:1,2,3","point:one,2","point:nan,2","point:inf,2","point:1e999,2","point:-99999,0",null,7]:
+			spec.target = bad
+			check(issued.execute(spec,obs,m.forces,0.0).status == "rejected","Malformed/out-of-bounds position rejected: "+str(bad))
+		check(issued.assigned[unit.id] == assigned and unit.destination == point,"Invalid position preserves previous movement")
+		spec.target = target
+		unit["immobile"] = true
+		check(issued.execute(spec,obs,m.forces,0.0).status == "rejected","Unreachable exact position rejected")
+		check(issued.assigned[unit.id] == assigned and unit.destination == point,"No-route rejection preserves assignment and destination")
+		unit.erase("immobile")
+		var second: Dictionary = obs.own.units.filter(func(u): return u.id != unit.id and u.role != "truck")[0]
+		var roster: Dictionary = m._red_units(side)
+		roster[second.id]["immobile"] = true
+		spec.units = [unit.id,second.id]
+		check(issued.execute(spec,obs,m.forces,0.0).status == "rejected","A group with one unreachable unit is rejected as a whole")
+		check(issued.assigned[unit.id] == assigned and unit.destination == point,"Group preflight does not partially move a reachable member")
+		roster[second.id].erase("immobile")
+		spec.units = [unit.id]
+		var wall := m.forces.field.fine_key(point)
+		m.forces.field.structures[wall] = "wall"
+		check(issued.execute(spec,obs,m.forces,0.0).status == "rejected","Blocked terrain is rejected without a nearby substitute")
+		m.forces.field.structures.erase(wall)
+		check(before.orders == issued.export_state().orders,"Rejected positions do not supersede active orders")
+		for kind: String in ["fire_mission","launch_uav","suppress","flank","paradrop","withdraw"]:
+			spec.type = kind
+			check(Orders.validate(spec,obs) != "","Coordinate targets cannot bypass "+kind+" restrictions")
+		var bounds: Array = obs.map_bounds
+		check(Orders.resolve("point:%s,%s" % [bounds[0],bounds[1]],obs) != null,"Minimum map edge accepted")
+		check(Orders.resolve("point:%s,%s" % [bounds[0]+bounds[2],bounds[1]],obs) == null,"Maximum map edge rejected")
+		var narrow := obs.duplicate()
+		narrow.map_bounds = [0,0,10,10]
+		check(Orders.resolve("point:10,2",narrow) == null,"Position bounds follow the current map")
+		var gun: String = m.forces.add_enemy_product("artillery_105",unit.position) if side == "red" else m.forces.add_product("artillery_105",unit.position)
+		obs = m.observation(side,m.knowledge if side == "red" else m.blue_knowledge,issued)
+		var gun_order := {"type":"attack_objective","units":[gun],"target":target}
+		check(issued.execute(gun_order,obs,m.forces,0.0).status == "accepted" and m._red_units(side)[gun].destination == point,"Artillery moves to exact coordinates without attack standoff")
+
+	# Exercise normal provider -> match -> recorder -> replay with fractional coordinates.
+	var source := Match.new({"match_id":"test-exact-position","seed":2,"time_limit":12.0,"provider":PointProvider.new()})
+	var first: Dictionary = source.run()
+	var rows := Recorder.read_lines(source.recorder.folder.path_join("decisions.jsonl"))
+	var inputs := Recorder.read_lines(source.recorder.folder.path_join("inputs.jsonl"))
+	var opening: Dictionary = rows[0].decision
+	check(opening.orders[0].target.begins_with("point:") and opening.executions[0].status == "accepted","External model-format point is accepted and recorded")
+	var id: String = opening.orders[0].units[0]
+	var goal: Vector2 = Orders.resolve(opening.orders[0].target,source.observation())
+	check(source.forces._enemies[id].position.distance_to(goal) < 1.0,"Normal simulation moves to the chosen fractional position")
+	var replay := Replay.new(inputs,"test-exact-position")
+	var copy := Match.new({"seed":2,"time_limit":12.0,"record":false,"provider":replay,"blue_replay":replay})
+	var second: Dictionary = copy.run()
+	check(second.hashes == first.hashes and second.result == first.result,"Exact positions replay with identical decision hashes and outcome")
 
 func _check_invalid_order_type() -> void:
 	var orders := Orders.new()

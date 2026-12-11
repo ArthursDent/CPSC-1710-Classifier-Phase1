@@ -41,8 +41,7 @@ func _init(game, red, blue, id: String, seconds: float, collection: Dictionary =
 		"timing":"normal world fixed ticks, paused for synchronous provider replies"},true)
 	assert(recorder.open(id,data))
 
-func observation(side := "red", faction_knowledge = null, faction_orders = null) -> Dictionary:
-	var seen := super.observation(side,faction_knowledge,faction_orders)
+func _finish_observation(seen: Dictionary, side: String) -> void:
 	seen.home = Map.site_anchor(side+"_south")
 	seen.objectives = [{"id":"enemy_base","kind":"base","position":Map.site_anchor(("blue" if side == "red" else "red")+"_south")}]
 	# Capture ownership and flag locations are public; do not expose hidden contestants.
@@ -50,7 +49,6 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 	seen["capture_income"] = review_game.capture_points.site_rates(side+"_south",red_production if side == "red" else production)
 	for point: Dictionary in seen.capture_points:
 		seen.objectives.append({"id":"capture:"+point.id,"kind":"capture_point","position":point.position})
-	return seen
 
 func _red_sites(side := "red") -> Array:
 	var out := []

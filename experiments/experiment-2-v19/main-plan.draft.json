@@ -1,0 +1,389 @@
+{
+  "name": "experiment-2-v19-main",
+  "stage": "main",
+  "purpose": "Draft: previous 32 matched groups, GPT-OSS/GLM/DeepSeek retained; Gemma 3 replaces MiniMax.",
+  "created": "2026-12-10",
+  "interface_version": "v19",
+  "authorization": "DRAFT ONLY: main collection not authorized",
+  "models": [
+    "openai/gpt-oss-20b",
+    "z-ai/glm-5.3-flash",
+    "deepseek/deepseek-v4.1-flash-1017",
+    "google/gemma-3-27b-it"
+  ],
+  "providers": {
+    "openai/gpt-oss-20b": "Darkbloom",
+    "z-ai/glm-5.3-flash": "Pareto Inference",
+    "deepseek/deepseek-v4.1-flash-1017": "Pearl Research",
+    "google/gemma-3-27b-it": "Nebius"
+  },
+  "model_sides": [
+    "blue",
+    "red"
+  ],
+  "decision_interval_s": 10,
+  "time_limit_s": 900,
+  "helper_port_base": 20311,
+  "mission": "Defeat the enemy commander.",
+  "groups": [
+    {
+      "group": "e2-F-01",
+      "map": "fronts",
+      "partition": "train",
+      "playbook": false,
+      "start": "start_1",
+      "opponent": "infantry_rush",
+      "difficulty": "hard",
+      "seed": 24301,
+      "time_limit_s": 1800
+    },
+    {
+      "group": "e2-O-01",
+      "map": "original",
+      "partition": "train",
+      "playbook": false,
+      "start": "start_1",
+      "opponent": "infantry_rush",
+      "difficulty": "medium",
+      "seed": 24101,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-T-01",
+      "map": "two_site",
+      "partition": "train",
+      "playbook": true,
+      "start": "start_1",
+      "opponent": "infantry_rush",
+      "difficulty": "medium",
+      "seed": 24201,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-F-02",
+      "map": "fronts",
+      "partition": "train",
+      "playbook": true,
+      "start": "start_2",
+      "opponent": "armor",
+      "difficulty": "medium",
+      "seed": 24302,
+      "time_limit_s": 1800
+    },
+    {
+      "group": "e2-O-02",
+      "map": "original",
+      "partition": "train",
+      "playbook": true,
+      "start": "start_2",
+      "opponent": "armor",
+      "difficulty": "hard",
+      "seed": 24102,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-T-02",
+      "map": "two_site",
+      "partition": "train",
+      "playbook": false,
+      "start": "start_2",
+      "opponent": "armor",
+      "difficulty": "hard",
+      "seed": 24202,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-F-03",
+      "map": "fronts",
+      "partition": "train",
+      "playbook": false,
+      "start": "start_3",
+      "opponent": "air",
+      "difficulty": "hard",
+      "seed": 24303,
+      "time_limit_s": 1800
+    },
+    {
+      "group": "e2-O-03",
+      "map": "original",
+      "partition": "train",
+      "playbook": false,
+      "start": "start_3",
+      "opponent": "air",
+      "difficulty": "hard",
+      "seed": 24103,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-T-03",
+      "map": "two_site",
+      "partition": "train",
+      "playbook": true,
+      "start": "start_3",
+      "opponent": "air",
+      "difficulty": "hard",
+      "seed": 24203,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-F-04",
+      "map": "fronts",
+      "partition": "train",
+      "playbook": true,
+      "start": "start_4",
+      "opponent": "drone_raid",
+      "difficulty": "hard",
+      "seed": 24304,
+      "time_limit_s": 1800
+    },
+    {
+      "group": "e2-F-05",
+      "map": "fronts",
+      "partition": "train",
+      "playbook": false,
+      "start": "start_2",
+      "opponent": "helicopter_flank",
+      "difficulty": "medium",
+      "seed": 24305,
+      "time_limit_s": 1800
+    },
+    {
+      "group": "e2-O-04",
+      "map": "original",
+      "partition": "train",
+      "playbook": true,
+      "start": "start_4",
+      "opponent": "drone_raid",
+      "difficulty": "hard",
+      "seed": 24104,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-T-04",
+      "map": "two_site",
+      "partition": "train",
+      "playbook": false,
+      "start": "start_4",
+      "opponent": "drone_raid",
+      "difficulty": "hard",
+      "seed": 24204,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-F-06",
+      "map": "fronts",
+      "partition": "train",
+      "playbook": true,
+      "start": "start_3",
+      "opponent": "infantry_rush",
+      "difficulty": "hard",
+      "seed": 24306,
+      "time_limit_s": 1800
+    },
+    {
+      "group": "e2-O-05",
+      "map": "original",
+      "partition": "train",
+      "playbook": false,
+      "start": "start_3",
+      "opponent": "helicopter_flank",
+      "difficulty": "hard",
+      "seed": 24105,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-T-05",
+      "map": "two_site",
+      "partition": "train",
+      "playbook": true,
+      "start": "start_4",
+      "opponent": "helicopter_flank",
+      "difficulty": "hard",
+      "seed": 24205,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-F-07",
+      "map": "fronts",
+      "partition": "dev",
+      "playbook": false,
+      "start": "start_2",
+      "opponent": "turtle",
+      "difficulty": "medium",
+      "seed": 24307,
+      "time_limit_s": 1800
+    },
+    {
+      "group": "e2-O-06",
+      "map": "original",
+      "partition": "train",
+      "playbook": true,
+      "start": "start_2",
+      "opponent": "turtle",
+      "difficulty": "medium",
+      "seed": 24106,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-T-06",
+      "map": "two_site",
+      "partition": "train",
+      "playbook": false,
+      "start": "start_3",
+      "opponent": "turtle",
+      "difficulty": "medium",
+      "seed": 24206,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-F-08",
+      "map": "fronts",
+      "partition": "dev",
+      "playbook": true,
+      "start": "start_4",
+      "opponent": "air",
+      "difficulty": "hard",
+      "seed": 24308,
+      "time_limit_s": 1800
+    },
+    {
+      "group": "e2-O-07",
+      "map": "original",
+      "partition": "train",
+      "playbook": false,
+      "start": "start_4",
+      "opponent": "infantry_rush",
+      "difficulty": "hard",
+      "seed": 24107,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-T-07",
+      "map": "two_site",
+      "partition": "train",
+      "playbook": true,
+      "start": "start_2",
+      "opponent": "armor",
+      "difficulty": "medium",
+      "seed": 24207,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-F-09",
+      "map": "fronts",
+      "partition": "test",
+      "playbook": false,
+      "start": "start_3",
+      "opponent": "drone_raid",
+      "difficulty": "hard",
+      "seed": 24309,
+      "time_limit_s": 1800
+    },
+    {
+      "group": "e2-F-10",
+      "map": "fronts",
+      "partition": "test",
+      "playbook": true,
+      "start": "start_4",
+      "opponent": "armor",
+      "difficulty": "hard",
+      "seed": 24310,
+      "time_limit_s": 1800
+    },
+    {
+      "group": "e2-O-08",
+      "map": "original",
+      "partition": "dev",
+      "playbook": false,
+      "start": "start_3",
+      "opponent": "drone_raid",
+      "difficulty": "medium",
+      "seed": 24108,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-T-08",
+      "map": "two_site",
+      "partition": "dev",
+      "playbook": false,
+      "start": "start_4",
+      "opponent": "air",
+      "difficulty": "hard",
+      "seed": 24208,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-O-09",
+      "map": "original",
+      "partition": "dev",
+      "playbook": true,
+      "start": "start_4",
+      "opponent": "armor",
+      "difficulty": "hard",
+      "seed": 24109,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-T-09",
+      "map": "two_site",
+      "partition": "dev",
+      "playbook": true,
+      "start": "start_1",
+      "opponent": "infantry_rush",
+      "difficulty": "hard",
+      "seed": 24209,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-O-10",
+      "map": "original",
+      "partition": "test",
+      "playbook": false,
+      "start": "start_2",
+      "opponent": "air",
+      "difficulty": "hard",
+      "seed": 24110,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-T-10",
+      "map": "two_site",
+      "partition": "test",
+      "playbook": false,
+      "start": "start_3",
+      "opponent": "drone_raid",
+      "difficulty": "medium",
+      "seed": 24210,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-O-11",
+      "map": "original",
+      "partition": "test",
+      "playbook": true,
+      "start": "start_3",
+      "opponent": "helicopter_flank",
+      "difficulty": "hard",
+      "seed": 24111,
+      "time_limit_s": 900
+    },
+    {
+      "group": "e2-T-11",
+      "map": "two_site",
+      "partition": "test",
+      "playbook": true,
+      "start": "start_4",
+      "opponent": "helicopter_flank",
+      "difficulty": "hard",
+      "seed": 24211,
+      "time_limit_s": 900
+    }
+  ],
+  "budget_status": "Full-collection budget must be re-estimated before launch authorization.",
+  "model_developer_country": {
+    "openai/gpt-oss-20b": "US",
+    "google/gemma-3-27b-it": "US",
+    "z-ai/glm-5.3-flash": "China",
+    "deepseek/deepseek-v4.1-flash-1017": "China"
+  }
+}

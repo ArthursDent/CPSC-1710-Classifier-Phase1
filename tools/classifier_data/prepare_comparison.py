@@ -12,9 +12,9 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from build_dataset import ORDER_TYPES, features, label_of
+from build_dataset import ORDER_TYPES, coordinate_target, features, label_of
 
-VERSION = "commander-comparison-v5"
+VERSION = "commander-comparison-v6"
 SIZE = 512  # v5: was 256; Two-site units crowded into a few pixels.
 MAP_WIDTH = SIZE - 32  # Right-hand action-count panel stays 32 px.
 # Fixed normalized viewport (low_x, high_x, low_y, high_y) for Two-site (bases sit near south border y=+0.442;
@@ -222,12 +222,12 @@ def snapshot(record, home, enemy, path, parameters=False, viewport=None, mirror_
             draw.rectangle((x-2, y-2, x+2, y+2), outline=line_color)
 
     def destination_of(order):
-        return targets.get(order.get("target"))
+        return coordinate_target(order.get("target")) or targets.get(order.get("target"))
 
     targets = target_positions(obs)
     for order in orders:
         line_color = ("#ffca60" if order.get("ammo") == "HE" else "#d8e8eb") if order.get("type") == "fire_mission" else "#cf82ff"
-        destination = targets.get(order.get("target"))
+        destination = destination_of(order)
         if parameters and order.get("route") == "woods":
             line_color = "#5fcf7a"  # Concealed route: green, not lane-bent.
         if order.get("target") and destination is None:

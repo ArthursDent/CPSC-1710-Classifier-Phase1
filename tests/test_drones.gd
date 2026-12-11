@@ -22,6 +22,7 @@ func run(f: Forces, seconds: float) -> void:
 		t += 0.25
 
 func _run() -> void:
+	launch_sight_matches_refresh()
 	vehicle_scout_rules()
 	drone_research_rules()
 	click_attack_strike()
@@ -132,6 +133,32 @@ func _run() -> void:
 	quit(1 if failures > 0 else 0)
 
 # A player attack order on a Drone Infantry squad stops it, launches its attack drone and sends that at the target.
+# A launch updates sight for the new drone only; with nothing moved, that must match a full refresh.
+func launch_sight_matches_refresh() -> void:
+	var f := Forces.new()
+	f.theatre = true
+	var at := Vector2(300,262)
+	var squad := f.add_product("drone_infantry",at)
+	f._units[squad].sight = 1.0 # Only the drone (sight 57.5) can add sightings.
+	for i in 20: f.add_garrison("G%d" % i,at+Vector2(20.0*(i+1),5.0),60.0)
+	f._update_observations()
+	var before := f._visible.size()
+	f.launch_drone(squad,"isr")
+	var launched := f._visible.keys()
+	launched.sort()
+	f._update_observations()
+	var full := f._visible.keys()
+	full.sort()
+	check(launched == full and full.size() > before,"A blue launch sees at once, as a full refresh would (%d -> %d)" % [before,full.size()])
+	var foe := f.add_product("drone_infantry",at+Vector2(30,0))
+	f._enemies[foe] = f._units[foe]
+	f._units.erase(foe)
+	f._update_observations()
+	var red_drone := f.launch_drone(foe,"isr")
+	var seen := f._visible.has(red_drone)
+	f._update_observations()
+	check(red_drone != "" and seen == f._visible.has(red_drone) and seen,"A red launch is seen at once, as a full refresh would")
+
 func click_attack_strike() -> void:
 	var f := Forces.new()
 	f.theatre = true

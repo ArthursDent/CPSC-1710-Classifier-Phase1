@@ -17,13 +17,21 @@ var _blue_last_decision := -100000
 var _blue_last_look := -100000
 var _blue_retry_after := 0
 var live_classifier = preload("res://campaign/commander/live_classifier.gd").new()
+# The live world spreads a scripted decision over several steps, one part each (the observation's parts, then list,
+# choose, apply), so the parts' costs do not stack in one frame; headless runs (match.run) decide at once.
+# _staged holds red's decision in progress.
+var spread := false
+var _staged := {}
 
 func _recording() -> bool:
 	return recorder != null
 
 func _decide(trigger: String) -> void:
 	if provider is Scripted:
-		super._decide(trigger)
+		if not spread: super._decide(trigger)
+		elif _staged.is_empty():
+			_staged = _decide_begin(trigger)
+			_staged["parts"] = _observation_parts()+["actions","pick","apply"]
 		return
 	if not _request.is_empty() or Time.get_ticks_msec() < _retry_after:
 		return
@@ -67,8 +75,10 @@ func _poll_external(game) -> void:
 func advance(delta: float, game) -> void:
 	if result != "":
 		return
+	spread = true
 	live_classifier.poll()
 	_poll_external(game)
+	_step_staged()
 	_red_turn()
 	_step_economy(delta)
 	forces.red_fuel_empty = not red_fuel.step(delta,red_production,red_economy,forces.red_vehicle_fuel_seconds)
@@ -88,6 +98,39 @@ func advance(delta: float, game) -> void:
 		_outcome(true)
 		game.notify(result+" — use Restart test to play again")
 	if blue_provider != null and result == "": _live_blue(game)
+
+# The next part of a spread decision, one per step.
+func _step_staged() -> void:
+	_red_part()
+
+func _red_part() -> bool:
+	if _staged.is_empty(): return false
+	var step := _staged
+	var part: String = step.parts.pop_front()
+	match part:
+		"actions":
+			_finish_observation(step.seen,"red")
+			_fresh_bank(step.seen,red_economy,red_production)
+			_decide_actions(step)
+		"pick": _decide_pick(step)
+		"apply":
+			_staged = {}
+			_decide_apply(step)
+		_: _observe(part,step.seen,"red")
+	return true
+
+# Gold and stockpiles move every step (income, repairs): a spread decision lists its actions with the bank as it is
+# then, not as it was when the decision started looking.
+# Local stores move too (a factory's steel can leave in that one step), so catalogue errors are rechecked as well.
+static func _fresh_bank(seen: Dictionary, bank, producer) -> void:
+	var economy: Dictionary = seen.own.economy
+	if economy.is_empty(): return
+	economy.gold = bank.gold
+	economy.stockpiles = bank.stockpiles.duplicate()
+	var people: int = producer.available_population(bank)
+	for entry: Dictionary in economy.get("catalogue",[]):
+		var makers: Array = producer.buildings.values().filter(func(b): return entry.product in Data.BUILDINGS[b.kind].products)
+		entry.error = catalogue_error(producer,bank,entry.product,people,makers)
 
 func blue_observation() -> Dictionary:
 	return observation("blue",blue_knowledge,blue_orders)
@@ -229,7 +272,7 @@ func export_live() -> Dictionary:
 		"red_production":red_production.export_state(),"red_economy":Registry.economy_state(red_economy),
 		"red_diplomacy":red_diplomacy.export_state(),"red_fuel":red_fuel.export_state(),"red_fuel_empty":forces.red_fuel_empty,
 		"last_decision":_last_decision_tick,"pending_events":_pending_events.duplicate(true),"red_ids":_red_ids.duplicate(),
-		"start_counts":_start_counts.duplicate(),"built":_built.duplicate()}
+		"start_counts":_start_counts.duplicate(),"built":_built.duplicate(),"staged":_staged.duplicate(true)}
 	if blue_provider is External:
 		data["classifier"] = live_classifier.export_state()
 		data["duel"] = {"match_id":match_id,"provider":provider_state(blue_provider),"decision":blue_decision,
@@ -272,6 +315,7 @@ func restore_live(data: Dictionary) -> void:
 	_red_ids = data.red_ids.duplicate()
 	_start_counts = data.start_counts.duplicate()
 	_built = data.built.duplicate()
+	_staged = data.staged.duplicate(true)
 	_last_outcome = tick
 	_last_checkpoint = tick
 	if data.has("duel"): _restore_duel(data.duel)

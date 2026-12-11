@@ -55,6 +55,8 @@ var fronts_name := ""
 var blue_name := ""
 var start_preset := ""
 var rejected := {"red":{},"blue":{}} # side -> reason -> count, for batches (tools/fronts_match.gd); not saved.
+var _blue_staged := {} # Blue's spread decision in progress (live_commander.spread).
+var _blue_goes := false # Whose decision part runs next while both sides have one in progress.
 var _open_memo = null # side -> _structure_site's open ground while one observation is built: nothing moves inside it.
 
 static func names() -> Array:
@@ -99,7 +101,7 @@ func _init(config: Dictionary) -> void:
 	red_production.oil = game.production_view.production.oil # The map's one pipe network; Red's pipes never meet Blue's.
 	red_diplomacy.side = "red"
 	red_diplomacy.home_site_id = "red_hub"
-	forces.red_drone_economy = red_economy
+	_bank_red_sites()
 	forces.set_world_buildings(game.registry.buildings) # match.gd pointed it at the viewed site only.
 	production = game.registry.records["blue_hub"].production # Blue's factories; match.gd took the viewed site's.
 	blue_diplomacy = game.registry.records["blue_hub"].diplomacy
@@ -186,10 +188,17 @@ func _works_near(at: Vector2) -> Array:
 			if centre.distance_to(at) <= Scripted.ODDS_RADIUS: out.append(centre)
 	return out
 
-func observation(side := "red", faction_knowledge = null, faction_orders = null) -> Dictionary:
+func _observation_parts() -> Array:
+	return super()+["fronts"]
+
+func _observe(part: String, view: Dictionary, side: String, faction_knowledge = null, faction_orders = null) -> void:
 	_open_memo = {}
-	var view := super(side,faction_knowledge,faction_orders)
+	if part == "fronts": _observe_fronts(view,side)
+	else: super(part,view,side,faction_knowledge,faction_orders)
 	_open_memo = null
+
+# Outposts, waypoints, breaches and defensive sites: read after the units and economy parts.
+func _observe_fronts(view: Dictionary, side: String) -> void:
 	var all := outposts()
 	view.objectives = targets(side).map(func(s): return {"id":"outpost:"+s,"kind":"outpost","position":all[s].position,"works":_works_near(all[s].position)})
 	# Ownership is public; only the observing side's capture timer is exposed.
@@ -243,12 +252,12 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 				view.breaches.append({"id":"breach:%s:%d:%d" % [objective.id,cell.x,cell.y],"objective":objective.id,"position":Field.key_center(cell)})
 	var roster: Dictionary = forces._enemies if side == "red" else forces._units
 	for unit: Dictionary in view.own.units:
-		unit["breaching"] = roster[unit.id].has("breach_task")
+		unit["breaching"] = roster.get(unit.id,{}).has("breach_task") # A unit seen in an earlier part may have died since.
 	# Public map geometry and the observer's own works, shared by every provider.
 	view.own.sites = _defensive_sites(side,view)
 	var controller = provider if side == "red" else blue_provider
 	if controller is DifficultyStrategy:
-		for unit: Dictionary in view.own.units: unit["sight"] = float(roster[unit.id].get("sight",0.0))
+		for unit: Dictionary in view.own.units: unit["sight"] = float(roster.get(unit.id,{}).get("sight",0.0))
 		view.waypoints["enemy_hub"] = Map.hub_anchor("blue" if side == "red" else "red")
 		var scout_reach: float = float(Data.PRODUCTS.technical.sheet.observation)/Data.SHEET_UNITS_PER_MAP_UNIT*forces.range_scale()*0.8
 		for objective: Dictionary in view.objectives:
@@ -270,7 +279,6 @@ func observation(side := "red", faction_knowledge = null, faction_orders = null)
 		for item: Dictionary in view.own.economy.structures:
 			for site: Dictionary in item.get("sites",[]):
 				if not controller._behind(site.position,view): view.waypoints["secure:"+site.id] = site.position
-	return view
 
 func _defensive_sites(side: String, view: Dictionary) -> Array:
 	var out := []
@@ -308,6 +316,12 @@ func _set_rallies(side := "red") -> void:
 			building.rally = pickup if waits else point
 			building.rally_set = true
 
+# Fronts site records share Blue's economy; Red's site-homed units must pay from Red's bank.
+func _bank_red_sites() -> void:
+	forces.red_drone_economy = red_economy
+	for id: String in forces.site_economies:
+		if id.begins_with("red_"): forces.site_economies[id] = red_economy
+
 func _decide(trigger: String) -> void:
 	if targets().is_empty(): return # Red holds every outpost: the world has ended the game.
 	_set_rallies()
@@ -331,17 +345,58 @@ func _prepare_blue() -> bool:
 	_set_rallies("blue")
 	return true
 
+# Blue's decision in the same parts as red's (match._decide_look); the live world runs one part per step.
 func _decide_blue() -> void:
-	var seen := blue_observation()
-	var actions := Orders.available(seen,forces,not (blue_provider is Scripted))
+	if spread:
+		if _blue_staged.is_empty(): _blue_staged = _blue_begin()
+		return
+	var step := _blue_begin()
+	for part: String in _observation_parts(): _observe(part,step.seen,"blue",blue_knowledge,blue_orders)
+	_finish_observation(step.seen,"blue")
+	_blue_actions(step)
+	_blue_pick(step)
+	_blue_apply(step)
+
+func _blue_begin() -> Dictionary:
 	var context := {"match_id":match_id+"/blue","side":"blue","time":time(),"tick":tick,"decision":blue_decision,"trigger":"tick",
 		"events":_blue_events.duplicate(true)}
-	var choice: Dictionary = blue_provider.decide(seen,actions,context)
-	for order: Dictionary in choice.get("orders",[]):
-		var done: Dictionary = blue_orders.execute(order,seen,forces,time(),{"production":production,"economy":game.economy,"diplomacy":blue_diplomacy,"mining":mining})
+	_blue_events.clear()
+	return {"seen":{},"context":context,"parts":_observation_parts()+["actions","pick","apply"]}
+
+func _blue_actions(step: Dictionary) -> void:
+	step["actions"] = Orders.available(step.seen,forces,not (blue_provider is Scripted))
+
+func _blue_pick(step: Dictionary) -> void:
+	step["orders"] = blue_provider.decide(step.seen,step.actions,step.context).get("orders",[])
+
+func _blue_apply(step: Dictionary) -> void:
+	for order: Dictionary in step.orders:
+		var done: Dictionary = blue_orders.execute(order,step.seen,forces,time(),{"production":production,"economy":game.economy,"diplomacy":blue_diplomacy,"mining":mining})
 		if done.status == "rejected": _tally("blue","%s: %s" % [order.get("type",""),done.reason])
 	blue_decision += 1
-	_blue_events.clear()
+
+# One commander part per step across both sides; while both have a decision in progress they take turns.
+func _step_staged() -> void:
+	if _blue_goes:
+		if not _blue_part(): _red_part()
+	elif not _red_part(): _blue_part()
+	_blue_goes = not _blue_goes
+
+func _blue_part() -> bool:
+	if _blue_staged.is_empty(): return false
+	var step := _blue_staged
+	var part: String = step.parts.pop_front()
+	match part:
+		"actions":
+			_finish_observation(step.seen,"blue")
+			_fresh_bank(step.seen,game.economy,production)
+			_blue_actions(step)
+		"pick": _blue_pick(step)
+		"apply":
+			_blue_staged = {}
+			_blue_apply(step)
+		_: _observe(part,step.seen,"blue",blue_knowledge,blue_orders)
+	return true
 
 func _tally(side: String, reason: String) -> void:
 	rejected[side][reason] = int(rejected[side].get(reason,0))+1
@@ -392,7 +447,7 @@ func export_live() -> Dictionary:
 		data["blue"] = {"name":blue_name,"provider_state":{"phase":blue_provider.phase,"scout":blue_provider.scout,"wave":blue_provider.wave.duplicate(),
 			"initial":blue_provider._initial_strength,"wave_strength":blue_provider._wave_strength,"wave_target":blue_provider._wave_target},
 			"decision":blue_decision,"knowledge":blue_knowledge.export_state(),"orders":blue_orders.export_state(),"events":_blue_events.duplicate(true),
-			"ids":_blue_ids.duplicate(),"last_decision":_blue_last_decision,"last_look":_blue_last_look}
+			"ids":_blue_ids.duplicate(),"last_decision":_blue_last_decision,"last_look":_blue_last_look,"staged":_blue_staged.duplicate(true),"goes":_blue_goes}
 		data.blue["tactics"] = blue_provider.export_tactics()
 	return data
 
@@ -402,6 +457,7 @@ func restore_live(data: Dictionary) -> void:
 	data = data.duplicate(true)
 	data.red_production["oil"] = red_production.oil.export_state()
 	super(data)
+	_bank_red_sites()
 	red_production.oil = shared
 	Field.sync_pipes(shared.pipes) # The scratch import cleared the shared pipe cells vehicles path round.
 	fronts_name = str(data.get("fronts",fronts_name))
@@ -430,3 +486,5 @@ func restore_live(data: Dictionary) -> void:
 	_blue_ids = saved.ids.duplicate()
 	_blue_last_decision = saved.last_decision
 	_blue_last_look = saved.last_look
+	_blue_staged = saved.staged.duplicate(true)
+	_blue_goes = saved.goes

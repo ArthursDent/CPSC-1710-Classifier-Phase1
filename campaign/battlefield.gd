@@ -44,6 +44,7 @@ var _vehicle_solids: Array[Vector2i] = []
 var _map_generation := -1
 const SIGHT_RAY_CACHE_MAX := 50000
 var _sight_rays := {} # Exact terrain-ray results only; walls/smoke/visibility are never cached.
+var _pass_has_walls: Variant = null # bool for one synchronous pass that changes no structure (begin_wall_pass), else null.
 var _sight_generation := -1
 static var _road_generation := 0 # Legacy startup must not discard a fixture's explicitly seeded roads.
 # Mountain road pieces built by Bulldozers (economy design, 2026-11-14; 5 m pieces since 2026-11-22). Each finished
@@ -697,9 +698,18 @@ func clear_sight(start: Vector2, target: Vector2) -> bool:
 	_sight_rays[ray_key] = clear
 	return clear
 
+# A spotting refresh asks hundreds of segments with no wall on the map; both branches below then return true.
+func begin_wall_pass() -> void:
+	_pass_has_walls = structures.values().has("wall")
+
+func end_wall_pass() -> void:
+	_pass_has_walls = null
+
 func clear_segment(start: Vector2, target: Vector2) -> bool:
 	if not Map.enabled and Landforms.hill_blocks(start,target):
 		return false
+	if _pass_has_walls == false:
+		return true
 	if structures.size() > start.distance_to(target)*1.5:
 		# Many pieces and a short segment: look the pieces up along the segment instead.
 		var steps := maxi(1,ceili(start.distance_to(target)/(FINE*0.5)))

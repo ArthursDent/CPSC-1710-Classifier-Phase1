@@ -151,9 +151,11 @@ func _limit_builds(planned: Array, observation: Dictionary) -> Array:
 func decide(observation: Dictionary, actions: Dictionary, context: Dictionary) -> Dictionary:
 	_air_threat = _air_threat or observation.reports.any(func(r): return r.id in observation.contacts and (r.get("aircraft",false) or r.get("uav",false)))
 	_fuel_needed = int(observation.own.economy.stockpiles.get("fuel",0)) < 40 and observation.own.units.any(func(u): return u.get("aircraft",false))
-	var seen := observation.duplicate(true)
+	# Copies only what this strategy changes in place; the rest of the observation is read-only here.
+	var seen := observation.duplicate()
 	# Choose from sightings, never from the opponent's live roster. Keep an active wave's objective stable.
 	if personality.get("weak_lane",false) and phase != "attacking":
+		seen.objectives = seen.objectives.duplicate()
 		seen.objectives.sort_custom(func(a,b): return _defenders(a.position,seen) < _defenders(b.position,seen))
 	var result := super(seen,actions,context)
 	for order: Dictionary in result.orders:
@@ -174,7 +176,9 @@ func _defenders(at: Vector2, observation: Dictionary) -> float:
 
 func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -> Dictionary:
 	# Operators and troops reserved for a lift must not be taken by a ground wave.
-	var seen := observation.duplicate(true)
+	var seen := observation.duplicate()
+	seen.own = seen.own.duplicate()
+	seen.own.units = seen.own.units.map(func(u): return u.duplicate()) # Roles are rewritten below.
 	var reserved := _lift_reserve(seen)
 	for unit: Dictionary in seen.own.units:
 		if unit.get("has_drone",false) or unit.product == "s300": unit.role = "support"
@@ -189,7 +193,7 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 	personality.attack_at = threshold
 	if not result.orders.any(func(o): return o.type == "upgrade_vehicle_factory"):
 		for factory: Dictionary in seen.own.economy.get("vehicle_factories",[]):
-			if factory.upgrade_error != "" or float(seen.own.economy.gold) < float(factory.upgrade_cost)+2.0*SPARE: continue
+			if factory.upgrade_error != "" or gold_left < float(factory.upgrade_cost)+2.0*SPARE: continue
 			result.orders.append({"type":"upgrade_vehicle_factory","factory":factory.id})
 			break
 	return result

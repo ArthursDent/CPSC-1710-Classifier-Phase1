@@ -64,6 +64,7 @@ var _wave_strength := 0.0
 var _wave_target := "" # The objective the current wave was sent at.
 var _boarding := {} # rider id -> Chinook id while the company walks to it
 var _sent_home := {} # aircraft id -> true until it lands
+var gold_left := 0.0 # Gold the last decision had not committed to orders.
 var _expander := "" # the company sent to hold an expansion site
 var _held := {} # hold_works: rifle id -> the home point it was last sent onto
 
@@ -209,6 +210,7 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 			break
 	orders.append_array(_builds(observation,actions,budget,notes))
 	orders.append_array(_active_abilities(observation,budget,notes,orders))
+	gold_left = budget[0]
 	if observation.own.units.any(func(u): return u.get("has_drone",false)):
 		orders.append_array(_drones(observation,notes))
 	var garrisoned := {}
@@ -480,7 +482,7 @@ func _research(observation: Dictionary, budget: Array, notes: Array, planned: Ar
 	if res.get("operational",false) and str(res.get("active","")) == "":
 		var open_by_id := {}
 		for p: Dictionary in res.get("projects",[]):
-			if p.error == "":
+			if p.error == "" and float(p.cost) <= budget[0]: # Saving for a building (budget 0) pauses research.
 				open_by_id[p.id] = p
 		if not open_by_id.is_empty():
 			var focus: String = str(personality.get("focus",""))
@@ -507,6 +509,7 @@ func _research(observation: Dictionary, budget: Array, notes: Array, planned: Ar
 						pick = pid
 			if pick != "":
 				out.append({"type":"select_research","project":pick})
+				budget[0] -= float(open_by_id[pick].cost)
 				notes.append("Research %s." % open_by_id[pick].name)
 	# 3. Equip eligible stopped infantry squads near a depot with unlocked items (machine gun, armour, grenades, javelin, stinger, sniper).
 	var item_order := ["machine_gun","body_armour","grenades","javelin","stinger","sniper"]

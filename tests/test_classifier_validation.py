@@ -161,7 +161,7 @@ class ClassifierValidationTests(unittest.TestCase):
             self.assertGreater(report['scores']['dev']['classifier']['run']['balanced_accuracy'], .9)
             saved = np.load(root/'out/classifier.npz', allow_pickle=False)
             probs = validator.predict_softmax_linear(data['dev']['x'], saved['W'], saved['b'])
-            self.assertEqual(probs.shape, (8, 2))
+            self.assertEqual(probs.shape, (2*len(labels), 2))  # Two dev windows per origin model.
             self.assertEqual(saved['classes'].tolist(), ['China', 'US'])
             np.testing.assert_array_equal(saved['mean'], scaler.mean_)
             saved.close()

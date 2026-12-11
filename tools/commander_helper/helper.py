@@ -42,9 +42,12 @@ _playbook_module = importlib.util.module_from_spec(_playbook_spec)
 _playbook_spec.loader.exec_module(_playbook_module)
 retrieve_playbook_hints = _playbook_module.retrieve_hints
 format_playbook_hints = _playbook_module.format_hints
+_support_spec = importlib.util.spec_from_file_location("commander_decision_support", HERE / "decision_support.py")
+_support = importlib.util.module_from_spec(_support_spec)
+_support_spec.loader.exec_module(_support)
 PRIMER = (HERE / "primer.md").read_text(encoding="utf-8")
-VERSION = "0.5"
-ORDER_FILTER_VERSION = "offers-v1"
+VERSION = "0.8"
+ORDER_FILTER_VERSION = "offers-v3"
 TARGET_TYPES = {"launch_uav", "fire_mission"}
 OPENROUTER_MODEL = os.environ.get("COMMANDER_OPENROUTER_MODEL", "anthropic/claude-haiku-5.5")
 ANTHROPIC_MODEL = os.environ.get("COMMANDER_ANTHROPIC_MODEL", "claude-haiku-5-5")
@@ -126,9 +129,8 @@ SCHEMA_SLOT_MAP = {
 }
 
 
-# The fields each order type uses. Anything else a model fills in is dropped before the game sees it: the 2026-11-19
-# Nemo pilot copied constant values into every field of every order (route "north", withdraw_at 50 on build orders),
-# which would read as choices to the classifier. Dropped fields are counted in the reply ("dropped_fields").
+# Canonical fields each type uses. Validate raw fields before cleaning: the Gemma pilot attached targets to hold,
+# then claimed it had moved. Cleaned orders still omit unused slots so recordings contain only meaningful choices.
 MOVE_FIELDS = {"units", "target", "route", "priority", "stance", "withdraw_at"}
 FIELDS_BY_TYPE = {
     "scout_area": {"units", "target", "route", "withdraw_at"},
@@ -215,6 +217,40 @@ def filter_orders(orders, available_actions):
         else:
             kept.append(order)
     return kept, blocked
+
+
+def validate_orders(orders, observation, actions):
+    """Validate raw schema/canonical orders before normalization loses intent."""
+    issues, warnings = [], []
+    for index, order in enumerate(orders):
+        kind = order.get('type')
+        allowed, slots = FIELDS_BY_TYPE.get(kind, set()), SCHEMA_SLOT_MAP.get(kind, {})
+        seen, unused = {}, []
+        for field, value in order.items():
+            if field == 'type' or value is None: continue
+            canonical = slots.get(field, field)
+            if canonical not in allowed:
+                if kind == 'hold' and field == 'target':
+                    reason = 'hold stops at the current position and does not move to target; use scout_area, attack_objective or defend_position to move'
+                    issues.append(dict(index=index, field=field, code='unused_field', reason=reason, legal_values=[None]))
+                else:
+                    unused.append(field)
+            elif canonical in seen and seen[canonical] != value:
+                issues.append(dict(index=index, field=field, code='conflicting_alias',
+                                   reason='Conflicting values for %s; supply one value using schema slots or canonical keys' % canonical))
+            seen[canonical] = value
+        if unused:
+            warnings.append(dict(index=index, type=kind, code='unused_fields', fields=unused,
+                                 reason='These fields are unused and omitted; set them to null or leave them out'))
+    cleaned = [clean_order(order)[0] for order in orders]
+    invalid = {issue['index'] for issue in issues}
+    candidates = [i for i in range(len(orders)) if i not in invalid]
+    _, filtered = filter_orders([cleaned[i] for i in candidates], actions)
+    for item in filtered:
+        issues.append(dict(index=candidates[item['index']],field='target',code='offer_mismatch',reason=item['reason']))
+    report = _support.validate_batch(cleaned, observation, actions, issues)
+    report['warnings'] = warnings
+    return report
 
 
 
@@ -381,9 +417,16 @@ class Anthropic:
             raise ProviderError("Anthropic: reply cut off at max_tokens")
         text = next((block.text for block in response.content if block.type == "text"), "")
         usage = response.usage
-        cost = (usage.input_tokens * self.PRICE["input"] + usage.output_tokens * self.PRICE["output"]) / 1e6
-        return text, {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens, "cost": cost,
+        return text, {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens, "cost": self.cost(usage),
                       "finish": response.stop_reason}
+
+    @classmethod
+    def cost(cls, usage):
+        """input_tokens excludes the cached prompt, billed apart: cache writes at 1.25x input, cache reads at 0.1x."""
+        written = getattr(usage, "cache_creation_input_tokens", None) or 0
+        read = getattr(usage, "cache_read_input_tokens", None) or 0
+        return ((usage.input_tokens + 1.25 * written + 0.1 * read) * cls.PRICE["input"]
+                + usage.output_tokens * cls.PRICE["output"]) / 1e6
 
 
 class Mock:
@@ -479,7 +522,8 @@ def compact(observation, context, actions=None, include_static_spatial=True):
     units = []
     for unit in observation["own"]["units"]:
         entry = {"id": unit["id"], "unit": unit["product"] or unit["kind"], "role": unit["role"],
-                 "at": _xy(unit["position"]), "hp": round(100 * unit["hp"] / max(unit["max_hp"], 0.001))}
+                 "at": _xy(unit["position"]), "hp": round(100 * unit["hp"] / max(unit["max_hp"], 0.001)),
+                 "position_status": _support.position_status(unit)}
         if unit.get("moving"):
             entry["moving"] = True
         if "breaching" in unit:
@@ -491,7 +535,13 @@ def compact(observation, context, actions=None, include_static_spatial=True):
         if unit.get("drone_role"):
             entry["uav_role"] = unit["drone_role"]
         if unit.get("order"):
-            entry["order"] = "%s %s (%s)" % (unit["order"]["type"], unit["order"]["target"], unit["order"]["status"])
+            entry["order"] = unit["order"]
+        if unit.get("destination") is not None:
+            entry["destination"] = _xy(unit["destination"])
+        if "fire_range" in unit:
+            entry["fire_range_map_units"] = round(float(unit["fire_range"]),2)
+        if "maximum_downhill_range" in unit:
+            entry["maximum_downhill_range_map_units"] = round(float(unit["maximum_downhill_range"]),2)
         if unit.get("suppression", 0) >= 10:
             entry["suppressed"] = round(unit["suppression"])
         if unit.get("cover") and unit["cover"] != "Open":
@@ -526,6 +576,9 @@ def compact(observation, context, actions=None, include_static_spatial=True):
            "objectives": [dict({"id": o["id"], "at": _xy(o["position"])},
                                **({"works": [_xy(p) for p in o["works"]]} if "works" in o else {}))
                           for o in observation["objectives"]]}
+    facts = _support.spatial_facts(observation)
+    if facts:
+        out["spatial_facts"] = facts
     if observation.get("radar_fire"):
         out["radar_fire"] = [{"id": r["id"], "at": _xy(r["position"]), "expires_in": round(r["expires_in"])}
                              for r in observation["radar_fire"]]
@@ -640,6 +693,8 @@ def compact(observation, context, actions=None, include_static_spatial=True):
 
 def legal_summary(actions):
     out = {}
+    if "position_targets" in actions:
+        out["position_targets"] = actions["position_targets"]
     for entry in actions["orders"]:
         kind = entry["type"]
         if kind not in ORDER_TYPES:  # Game-only orders (research); the model interface stays unchanged.
@@ -648,6 +703,8 @@ def legal_summary(actions):
             out[kind] = {"products": {p["product"]: p["cost"]["gold"] for p in entry["products"]},
                          "constraints": entry.get("constraints", "One unit per order; shared queues have 5 slots. Count earlier purchases in this response.")}
             out[kind]["producer_by_product"] = {p["product"]: p["building"] for p in entry["products"] if "building" in p}
+            out[kind]["personnel_by_product"] = {p["product"]: p["personnel"] for p in entry["products"] if "personnel" in p}
+            out[kind]["materials_by_product"] = {p["product"]: p["materials"] for p in entry["products"] if p.get("materials")}
             if "queue_slots" in entry:
                 out[kind]["queue_slots"] = entry["queue_slots"]
         elif kind == "build_work":
@@ -655,7 +712,7 @@ def legal_summary(actions):
         elif kind == "trade":
             out[kind] = entry["actions"]
         elif kind == "launch_uav":
-            out.setdefault(kind, []).append(entry)
+            out.setdefault(kind, []).append(dict(entry))
         elif kind == "build_structure":
             out[kind] = {"bulldozers": entry["units"], "structures": {s["kind"]: s["cost"]["gold"] for s in entry["structures"]}}
             sites = {s["kind"]: _round_sites(s["sites"]) for s in entry["structures"] if s.get("sites")}
@@ -748,6 +805,7 @@ class Memory:
         self.notes = ""
         self.history = []  # [{"time", "orders", "annotation", "results"}]
         self.blocked_orders = []
+        self.field_warnings = []
         self.reference = None
 
 
@@ -888,8 +946,9 @@ def state_summary(observation):
 def build_user(memory, observation, actions, context, results, playbook=False):
     lines = []
     if memory.blocked_orders:
-        lines.append("HELPER BLOCKED PREVIOUS PROPOSALS (not sent to the game): " + "; ".join(
-            "%s (%s)" % (_describe(b["proposed_order"]), b["reason"]) for b in memory.blocked_orders))
+        lines.append("HELPER BLOCKED PREVIOUS PROPOSALS (not sent to the game): " + json.dumps(memory.blocked_orders,separators=(",", ":")))
+    if memory.field_warnings:
+        lines.append("HELPER IGNORED FIELDS IN PREVIOUS PROPOSALS: " + json.dumps(memory.field_warnings,separators=(",", ":")))
     if memory.history:
         nonempty = [past for past in memory.history if past.get("orders")]
         waits_since = 0
@@ -910,15 +969,16 @@ def build_user(memory, observation, actions, context, results, playbook=False):
             lines.append("YOUR RECENT DECISIONS: %d wait turn%s (no orders issued yet)." % (waits_since, "" if waits_since == 1 else "s"))
             lines.append("")
     if results:
-        lines.append("RESULTS OF YOUR LAST ORDERS: " + "; ".join(
-            "%s %s%s" % (_describe(o), r["status"], (" (" + r["reason"] + ")") if r.get("reason") else "")
-            for o, r in results))
+        lines.append("RESULTS OF YOUR LAST ORDERS: " + json.dumps(_support.feedback(results,actions),separators=(",", ":")))
     events = context.get("events", [])
     if events:
         lines.append("EVENTS SINCE LAST DECISION: " + json.dumps(events[:20], separators=(",", ":")))
     summary = state_summary(observation)
     if summary:
         lines.append("STATE SUMMARY: " + json.dumps(summary, separators=(",", ":")))
+    regions = _support.position_regions(observation)
+    if regions:
+        lines.append("POSITION REGIONS (current own-unit snapshot): " + json.dumps(regions, separators=(",", ":")))
     if playbook:
         hint_block = format_playbook_hints(retrieve_playbook_hints(observation, actions, results, memory.history))
         if hint_block:
@@ -1101,8 +1161,15 @@ class Commander:
             raise ProviderError("Model reply was not JSON: %s" % text[:200])
         cleaned = [clean_order(order) for order in reply.get("orders", [])]
         proposed = [order for order, _ in cleaned]
-        orders, blocked = filter_orders(proposed, request["actions"])
+        validation = validate_orders(reply.get('orders', []), request["observation"], request["actions"])
+        blocked = [dict(index=c['index'],proposed_order=reply['orders'][c['index']],
+                        reason="; ".join(i['reason'] for i in validation['issues'] if i['index']==c['index']),
+                        issues=[i for i in validation['issues'] if i['index']==c['index']])
+                   for c in validation['checks'] if not c['valid']]
+        invalid = {b['index'] for b in blocked}
+        orders = [o for i,o in enumerate(proposed) if i not in invalid]
         memory.blocked_orders = blocked
+        memory.field_warnings = validation['warnings']
         dropped_fields = sum(n for _, n in cleaned)
         memory.notes = reply.get("notes", "")[:1500]
         memory.history.append({"time": round(request["observation"]["time"]), "orders": orders,
@@ -1119,6 +1186,7 @@ class Commander:
             usage["cost"], self.spent, self.calls, seconds), flush=True)
         return {"orders": orders, "annotation": reply.get("annotation", ""), "notes": memory.notes, "dropped_fields": dropped_fields,
                 "order_filter": {"version": ORDER_FILTER_VERSION, "proposed_orders": reply.get("orders", []), "blocked_orders": blocked},
+                "batch_validation": validation,
                 "backend": backend.name, "model": backend.model, "usage": usage, "seconds": round(seconds, 2),
                 "budget": self.budget.describe() if self.budget else {}}
 
@@ -1180,7 +1248,12 @@ class Handler(BaseHTTPRequestHandler):
         except (json.JSONDecodeError, UnicodeDecodeError):
             self._send(400, {"error": "bad JSON"})
             return
-        if self.path == "/decide":
+        if self.path == "/validate":
+            try:
+                self._send(200,validate_orders(request['orders'],request['observation'],request['actions']))
+            except (KeyError,TypeError,ValueError,AttributeError) as error:
+                self._send(400,{'error':'Invalid validation request: '+str(error)})
+        elif self.path == "/decide":
             try:
                 self._send(200, COMMANDER.decide(request))
             except Exception as error:  # Any failure becomes an error reply: the game must never be left without one.

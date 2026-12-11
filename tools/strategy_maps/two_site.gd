@@ -25,11 +25,11 @@ func _init(game, config: Dictionary) -> void:
 	game.use_site("blue_south")
 	StartingPoints.apply(self,str(config.get("start","start_1")),game)
 
-func observation(side := "red", faction_knowledge = null, faction_orders = null) -> Dictionary:
-	var view := super(side,faction_knowledge,faction_orders)
+func _finish_observation(view: Dictionary, side: String) -> void:
+	super(view,side)
 	# These batches attack the opposing base; keep the map's capture points as public information.
 	view.objectives = view.objectives.filter(func(o): return o.id == "enemy_base")
-	return Setup.observation(self,side,view)
+	Setup.observation(self,side,view)
 
 func _record(key: String, row: Dictionary) -> void:
 	if key != "execution" or row.has("type"): return

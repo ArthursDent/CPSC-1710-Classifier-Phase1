@@ -323,6 +323,14 @@ func view_case() -> void:
 	for layer: MultiMeshInstance3D in view.find_children("ApprovedWoodlandTrees*","MultiMeshInstance3D",false,false):
 		species[layer.multimesh.mesh] = true
 	check(species.size() == 4,"Woods mix all four tree species: %d" % species.size())
+	# Strategic view: merged far layers hold exactly the per-chunk far instances, in far fewer nodes, and swap in above STRATEGIC_ALTITUDE.
+	var instances := func(layers: Array) -> int: return layers.reduce(func(total, l): return total+l.multimesh.instance_count,0)
+	check(instances.call(view._strategic_far) == instances.call(view._chunk_far) and view._strategic_far.size()*2 < view._chunk_far.size(),
+		"Merged far scenery keeps all %d instances in %d nodes (was %d)" % [instances.call(view._chunk_far),view._strategic_far.size(),view._chunk_far.size()])
+	view.set_camera_altitude(view.STRATEGIC_ALTITUDE)
+	check(view._strategic_far.all(func(l): return l.visible) and view._chunk_far.all(func(l): return not l.visible),"From the strategic view only the merged far layers draw")
+	view.set_camera_altitude(view.STRATEGIC_ALTITUDE-1.0)
+	check(view._strategic_far.all(func(l): return not l.visible) and view._chunk_far.all(func(l): return l.visible),"Below it the per-chunk far layers draw again")
 	var rocks_ok := true
 	for rock in view.rock_positions:
 		rocks_ok = rocks_ok and Map.terrain_at(rock/Map.METRES_PER_UNIT) == "Mountain"

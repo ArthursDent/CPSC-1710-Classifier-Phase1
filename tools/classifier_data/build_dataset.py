@@ -24,8 +24,9 @@ from collections import Counter
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 ORDER_TYPES = ["scout_area", "attack_objective", "defend_position", "withdraw", "hold", "build_unit", "build_work",
                "trade", "launch_uav", "return_to_base", "land", "board", "unload", "build_structure",
-               "set_economy", "allocate_uav", "upgrade_uav_factory", "subsidize_birthrate", "lay_guns", "recover_guns", "fire_mission", "breach", "build_pipeline"]
-TARGETS = ["enemy_base", "home", "contact", "site", "launch_line", "expansion"]
+               "set_economy", "allocate_uav", "upgrade_uav_factory", "subsidize_birthrate", "lay_guns", "recover_guns", "fire_mission", "breach", "build_pipeline",
+               "upgrade_vehicle_factory", "paradrop", "flank", "select_research", "equip_unit", "attach_sniper", "suppress", "resupply", "drone_drop"]
+TARGETS = ["enemy_base", "home", "contact", "site", "launch_line", "expansion", "point"]
 UAV_ROLES = ["isr", "attack"]
 UAV_SIZES = ["small", "medium", "large"]
 UAV_CAPACITY = {"small": 10.0, "medium": 3.0, "large": 1.0}  # default UAVs per minute per role pool (observation overrides)
@@ -45,6 +46,16 @@ EVENT_KINDS = ["first_contact", "unit_lost", "building_lost", "unit_built", "tra
 
 def dist(a, b):
     return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def coordinate_target(target):
+    if not isinstance(target, str) or not target.startswith("point:"):
+        return None
+    try:
+        point = [float(v) for v in target[6:].split(",")]
+    except ValueError:
+        return None
+    return point if len(point) == 2 and all(math.isfinite(v) for v in point) else None
 
 
 def features(record):
@@ -144,6 +155,8 @@ def features(record):
         ordered_units.update(o.get("units", []))
     for t in TARGETS:
         f["target_" + t] = float(targets.get(t, 0))
+    points = [p for o in orders if (p := coordinate_target(o.get("target"))) is not None]
+    f["target_point_distance_home_mean"] = sum(dist(p, home) / span for p in points) / len(points) if points else 0.0
     f["units_ordered_share"] = len(ordered_units) / len(units) if units else 0.0
     builds = Counter(PRODUCT_GROUPS.get(o.get("product", ""), "other") for o in orders if o.get("type") == "build_unit")
     for g in GROUPS:

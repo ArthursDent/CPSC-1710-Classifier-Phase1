@@ -16,6 +16,17 @@ public partial class CombatKernel : RefCounted
         return hits[..count].ToArray();
     }
 
+    // Within with one range for every position (an aircraft's target shortlist).
+    public int[] WithinRange(Vector2 at, Vector2[] positions, double reach)
+    {
+        Span<int> hits = positions.Length <= 1024 ? stackalloc int[positions.Length] : new int[positions.Length];
+        int count = 0;
+        for (int i = 0; i < positions.Length; i++)
+            if (!(at.DistanceSquaredTo(positions[i]) > reach * reach))
+                hits[count++] = i;
+        return hits[..count].ToArray();
+    }
+
     // Within for many points in one call: per point, a count then that many indices. A non-finite point
     // gets count -1 ("every observer"), as forces_core.gd _observation_candidates returns the whole list.
     public int[] WithinEach(Vector2[] points, Vector2[] positions, double[] maxima)

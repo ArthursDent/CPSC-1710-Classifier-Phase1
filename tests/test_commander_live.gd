@@ -89,6 +89,12 @@ func run() -> void:
 	check(strike,"Commander autonomously launches an attack against observed blue")
 	check(int(c._built.red) > 0,"Commander legally produces reinforcements")
 	print("LIVE: time=",c.time()," decisions=",c.decision," built=",c._built.red," ISR=",reconnaissance," attack=",strike," result=",c.result)
+	var mover: Dictionary = game.forces._enemies.values().filter(func(u): return u.kind == "rifle")[0]
+	var exact := "point:%.3f,%.3f" % [mover.position.x+6.25,mover.position.y+0.5]
+	var position_order := {"type":"scout_area","units":[mover.id],"target":exact}
+	check(c.orders.execute(position_order,c.observation(),game.forces,c.time()).status == "accepted","Live world accepts exact positioning through commander orders")
+	var exact_goal: Vector2 = Orders.resolve(exact,c.observation())
+	check(mover.destination == exact_goal,"Live world uses the requested fractional coordinates")
 	var state := Save.snapshot(game)
 	var before := var_to_str(c.export_live())
 	var red_gold: float = c.red_economy.gold
@@ -98,12 +104,38 @@ func run() -> void:
 	check(Save.restore(game,state) == "","Live save restores")
 	c = game.commander
 	check(var_to_str(c.export_live()) == before,"Save preserves provider, knowledge, orders, economy and scheduling")
+	check(c.orders.order_of(mover.id).target == exact and game.forces._enemies[mover.id].destination == exact_goal,"Save/load preserves exact target and movement destination")
 	check(c.red_economy.income_per_minute == red_income and c.red_economy._epoch_remaining == red_epoch,"Restored red economy keeps income and epoch")
 	check(c.red_economy.gold == red_gold and c.forces.red_drone_economy == c.red_economy,"Restored drone stock bank is red's economy")
 	for id: String in c.red_production.buildings:
 		check(is_same(c.red_production.buildings[id],game.forces._enemies[id]),"Restored red building damage remains shared with production")
 	if last_seen_drone != "": check(game.forces._enemies.has(last_seen_drone),"Live save preserves airborne attack UAV")
 	game._physics_process(0.5)
+	# The world spreads a scripted decision over steps, one part each (observation parts, list, choose, apply); a save between them keeps it.
+	for i in 12: if not c._staged.is_empty(): game._physics_process(0.5) # Finish a decision already in progress.
+	c._next_scheduled_tick = c.tick
+	var counted: int = c.decision
+	game._physics_process(0.5)
+	var parts: Array = c._staged.get("parts",[]).duplicate()
+	check(not c._staged.is_empty() and c.decision == counted and parts == c._observation_parts()+["actions","pick","apply"],
+		"A world decision starts with no part run (%d, %s)" % [c.decision-counted,parts])
+	game._physics_process(0.5)
+	check(c._staged.parts.size() == parts.size()-1 and c._staged.seen.has("own"),"Each step runs one part: the first builds the units part")
+	var mid := Save.snapshot(game)
+	var staged := var_to_str(c._staged)
+	for i in parts.size()-2: game._physics_process(0.5)
+	check(c.decision == counted and c._staged.parts == ["apply"],"Choosing waits for every observation part (%s)" % [c._staged.get("parts",[])])
+	game._physics_process(0.5)
+	check(c.decision == counted+1 and c._staged.is_empty(),"The decision applies on its last part")
+	check(Save.restore(game,mid) == "","Save taken mid-decision restores")
+	c = game.commander
+	check(var_to_str(c._staged) == staged,"Save keeps the decision in progress")
+	for i in parts.size()-1: game._physics_process(0.5)
+	check(c.decision == counted+1,"The restored decision completes after its remaining parts")
+	var seen := {"own":{"economy":{"gold":c.red_economy.gold+500.0,"stockpiles":{},"catalogue":[{"product":"apache","error":""}]}}}
+	c._fresh_bank(seen,c.red_economy,c.red_production)
+	check(seen.own.economy.gold == c.red_economy.gold and seen.own.economy.stockpiles == c.red_economy.stockpiles,"A spread decision chooses with the gold it has now, not the gold it saw")
+	check(seen.own.economy.catalogue[0].error != "","A spread decision rechecks the catalogue it saw (no Helo Factory: %s)" % seen.own.economy.catalogue[0].error)
 	# Review K1: a frame of 0.35 s is 21 ticks, which never lands on a multiple of DECISION_TICKS in step; every 10 s slot still decides.
 	c.fixed_interval = true
 	var first: int = c.decision

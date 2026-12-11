@@ -75,6 +75,21 @@ func visibility_cases(f) -> void:
 		f._units.clear()
 		f._enemies.clear()
 		f._remembered.clear()
+	# A refresh skips wall tests only while the map has no wall: one placed mid-line must still hide the target.
+	var wall_observer := subject("wall_observer","rifle",Vector2(120,250))
+	wall_observer.sight = 40.0
+	f._units[wall_observer.id] = wall_observer
+	f._enemies["wall_target"] = subject("wall_target","technical",Vector2(140,250))
+	f._update_observations()
+	check(f._visible.has("wall_target"),"Target in the open is seen")
+	var wall_cell: Vector2i = f.field.fine_key(Vector2(130,250))
+	f.field.structures[wall_cell] = "wall"
+	f._update_observations()
+	check(not f._visible.has("wall_target"),"A wall between them hides the target in a refresh")
+	f.field.structures.erase(wall_cell)
+	f._units.clear()
+	f._enemies.clear()
+	f._remembered.clear()
 	var positions := [Vector2(120,250),Vector2(210,170),Vector2(660,302),Vector2(128,128),Vector2(128,-128),Vector2(0,0)]
 	var kinds := ["rifle","technical","large_drone","antiair_battery","unknown_legacy"]
 	var saved_scale: float = Data.SETTINGS.range_scale

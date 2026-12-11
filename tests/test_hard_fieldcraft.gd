@@ -26,7 +26,11 @@ func _run() -> void:
 	await process_frame
 	game.sim_only = true
 	var c = game.commander
-	for tick in 2: game._physics_process(0.05)
+	# The world spreads each decision over steps (one part each): run until both opening decisions have applied.
+	for tick in 40:
+		if c.decision >= 1 and c.blue_decision >= 1 and c._staged.is_empty() and c._blue_staged.is_empty(): break
+		game._physics_process(0.05)
+	check(game.forces.site_economies.get("red_south") == c.red_economy,"Red site-homed units pay from Red's bank")
 	for side: String in ["red","blue"]:
 		var seen: Dictionary = c.observation() if side == "red" else c.blue_observation()
 		# Use drone_raid (non-rush) so opening-miner price-tier logic is exercised under tempo_economy.
@@ -74,7 +78,7 @@ func _run() -> void:
 	# Continue an ungranted normal game until both paid operators perform actual ISR observation.
 	var observed := {}
 	var flights := {}
-	for tick in 36000: # Operators walk from the hub to the stage; arrival is after 1200 s.
+	for tick in 48000: # Operators walk from the hub to the stage; Red, paying only from its own bank, arrives after 1800 s.
 		game._physics_process(0.05)
 		if tick % 20 != 0: continue
 		for side: String in ["red","blue"]:
@@ -94,13 +98,16 @@ func _run() -> void:
 		if observed.size() == 2: break
 	for side: String in ["red","blue"]:
 		check(flights.has(side) and observed.has(side),"Hard naturally launches ISR and reaches observation range for "+side)
-		check(c.rejected[side].is_empty(),"No rejected Hard fieldcraft orders for "+side+": "+str(c.rejected[side]))
+		# A spread decision applies some steps after it looked; a unit lost in between is the only expected refusal.
+		var refused: Array = c.rejected[side].keys().filter(func(reason): return not reason.ends_with("Unit lost before the order"))
+		check(refused.is_empty(),"No rejected Hard fieldcraft orders for "+side+": "+str(c.rejected[side]))
 		var seen: Dictionary = c.observation() if side == "red" else c.blue_observation()
 		var provider = c.provider if side == "red" else c.blue_provider
 		print("ISR DETAILS ",side," task=",provider.isr_task," chosen=",provider.isr_operator," units=",seen.own.units.filter(func(u): return u.has_drone or u.drone_role == "isr"))
 	var before: Dictionary = c.blue_provider.export_tactics()
 	check(Save.save(game,"user://hard-fieldcraft.save"),"ISR and oil state saves")
 	check(Save.load_into(game,"user://hard-fieldcraft.save") == "","ISR and oil state loads")
+	check(game.forces.site_economies.get("red_north") == game.commander.red_economy,"Red sites still pay from Red's bank after load")
 	check(game.commander.blue_provider.export_tactics() == before,"Hard ISR mission state round-trips exactly")
 	print("FIELDCRAFT ISR ",observed)
 	game.queue_free()

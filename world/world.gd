@@ -137,6 +137,10 @@ var box_from: Variant = null # Screen point where a left press started, until re
 var search_from: Variant = null # Theatre point where an ISR search rectangle drag started.
 var search_to := Vector2.ZERO
 var hud_wait := 0.0
+# Site economy, settling, outposts and capture points step at SITE_HZ with the summed time (user, 2026-12-11):
+# all of them integrate delta, so totals match; HUD bars move in 0.1 s steps.
+const SITE_HZ := 10.0
+var site_delta := 0.0 # Simulated time since their last step.
 var view_delta := 0.0 # Simulated time not yet shown: views update once per rendered frame.
 var view_deferred := false # This frame's view update moved to the next frame (see _process).
 var frame_start_usec := 0 # First world physics tick of this rendered frame; 0 until one runs (see _process).
@@ -2630,17 +2634,24 @@ func _physics_process(delta: float) -> void:
 	if fronts_result() != "": # The fronts match is over: the banner stays and nothing moves.
 		_sync_units(0.0)
 		return
-	_each_site(func(first: bool): _step_site(delta,first))
+	site_delta += delta
+	var site_step := site_delta >= 1.0/SITE_HZ-0.000001
+	var site_elapsed := site_delta
+	if site_step:
+		site_delta = 0.0
+		_each_site(func(first: bool): _step_site(site_elapsed,first))
 	forces.pipe_network = production_view.production.oil
 	forces.trade_books = _trade_books()
 	forces.step(delta)
 	if Map.enabled:
 		# Discovery is authoritative state and advances even when no cosmetic frame
 		# is drawn between physics ticks (headless runs or a rendering backlog).
-		production_view.production.oil.discover(revealers())
-		_step_capture_points(delta)
-		_step_outposts(delta)
-	_each_site(func(_first: bool): _settle_site(delta),false)
+		var oil = production_view.production.oil
+		if oil.reservoirs.any(func(r): return not r.known): oil.discover(revealers()) # Building revealers costs ~0.3 ms.
+		if site_step:
+			_step_capture_points(site_elapsed)
+			_step_outposts(site_elapsed)
+	if site_step: _each_site(func(_first: bool): _settle_site(site_elapsed),false)
 	for kind: String in forces.destroyed_buildings:
 		_notify("%s destroyed" % ProductionView.Data.BUILDINGS.get(kind,{}).get("name","Building"))
 	for tid: String in forces.launched_trains:

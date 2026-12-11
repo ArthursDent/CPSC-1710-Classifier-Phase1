@@ -50,6 +50,14 @@ Without `--policy`, only the frozen identity bundle is repackaged. No retraining
 occurs when starting a duel. Worker session files live under `outputs/live-classifier/`
 and are removed on normal shutdown.
 
+## Logistic next-decision baseline (2026-12-10)
+
+`experiments/neural-network-practice/logistic_predictor.py` fits independent L2 logistic classifiers for the original predictor's 21 order types. It reuses the original 12-step causal policy inputs, training-only encoding/scaling, matched-group partitions and run weights. History is flattened at fixed positions; recorded commander identity is a one-hot input. C=1, liblinear, max_iter=1000, no class weighting or regularization search. A type constant in final-step training targets uses its constant probability. The baseline trains on each window's final target; the transformer trained at every valid step, so this is not a controlled architecture-only ablation.
+
+On 1,433 historical test windows (48 runs / six groups), default 0.5 cutoffs give logistic exact-set 15.77%, micro F1 51.33%, macro F1 24.60%. Development-only F1 cutoffs give 12.35%, 54.32%, 24.85%. Original transformer three-seed means are respectively 27.10% / 58.73% / 21.23% at 0.5 and 15.82% / 58.73% / 32.40% with development cutoffs. Repeat-last gives 19.12% / 55.23% / 32.17%. The test set had already been examined: treat this additional comparison as exploratory. Offline identity conditioning is recorded true identity, not inferred live identity.
+
+Evidence: `outputs/logistic-next-decision-20261210/` contains `protocol.json`, `results.json`, fitted coefficients, training preprocessing, development/test probabilities and targets, and an audit. Checks cover target-order perturbation invariance, original partition/action-label alignment, exact reproduction of repeat-last metrics, and recomputation of scores from saved predictions. No new recordings, API calls, transformer retraining or live-network changes.
+
 ## StarCraft pretraining for commander classification
 
 `experiments/neural-network-practice/sc2_classifier.py` runs a paired experiment
