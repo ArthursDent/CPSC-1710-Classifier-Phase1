@@ -60,7 +60,8 @@ func _run() -> void:
 			await process_frame
 	c.finish_review()
 	check(c.decision > 1 and c.blue_decision > 1,"Both commanders complete repeated decisions")
-	check(game.review_steps.blue_south == c.tick and game.review_steps.red_south == c.tick,"Each site economy advances exactly once per normal world tick")
+	var site_steps: int = roundi(c.tick / 6.0) # Site economy steps at SITE_HZ (10 Hz) against 60 Hz world ticks.
+	check(absi(game.review_steps.blue_south-site_steps) <= 1 and game.review_steps.blue_south == game.review_steps.red_south,"Each site economy advances exactly once per site step")
 	var result := {"match_id":id,"seconds":c.time(),"result":c.result,"blue_decisions":c.blue_decision,"red_decisions":c.decision,
 		"blue_gold":c.blue_economy.gold,"red_gold":c.red_economy.gold,"map_revision":game.Map.REVISION,
 		"model_errors":blue.errors if blue is External else 0,"spent":blue.spent if blue is External else 0.0}

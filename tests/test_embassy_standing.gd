@@ -45,7 +45,7 @@ func _run() -> void:
 	var gold_before: float = game.economy.gold
 	await press(steel.repeat_import)
 	check(d.standing_quantity("import","steel") == 10 and steel.repeat_import.text == "Repeating 10 · stop","Pressing Repeat starts a standing import of 10")
-	game._physics_process(1.0/30.0)
+	game._physics_process(1.0/10.0) # One site step: diplomacy runs at SITE_HZ.
 	check(d.orders.size() == 1 and absf(game.economy.gold-(gold_before-100.0)) < 1.0,"The first shipment is paid straight away")
 	game._physics_process(1.0/30.0*40)
 	check(d.orders.size() == 1,"No second shipment while the first is outstanding")
