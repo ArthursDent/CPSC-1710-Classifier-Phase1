@@ -238,7 +238,7 @@ func _world() -> void:
 	var clouds: Array = game.forces.shell_effects.filter(func(e): return e.type == "smoke")
 	check(clouds.size() == 1 and clouds[0].position.distance_to(aim) < 1.0 and game.forces._units[gun_id].destination == null,"Right-click fires smoke instead of moving the battery")
 	game._sync_units(0.0)
-	check(game.shell_nodes.size() >= 1 and game.shell_nodes[0].visible,"Smoke cloud is drawn")
+	check(game.projectiles._clouds.size() == 1 and game.projectiles._smoke.visible_instance_count >= 7,"Smoke cloud is drawn in the smoke batch")
 	if "render" in OS.get_cmdline_user_args():
 		game.fog_enabled = false
 		game.fog.set_enabled(false)

@@ -73,7 +73,6 @@ func _run() -> void:
 	fx.reset()
 	check(not game._shot_on_screen({"from":STONE+Vector2(900,900),"to":STONE+Vector2(930,900)}),"A volley far outside the view spawns no effects")
 	check(game._shot_on_screen({"from":STONE+Vector2(900,900),"to":STONE}),"A volley landing in view is drawn")
-	check(fx.MUZZLE.resource_path.begins_with("res://assets/third_party/kenney_particle_pack/"),"Kenney muzzle sprite in use")
 	for sheet in [fx.FIRE_SHEET,fx.SMOKE_SHEET]:
 		check(sheet.resource_path.begins_with("res://assets/third_party/unity_labs_vfx/"),"CC0 flipbook in use: %s" % sheet.resource_path)
 	advance(game,1.0/60)
@@ -83,7 +82,7 @@ func _run() -> void:
 	var fired := 0
 	for shot: Dictionary in game.forces.shots:
 		fired += shot.rounds.size()
-	check(fx.count("flash") == opening and fx.count("tracer") == fired and fired > 0,"Each volley shows a muzzle flash and one tracer per projectile: %d of %d" % [fx.count("tracer"),fired])
+	check(fx.count("flash") == opening and fx.count("tracer") == fired and fired > 0,"Each volley shows a muzzle flash and one visual round per projectile: %d of %d" % [fx.count("tracer"),fired])
 	check(fx.count("dirt") == 0,"No impact before the tracer arrives")
 	var lead: Dictionary = fx.effects.filter(func(e): return e.kind == "tracer")[0]
 	advance(game,1.0/60)
@@ -92,8 +91,8 @@ func _run() -> void:
 	check(lead.pos.distance_to(lead.to) < start.distance_to(lead.to),"Tracer flies toward the target")
 	check(lead.along.dot((lead.to-lead.from).normalized()) > 0.99,"Tracer streak is aligned with its flight path")
 	var batches: Array = fx.get_children().filter(func(n): return n is MultiMeshInstance3D)
-	check(batches.size() == 5 and batches[0].multimesh.visible_instance_count > 0,"Streaks, flashes, smoke and fire draw in four batches beside the scorch marks")
-	check(not fx.effects.any(func(e): return e.kind in fx.BATCHED and e.node != null),"Batched effects own no node")
+	check(batches.size() == 4 and batches[0].multimesh.visible_instance_count > 0,"Streaks, smoke and fire draw in three batches beside the scorch marks")
+	check(fx.get_children().all(func(n): return n is MultiMeshInstance3D or n is OmniLight3D),"Effects add no nodes beyond the batches and the light pool")
 	var dirt := 0
 	var smoke := 0
 	for i in 54: # 0.9 s: every opening round lands within its flight time.
@@ -149,5 +148,5 @@ func _run() -> void:
 	current_scene = null
 	await process_frame
 	if failures == 0:
-		print("PASS: Kenney muzzle flash, tracers and impacts from simulation shot events; combat outcome unchanged")
+		print("PASS: flipbook muzzle flash, tracers and impacts from simulation shot events; combat outcome unchanged")
 	quit(1 if failures else 0)

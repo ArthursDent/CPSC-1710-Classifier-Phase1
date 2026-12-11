@@ -37,7 +37,6 @@ const Field = preload("res://campaign/battlefield.gd")
 const Fog = preload("res://prototype3d/fog.gd")
 const Balance = preload("res://campaign/balance.gd")
 const ProjectileVisuals = preload("res://prototype3d/projectile_visuals.gd")
-const ShellVisual = preload("res://world/shell_visual.gd")
 const UnitUnderlay = preload("res://world/unit_underlay.gd")
 const RangeRings = preload("res://world/range_rings.gd")
 var range_rings
@@ -212,7 +211,6 @@ const ORDER_HINTS := {"move":"Move: left-click ground","fall_back":"Fall Back: l
 	"train_deliver":"Train Deliver: left-click a connected friendly Rail Station",
 	"search":"Search area: drag a rectangle on the ground with the left button",
 	"paradrop":"Paradrop: left-click the drop zone; the C-130 flies there, the troops jump along its track and it flies home"}
-var shell_nodes: Array[MeshInstance3D] = [] # Pool: one per live smoke cloud or HE burst.
 var load_button := Button.new()
 var status := Label.new()
 var controls_help := Label.new()
@@ -2863,19 +2861,11 @@ func builder_workers() -> Array:
 				"economy":forces.site_economies.get(unit.get("home_site_id","")) if registry != null else null})
 	return workers
 
-# Smoke clouds and HE bursts from the simulation's shell effects (render-only).
+# Smoke clouds and HE bursts from the simulation's shell effects (render-only, drawn in the projectile batches).
 func _sync_shells() -> void:
+	if not show_projectiles: return
 	var effects: Array = forces.shell_effects.filter(func(e): return e.has("radius"))
 	projectiles.shells(effects,func(at: Vector2, lift: float): return ground(at,lift),World.METRES_PER_UNIT)
-	while shell_nodes.size() < effects.size():
-		var node := ShellVisual.create()
-		add_child(node)
-		shell_nodes.append(node)
-	for i in shell_nodes.size():
-		var node := shell_nodes[i]
-		node.visible = i < effects.size()
-		if node.visible:
-			ShellVisual.sync(node,effects[i],func(at: Vector2, lift: float): return ground(at,lift),World.METRES_PER_UNIT,Forces.SHELL_LIFE)
 
 func begin_smoke() -> void:
 	if not player_units().get(selected_id,{}).has("artillery"):

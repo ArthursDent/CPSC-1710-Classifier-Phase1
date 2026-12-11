@@ -196,6 +196,7 @@ func _visuals() -> void:
 	check(view.count("tracer") == 7,"One tracer per projectile: %d" % view.count("tracer"))
 	var lands: Array = view.effects.filter(func(e): return e.kind == "tracer").map(func(e): return e.land)
 	check(lands == landed.map(func(r): return r.to),"Tracers land where the simulation's projectiles land")
+	check(view.effects.filter(func(e): return e.get("lit",false)).size() == 3,"One round in three is drawn lit; the rest fly unseen")
 	view.update([shot],func(_s): return true,ground,null,0.49)
 	check(view.count("tracer") == 7 and view.count("dirt") == 0,"Still in flight before the flight time")
 	view.update([shot],func(_s): return true,ground,null,0.02)

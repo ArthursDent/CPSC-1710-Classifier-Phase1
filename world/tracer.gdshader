@@ -3,8 +3,8 @@ shader_type spatial;
 // world metres), COLOR its tint, INSTANCE_CUSTOM.x its size.
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, skip_vertex_transform;
 
-const float WIDTH_M = 1.1;
-const float MIN_WIDTH_PX = 6.0; // Keeps streaks readable from high up.
+const float WIDTH_M = 0.3;
+const float MIN_WIDTH_PX = 2.2; // Keeps streaks readable from high up.
 const float MIN_LENGTH_PX = 24.0;
 
 varying float along;
@@ -35,6 +35,7 @@ void fragment() {
 	float core = 1.0 - smoothstep(0.08, 0.28, u);
 	float halo = 1.0 - smoothstep(0.3, 1.0, u);
 	vec3 tint = pow(COLOR.rgb, vec3(2.2));
-	ALBEDO = mix(tint * halo * 2.0, vec3(3.5, 3.2, 2.6), core); // Above 1 so the bloom picks it up.
+	// A burning tracer element, not a beam: a little over 1 so only the core catches a touch of bloom.
+	ALBEDO = mix(tint * halo, vec3(1.6, 1.35, 1.0), core);
 	ALPHA = COLOR.a * smoothstep(0.0, 0.6, along);
 }

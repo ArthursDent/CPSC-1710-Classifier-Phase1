@@ -81,21 +81,18 @@ func run() -> void:
 		game._physics_process(1.0/60)
 		guard += 1
 	check(not f._units.has(drone) and f._enemies[enemy].hp < hp,"Drone strike still damages its target and consumes the aircraft")
-	check(fx.count("explosion") == 1 and fx.count("blast_smoke") == 6,"Drone strike produces one explosion and lingering smoke")
-	check(fx.count("blast_core") == 1 and fx.count("fireball") == 1 and fx.count("blast_wave") == 1,"Drone strike layers a hot core, fireball and ground dust wave")
+	check(fx.count("det_flash") == 1 and fx.count("blast_smoke") == 6,"Drone strike produces one detonation flash and lingering smoke")
+	check(fx.count("fireball") == 1 and fx.count("blast_dirt") == 1,"Drone strike layers a fireball and ground dust, with no shockwave ring")
 	var lamps: Array = fx.get_children().filter(func(n): return n is OmniLight3D)
 	check(lamps.size() == fx.LIGHTS and lamps.any(func(n): return n.visible),"Explosion lights one lamp from the fixed pool")
-	if "polish" in OS.get_cmdline_user_args():
-		for effect: Dictionary in fx.effects.filter(func(e): return e.kind in ["blast_core","explosion"]):
-			print("BLAST_VISUAL ",effect.kind," age=",effect.age," radius=",effect.radius," scale=",effect.node.scale," opacity=",effect.node.get_meta("effect_opacity",1.0))
 	game.focus = World.to_metres(f._enemies[enemy].position)
 	game.altitude = 160.0
 	game._update_camera()
 	await snap("drone-explosion")
 	game._sync_units(0.0)
-	check(fx.count("explosion") == 1,"Consumed drone event is not replayed")
+	check(fx.count("fireball") == 1,"Consumed drone event is not replayed")
 	step(0.65)
-	check(fx.count("explosion") == 0 and fx.count("blast_smoke") > 0,"Smoke remains after the hot explosion fades")
+	check(fx.count("det_flash") == 0 and fx.count("blast_smoke") > 0,"Smoke remains after the hot explosion fades")
 	await snap("drone-smoke")
 	step(2.0)
 	check(fx.effects.is_empty(),"All new effects expire once combat stops")
