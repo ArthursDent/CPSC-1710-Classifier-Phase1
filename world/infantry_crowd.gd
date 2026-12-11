@@ -1,8 +1,8 @@
 extends Node3D
 
 # Draws every RifleVisual with one MultiMesh per loadout (figure + hand item + back item).
-# The figures are rigidly skinned (one bone per vertex), so the animation texture holds one 3x4 matrix per bone per
-# frame, not per vertex: row = frame, three texels per bone. It is baked from the GLB clips on first use.
+# Up to two bones per vertex (UV = (b0, w0), UV2 = (b1, roughness)); the animation texture holds one 3x4 matrix per bone
+# per frame: row = frame, three texels per bone. It is baked from the GLB clips on first use.
 const FPS := 24.0
 const STRIDE := 20 # floats per instance: transform 12, colour 4 (team tint), custom 4 (from row, to row, weight)
 const CLIPS := ["idle_rifle","run_rifle","fire_rifle","idle_heavy","run_heavy","fire_heavy","idle","run","para_descent","para_land",
@@ -72,7 +72,7 @@ static func bake(host: Node) -> void:
 # loadout: [figure, hand item, back item] as GLB names; "" for an empty slot, "|folded" for a weapon with its bipod up.
 static func mesh_for(loadout: Array, host: Node) -> ArrayMesh:
 	if meshes.has(loadout): return meshes[loadout]
-	var out := {"vertex":PackedVector3Array(),"normal":PackedVector3Array(),"uv":PackedVector2Array(),"paint":PackedFloat32Array(),"index":PackedInt32Array()}
+	var out := {"vertex":PackedVector3Array(),"normal":PackedVector3Array(),"uv":PackedVector2Array(),"uv2":PackedVector2Array(),"paint":PackedFloat32Array(),"index":PackedInt32Array()}
 	var figure: Node3D = load(DIR+loadout[0]+".glb").instantiate()
 	host.add_child(figure)
 	var skeleton: Skeleton3D = figure.find_child("Skeleton3D",true,false)
@@ -97,6 +97,7 @@ static func mesh_for(loadout: Array, host: Node) -> ArrayMesh:
 	arrays[Mesh.ARRAY_VERTEX] = out.vertex
 	arrays[Mesh.ARRAY_NORMAL] = out.normal
 	arrays[Mesh.ARRAY_TEX_UV] = out.uv
+	arrays[Mesh.ARRAY_TEX_UV2] = out.uv2
 	arrays[Mesh.ARRAY_CUSTOM0] = out.paint
 	arrays[Mesh.ARRAY_INDEX] = out.index
 	var mesh := ArrayMesh.new()
@@ -104,30 +105,52 @@ static func mesh_for(loadout: Array, host: Node) -> ArrayMesh:
 	meshes[loadout] = mesh
 	return mesh
 
-# Appends one mesh instance. skeleton != null: skinned (bone per vertex from the weights); else rigid on `bone`.
+static func _bind_bone(part: MeshInstance3D, skeleton: Skeleton3D, bind: int) -> int:
+	var b := part.skin.get_bind_bone(bind)
+	return b if b >= 0 else skeleton.find_bone(part.skin.get_bind_name(bind))
+
+# Appends one mesh instance. skeleton != null: 2-bone skinned from vertex weights; else rigid on `bone`.
 static func _append(out: Dictionary, part: MeshInstance3D, place: Transform3D, bone: int, skeleton: Skeleton3D, xf: Transform3D) -> void:
 	for surface in part.mesh.get_surface_count():
 		var arrays := part.mesh.surface_get_arrays(surface)
 		var source: StandardMaterial3D = part.get_active_material(surface)
 		var colour := source.albedo_color # gl_compatibility shades in sRGB: no conversion.
-		var camo := 1.0 if source.resource_name == "TeamColour" else 0.0
+		var camo := 1.0 if source.resource_name.begins_with("TeamColour") else 0.0
+		var rough := clampf(source.roughness,0.12,0.98)
 		var base: int = out.vertex.size()
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 		for v in vertices.size():
-			var b := bone
+			var b0 := bone
+			var b1 := bone
+			var w0 := 1.0
 			var at := place
 			if skeleton != null:
 				var per: int = arrays[Mesh.ARRAY_BONES].size()/vertices.size()
-				var bind: int = arrays[Mesh.ARRAY_BONES][v*per]
+				var best_k := 0
+				var best_w := -1.0
+				var sec_k := 0
+				var sec_w := -1.0
 				for k in per:
-					if arrays[Mesh.ARRAY_WEIGHTS][v*per+k] > 0.5: bind = arrays[Mesh.ARRAY_BONES][v*per+k]
-				b = part.skin.get_bind_bone(bind)
-				if b < 0: b = skeleton.find_bone(part.skin.get_bind_name(bind))
-				at = xf*skeleton.get_bone_global_rest(b)*part.skin.get_bind_pose(bind)
+					var w: float = arrays[Mesh.ARRAY_WEIGHTS][v*per+k]
+					if w > best_w:
+						sec_k = best_k; sec_w = best_w
+						best_k = k; best_w = w
+					elif w > sec_w:
+						sec_k = k; sec_w = w
+				var bind0: int = arrays[Mesh.ARRAY_BONES][v*per+best_k]
+				b0 = _bind_bone(part,skeleton,bind0)
+				if sec_w > 0.01:
+					b1 = _bind_bone(part,skeleton,arrays[Mesh.ARRAY_BONES][v*per+sec_k])
+					w0 = best_w/(best_w+sec_w)
+				else:
+					b1 = b0
+					w0 = 1.0
+				at = xf*skeleton.get_bone_global_rest(b0)*part.skin.get_bind_pose(bind0)
 			out.vertex.append(at*vertices[v])
 			out.normal.append((at.basis*normals[v]).normalized())
-			out.uv.append(Vector2(b,0))
+			out.uv.append(Vector2(b0,w0))
+			out.uv2.append(Vector2(b1,rough))
 			out.paint.append_array([colour.r,colour.g,colour.b,camo])
 		for index: int in arrays[Mesh.ARRAY_INDEX]:
 			out.index.append(base+index)
