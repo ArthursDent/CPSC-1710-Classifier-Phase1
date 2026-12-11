@@ -132,8 +132,9 @@ func run() -> void:
 			var prior := {"observation":obs,"actions":c.Orders.available(obs,game.forces),
 				"context":{"time":c.time()-(11-i)*10.0,"decision":next_decision-11+i}}
 			c.live_classifier.sides[side].history.append(c.live_classifier.sample(prior,[]))
-	deadline = Time.get_ticks_msec()+12000
-	while Time.get_ticks_msec() < deadline and (c.live_classifier.sides.red.scored == 0 or c.live_classifier.sides.blue.scored == 0):
+	# Under a loaded regression run the classifier process can take most of its own 30 s startup limit.
+	deadline = Time.get_ticks_msec()+40000
+	while Time.get_ticks_msec() < deadline and c.live_classifier.startup_error == "" and (c.live_classifier.sides.red.scored == 0 or c.live_classifier.sides.blue.scored == 0):
 		# Make the next ordinary scheduled turn due; don't spend the suite simulating its wait.
 		if c._request.is_empty(): c._last_decision_tick = c.tick-c.DECISION_TICKS
 		if c.blue_request.is_empty(): c._blue_last_decision = c.tick-c.DECISION_TICKS
