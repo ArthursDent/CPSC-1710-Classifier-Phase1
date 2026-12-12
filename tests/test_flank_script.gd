@@ -149,6 +149,14 @@ func _run() -> void:
 	check(closest > enemy_reach,"The flankers arc outside the enemy's range (closest %d > %d)" % [closest,enemy_reach])
 	check(struck,"After the arc the flankers attack, though two holders died")
 	check(stand >= 0.8 and stand <= 1.0,"Flankers hold near maximum range instead of closing in (%.2f of range)" % stand)
+	var settled: Array = record.flank.flankers.filter(func(id): return f._units.has(id) and f._units[id].get("focus","") == foe and f._units[id].destination == null)
+	check(not settled.is_empty(),"A firing flanker completes its approach instead of retaining a permanently halted route")
+	if not settled.is_empty():
+		var holding: Dictionary = f._units[settled[0]]
+		var held_at: Vector2 = holding.position
+		var volleys := int(holding.get("volleys",0))
+		for tick in 90: f.step(1.0/30.0)
+		check(holding.position == held_at and holding.destination == null and int(holding.get("volleys",0)) > volleys,"The flanker keeps firing from its completed standoff position")
 	check(widest > 0.0 and widest <= radius*1.05,"The flankers circle just outside reach (widest %d, radius %d)" % [widest,radius])
 	var saved := Save.snapshot(game)
 	check(Save.restore(game,saved) == "" and game.forces._units.values().any(func(u): return u.get("orphan_script",{}).get("script","") == "right_flank"),"Flank script survives save/load")

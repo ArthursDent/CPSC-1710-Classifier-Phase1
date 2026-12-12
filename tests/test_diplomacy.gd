@@ -125,9 +125,65 @@ func _targeting_and_loss() -> void:
 		"Destroying an assigned truck loses its paid cargo")
 	check(economy.stockpiles.steel == 0,"Destroyed cargo is not credited to the stockpile")
 
+func _basic_ammo() -> void:
+	var economy := Economy.new()
+	economy.gold = 1000.0
+	var production := Production.new()
+	production.add_building("construction_center",Vector2(214,336),true)
+	var diplomacy := Diplomacy.new()
+	var forces := Forces.new()
+	forces.theatre = true
+	diplomacy.initialize_trucks(forces)
+
+	check(diplomacy.order_import("basic_ammo",100,economy,forces,"ammo_bullets") == "Meet with the supplier first",
+		"Basic ammo import requires supplier meeting")
+	check(diplomacy.negotiate("basic_ammo",economy) == "" and is_equal_approx(economy.gold,950.0),
+		"Basic Ammo Supplier meeting fee is 50g")
+	check(diplomacy.order_import("basic_ammo",100,economy,forces,"") == "Choose an ammunition type",
+		"Basic ammo import requires choosing an ammunition type")
+	check(diplomacy.order_import("basic_ammo",50,economy,forces,"ammo_bullets") == "Bullets imports come in groups of 100",
+		"Bullets imports must be multiples of 100")
+	check(diplomacy.order_import("basic_ammo",15,economy,forces,"ammo_shells") == "Shells imports come in groups of 10",
+		"Shells imports must be multiples of 10")
+	check(diplomacy.order_import("basic_ammo",15,economy,forces,"ammo_rockets") == "Rockets imports come in groups of 10",
+		"Rockets imports must be multiples of 10")
+
+	check(diplomacy.order_import("basic_ammo",100,economy,forces,"ammo_bullets") == "" and is_equal_approx(economy.gold,945.0),
+		"Importing 100 Bullets charges 5g (0.05g each)")
+	check(diplomacy.order_import("basic_ammo",10,economy,forces,"ammo_shells") == "" and is_equal_approx(economy.gold,935.0),
+		"Importing 10 Shells charges 10g (1.0g each)")
+	check(diplomacy.order_import("basic_ammo",10,economy,forces,"ammo_rockets") == "" and is_equal_approx(economy.gold,930.0),
+		"Importing 10 Rockets charges 5g (0.5g each)")
+	for i in 300:
+		diplomacy.step(1.0,forces,economy,production)
+		if diplomacy.orders.is_empty():
+			break
+	check(diplomacy.orders.is_empty() and economy.stockpiles.ammo_bullets == 100 and economy.stockpiles.ammo_shells == 10
+		and economy.stockpiles.ammo_rockets == 10,"Trucks deliver imported Bullets, Shells, and Rockets into stockpiles")
+
+	# Standing import via resource name and via supplier+resource.
+	check(diplomacy.set_standing("import","ammo_bullets",100) == "" and diplomacy.standing_quantity("import","ammo_bullets") == 100,
+		"Standing import accepts ammo_bullets directly")
+	check(diplomacy.set_standing("import","basic_ammo",10,"ammo_shells") == "" and diplomacy.standing_quantity("import","ammo_shells") == 10,
+		"Standing import accepts basic_ammo + ammo_shells")
+	var notices := diplomacy.step(1.0,forces,economy,production)
+	check(notices.any(func(n): return n.contains("100 Bullets")) and notices.any(func(n): return n.contains("10 Shells")),
+		"Standing basic ammo orders fire and report item names: %s" % [notices])
+	check(diplomacy.set_standing("import","ammo_bullets",0) == "" and diplomacy.standing_quantity("import","ammo_bullets") == 0,
+		"Standing basic ammo import can be cleared")
+	check(diplomacy.set_standing("import","basic_ammo",0,"ammo_shells") == "" and diplomacy.standing_quantity("import","ammo_shells") == 0,
+		"Standing shell import can be cleared")
+	for i in 400:
+		diplomacy.step(1.0,forces,economy,production)
+		if diplomacy.orders.is_empty():
+			break
+	check(diplomacy.orders.is_empty() and economy.stockpiles.ammo_bullets == 200 and economy.stockpiles.ammo_shells == 20,
+		"Standing basic ammo deliveries add to stockpiles")
+
 func _run() -> void:
 	_rules()
 	_targeting_and_loss()
+	_basic_ammo()
 	if failures == 0:
 		print("PASS: Embassy unlock, supplier fees, paid imports, truck deliveries and reuse, material costs, neutral targeting and cargo loss")
 	quit(1 if failures else 0)

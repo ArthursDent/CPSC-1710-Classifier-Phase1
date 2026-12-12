@@ -13,6 +13,7 @@ var income_per_minute := 25.0 # Base Gold income halved again (user, 2026-11-15)
 var _epoch_remaining := EPOCH_SECONDS
 var stockpiles := {
 	"steel":0,"advanced_munitions":0,"semiconductor_chips":0,"fuel":0,
+	"ammo_bullets":0,"ammo_shells":0,"ammo_rockets":0,
 	"uas_small_isr":0,"uas_small_attack":0,"uas_medium_isr":0,"uas_medium_attack":0,
 	"uas_large_isr":0,"uas_large_attack":0,
 }
@@ -124,6 +125,13 @@ func add_stock(resource: String, quantity: int) -> bool:
 		return false
 	stockpiles[resource] += quantity
 	return true
+
+static func seed_starting_ammo(economy) -> void:
+	if economy == null:
+		return
+	var defaults := {"ammo_bullets":9000.0,"ammo_shells":300.0,"ammo_rockets":1200.0}
+	for good: String in Data.AMMO_GOODS:
+		economy.stockpiles[good] = int(Data.SETTINGS.get("starting_" + good, defaults[good]))
 
 
 func step(delta: float, production = null) -> void:

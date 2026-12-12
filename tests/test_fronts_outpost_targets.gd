@@ -39,7 +39,7 @@ func _run() -> void:
 					check(result.status == "accepted","Normal execution accepts "+side+" "+type+": "+result.reason)
 					if result.status == "accepted":
 						check(orders.orders[result.order].point == point.position,"Executed destination is the public outpost position")
-						check(orders.orders[result.order].goals[unit] != null,"Infantry receives a reachable destination")
+						check(orders.orders[result.order].goals[unit] != null,"%s infantry receives a reachable %s destination at %s" % [side,type,site])
 				if owner == side:
 					check(Orders.resolve("hold:"+site,seen) == point.position,"Existing friendly hold alias still resolves")
 	var seen: Dictionary = commander.blue_observation()

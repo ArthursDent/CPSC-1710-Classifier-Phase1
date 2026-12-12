@@ -1017,10 +1017,14 @@ func track(forces, time: float) -> void:
 			continue
 		var goals: Dictionary = order.get("goals",{})
 		var stopped: bool = alive.all(func(u): return _roster(forces)[u].destination == null)
-		var arrived: bool = alive.all(func(u): return _roster(forces)[u].position.distance_to(goals.get(u,order.point)) <= ARRIVED)
+		var arrived: bool = alive.all(func(u):
+			var goal: Variant = goals.get(u,order.point)
+			return goal is Vector2 and _roster(forces)[u].position.distance_to(goal) <= ARRIVED)
 		if stopped and arrived:
 			_end(id,"completed","",time)
-		elif stopped and alive.all(func(u): return _roster(forces)[u].position.distance_to(goals.get(u,order.point)) > ARRIVED):
+		elif stopped and alive.all(func(u):
+			var goal: Variant = goals.get(u,order.point)
+			return not goal is Vector2 or _roster(forces)[u].position.distance_to(goal) > ARRIVED):
 			_end(id,"interrupted","no route",time)
 	for pair: Array in falling_back:
 		_auto_withdraw(pair[0],pair[1],forces,time)

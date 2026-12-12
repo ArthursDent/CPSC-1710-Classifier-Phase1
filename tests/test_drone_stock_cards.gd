@@ -37,6 +37,20 @@ func _run() -> void:
 	game.economy.stockpiles[game.forces.drone_spec("isr","small").stock] = 0
 	view.refresh()
 	check(view.drone_buttons.isr_small.disabled,"Small ISR disables with no stock")
+	var f = game.forces
+	var p = view.production
+	var factory: String = p.add_building("uav_factory",Vector2(245,350),true)
+	p.buildings[factory]["held"] = {"uas_small_isr":2}
+	f.set_world_buildings(p.buildings)
+	view.refresh()
+	check(not view.drone_buttons.isr_small.disabled and view.drone_buttons.isr_small.text.contains("Stock 2"),"Launch card includes same-site factory output before hauling")
+	view.drone_buttons.isr_small.pressed.emit()
+	var launched: String = f._units[squad].drones.get("isr","")
+	check(launched != "" and p.Hauling.held(p.buildings[factory],"uas_small_isr") == 1 and game.economy.stockpiles.uas_small_isr == 0,"Normal launch card consumes exactly one local factory UAV")
+	if launched != "": f._units.erase(launched)
+	f._units[squad].drones.clear()
+	p.buildings.erase(factory)
+	f.set_world_buildings(p.buildings)
 	await vehicle_scout_world()
 	await drone_research_world()
 	game.free()

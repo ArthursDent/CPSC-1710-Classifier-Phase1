@@ -93,6 +93,7 @@ static func default_inventory() -> Dictionary:
 
 const UAV_GOODS: Array[String] = ["uas_small_isr", "uas_small_attack", "uas_medium_isr", "uas_medium_attack", "uas_large_isr", "uas_large_attack"]
 const CARGO_GOODS: Array[String] = ["gold", "fuel", "steel", "semiconductor_chips", "advanced_munitions",
+	"ammo_bullets", "ammo_shells", "ammo_rockets",
 	"uas_small_isr", "uas_small_attack", "uas_medium_isr", "uas_medium_attack", "uas_large_isr", "uas_large_attack"]
 const CARGO_LABELS := {
 	"gold": "Gold",
@@ -100,6 +101,9 @@ const CARGO_LABELS := {
 	"steel": "Steel",
 	"semiconductor_chips": "Chips",
 	"advanced_munitions": "Munitions",
+	"ammo_bullets": "Bullets",
+	"ammo_shells": "Shells",
+	"ammo_rockets": "Rockets",
 	"uas_small_isr": "Small ISR",
 	"uas_small_attack": "Small Attack",
 	"uas_medium_isr": "Medium ISR",
@@ -126,6 +130,9 @@ static func boxcar_capacity(good: String) -> float:
 		"steel": return maxf(0.01, float(Data.SETTINGS.get("boxcar_steel", 2.0)))
 		"semiconductor_chips": return maxf(0.01, float(Data.SETTINGS.get("boxcar_chips", 10.0)))
 		"advanced_munitions": return maxf(0.01, float(Data.SETTINGS.get("boxcar_munitions", 5.0)))
+		"ammo_bullets": return maxf(0.01, float(Data.SETTINGS.get("boxcar_ammo_bullets", 500.0)))
+		"ammo_shells": return maxf(0.01, float(Data.SETTINGS.get("boxcar_ammo_shells", 20.0)))
+		"ammo_rockets": return maxf(0.01, float(Data.SETTINGS.get("boxcar_ammo_rockets", 20.0)))
 	return 0.0
 
 static func freight_boxcars(freight: Dictionary) -> float:

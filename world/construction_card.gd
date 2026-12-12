@@ -7,7 +7,7 @@ const INK := Color("#e5e8df")
 const MUTED := Color("#aeb8b0")
 const GOLD := Color("#f2d16b")
 const WARN := Color("#ff9b57")
-const CARD := Vector2(62,58) # Building, product and action cards.
+const CARD := Vector2(62,64) # Model portraits, captions and price.
 const TILE := Vector2(54,52) # Order tiles: icon and caption only.
 
 static func surface(color: Color, border: Color) -> StyleBoxFlat:
@@ -52,7 +52,7 @@ static func prepare(button: Button, card_size := CARD, tile := false) -> void:
 	button.add_child(column)
 	var icon := TextureRect.new()
 	icon.texture = button.icon
-	icon.custom_minimum_size = Vector2(0,24 if tile else 18)
+	icon.custom_minimum_size = Vector2(0,32 if button.name == "Produce_cargo_truck" else 24)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -62,7 +62,7 @@ static func prepare(button: Button, card_size := CARD, tile := false) -> void:
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_label.max_lines_visible = 2
 	name_label.clip_text = true
-	name_label.custom_minimum_size.y = 14 if tile else 24
+	name_label.custom_minimum_size.y = 14 if tile else 22
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_label.add_theme_constant_override("line_spacing",-2)
 	var price := _label(column,9)

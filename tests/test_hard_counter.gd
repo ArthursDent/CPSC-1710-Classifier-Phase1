@@ -197,7 +197,7 @@ func _run() -> void:
 		far.fire_mission = {}
 		var target: Dictionary = party_seen.objectives[0]
 		var back: Vector2 = target.position.direction_to(party_seen.home)
-		party_seen.waypoints["gunline:"+target.id] = target.position+back*160.0
+		party_seen.waypoints["gunline:"+target.id] = target.position+back*float(far.fire_range)*Orders.ARTILLERY_STANDOFF
 		party_seen.waypoints["spot:"+target.id] = target.position+back*50.0
 		party_seen.waypoints["station:"+target.id] = far.position.move_toward(target.position,20.0)
 		party_seen.time = 1000.0
@@ -207,6 +207,8 @@ func _run() -> void:
 		check(moves.size() == p.prep.escort.size()+1 and moves.all(func(o): return o.units != ["gun-0"] and o.target == "station:"+target.id and Orders.validate(o,party_seen) == ""),"Escort and spotter go first; the gun waits for a screen, "+side)
 		var screened_seen: Dictionary = party_seen.duplicate(true)
 		screened_seen.own.units.filter(func(u): return u.id == p.prep.escort[0])[0].position = target.position+back*100.0
+		check(p._prepare(screened_seen).all(func(o): return o.units != ["gun-0"]),"A distant fighter near the objective does not screen the gun's setup position, "+side)
+		screened_seen.own.units.filter(func(u): return u.id == p.prep.escort[0])[0].position = party_seen.waypoints["gunline:"+target.id].move_toward(target.position,50.0)
 		check(p._prepare(screened_seen).any(func(o): return o.units == ["gun-0"] and o.target == "gunline:"+target.id),"Screened gun moves to the gun line, "+side)
 		# The station moves with the gun: an escort with an accepted station order is sent on again.
 		var follower: Dictionary = party_seen.own.units.filter(func(u): return u.id == p.prep.escort[0])[0]

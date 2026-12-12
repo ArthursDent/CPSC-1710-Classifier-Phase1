@@ -119,6 +119,42 @@ func _run() -> void:
 	check(not dozer_view.suppression.visible,"Vehicles, which are not suppressed, never show the tag")
 	forces._units[first].erase("suppression")
 
+	# Basic ammo StockPanel labels and seeded starting quantities.
+	var ammo_names: Array = []
+	for key in ["ammo_bullets","ammo_shells","ammo_rockets"]:
+		ammo_names.append(game.stock_labels[key].get_parent().get_node("Name").text)
+	check(ammo_names == ["Bullets","Shells","Rockets"],"Basic ammo stock squares are named: %s" % [ammo_names])
+	game._refresh()
+	check(game.stock_labels.ammo_bullets.text == "9000" and game.stock_labels.ammo_shells.text == "300" and game.stock_labels.ammo_rockets.text == "1200",
+		"Basic ammo stock squares show seeded starting ammo: %s / %s / %s" % [game.stock_labels.ammo_bullets.text,game.stock_labels.ammo_shells.text,game.stock_labels.ammo_rockets.text])
+
+	# Basic Munitions Facility: three sliders (50/25/25) and live rebalancing summing to 100.
+	var bmf: String = production.add_building("basic_munitions_facility",Vector2(290,295),true)
+	view.selected = bmf
+	game.select_unit("")
+	view.refresh()
+	check(view.ammo_slider_controls.size() == 3,"Basic Munitions Facility exposes 3 ammo sliders (%d)" % view.ammo_slider_controls.size())
+	check(int(view.ammo_slider_controls.ammo_bullets.slider.value) == 50 and int(view.ammo_slider_controls.ammo_shells.slider.value) == 25 and int(view.ammo_slider_controls.ammo_rockets.slider.value) == 25,
+		"Basic Munitions Facility defaults to 50/25/25")
+	view.ammo_slider_controls.ammo_bullets.slider.value = 80
+	var b_share := int(view.ammo_slider_controls.ammo_bullets.slider.value)
+	var s_share := int(view.ammo_slider_controls.ammo_shells.slider.value)
+	var r_share := int(view.ammo_slider_controls.ammo_rockets.slider.value)
+	check(b_share == 80 and b_share+s_share+r_share == 100,"Adjusting one slider updates allocation summing to 100 (%d/%d/%d)" % [b_share,s_share,r_share])
+
+	# Embassy: basic_ammo supplier agreement and resource picker.
+	view.selected = embassy
+	view.refresh()
+	check(view.diplomacy_controls.has("basic_ammo") and view.diplomacy_controls.basic_ammo.type != null,"Embassy includes basic_ammo supplier and resource picker")
+	var picker: OptionButton = view.diplomacy_controls.basic_ammo.type
+	var picked_goods: Array = []
+	for idx in picker.item_count:
+		picked_goods.append(picker.get_item_metadata(idx))
+	check(picked_goods == ["ammo_bullets","ammo_shells","ammo_rockets"],"Basic ammo picker lists Bullets, Shells, Rockets: %s" % [picked_goods])
+	check(not game.diplomacy.agreements.get("basic_ammo",false),"Basic ammo supplier starts unmet")
+	view.diplomacy_controls.basic_ammo.button.pressed.emit()
+	check(game.diplomacy.agreements.get("basic_ammo",false),"Pressing Meet opens basic_ammo agreement")
+
 	if failures == 0:
 		print("PASS: named stock squares, Embassy after construction, UAV Factory stock cards, Bulldozer cycle, hover card")
 	quit(failures)

@@ -21,7 +21,7 @@ func _run() -> void:
 	await press(c.uas_medium_isr.plus)
 	check(p.uav_allocation(id,"isr") == {"small":6,"medium":1,"large":0},"One Medium click lowers Small just enough: %s" % [p.uav_allocation(id,"isr")])
 	check(p.uav_allocation(id,"attack") == {"small":10,"medium":0,"large":0},"The Attack pool is untouched")
-	check(c.uas_small_isr.rate.text == "6/min" and c.uas_medium_isr.rate.text == "1/min","Cards show the new rates")
+	check(c.uas_small_isr.rate.text == "3.0/min" and c.uas_medium_isr.rate.text == "0.5/min","Cards show the new rates: %s / %s" % [c.uas_small_isr.rate.text,c.uas_medium_isr.rate.text])
 	await press(c.uas_medium_isr.plus)
 	await press(c.uas_medium_isr.plus)
 	check(p.uav_allocation(id,"isr") == {"small":0,"medium":3,"large":0},"Medium can take the whole pool: %s" % [p.uav_allocation(id,"isr")])

@@ -3,10 +3,12 @@ extends SceneTree
 # Version 1 step 1 (planning/M1.md): a scripted Blue commander on the fronts start, the mirror of the Red one, so
 # fronts batches run commander against commander. Acceptance: --red=balanced --blue=balanced starts both; Blue aims at
 # Red's outposts and stages behind its own; Blue's hub queues units that rally forward; Blue's orders name "outpost:red_"
-# targets; within five minutes the two sides fight (both lose units) or an outpost changes hands; a save in mid-game
+# targets; within five minutes both sides fire and take damage or an outpost changes hands; a save in mid-game
 # reloads with the Blue commander still deciding.
 const Save = preload("res://world/world_save.gd")
-const STEP := 0.05
+const Orders = preload("res://campaign/commander/orders.gd")
+const Forces = preload("res://campaign/forces.gd")
+const STEP := 1.0/30.0 # Match the normal world's 30 Hz physics steps.
 var failures := 0
 var game
 
@@ -20,16 +22,73 @@ func _initialize() -> void:
 
 func run(seconds: float, done: Callable) -> float:
 	var t := 0.0
+	# This loop renders no frames. Use the existing headless-driver path, then
+	# synchronize once for the UI/save checks; all normal world rules still step.
+	var previous_sim_only: bool = game.sim_only
+	game.sim_only = true
 	while t < seconds and not done.call():
 		game._physics_process(STEP)
 		t += STEP
+	game.sim_only = previous_sim_only
+	game._sync_units(0.0)
 	return t
 
 func combat(roster: Dictionary) -> Array:
 	return roster.values().filter(func(u): return not u.get("structure",false) and not (u.get("miner",false) or u.get("builder",false)
 		or u.kind in ["delivery_truck","cargo_truck"]) and not u.get("aircraft",false)).map(func(u): return u.id)
 
+func combat_start(roster: Dictionary) -> Dictionary:
+	var initial := {}
+	for id: String in combat(roster):
+		initial[id] = {"hp":float(roster[id].hp),"volleys":int(roster[id].get("volleys",0))}
+	return initial
+
+# Whole-company losses are a poor proxy for combat: Balanced withdraws a wave
+# below half strength, often before any company is destroyed. Retain observations
+# across frames so later healing, losses or a completed retreat cannot erase them.
+func observe_combat(initial: Dictionary, roster: Dictionary, evidence: Dictionary) -> void:
+	var damage := 0.0
+	for id: String in initial:
+		var unit: Dictionary = roster.get(id,{})
+		damage += maxf(0.0,float(initial[id].hp)-float(unit.get("hp",0.0)))
+		if int(unit.get("volleys",0)) > int(initial[id].volleys): evidence.fired = true
+	evidence.damage = maxf(float(evidence.damage),damage)
+
+func both_engaged(red: Dictionary, blue: Dictionary) -> bool:
+	return red.fired and blue.fired and red.damage > 0.0 and blue.damage > 0.0
+
+func combat_evidence_checks() -> void:
+	var initial := {"squad":{"hp":300.0,"volleys":0}}
+	var evidence := {"fired":false,"damage":0.0}
+	observe_combat(initial,{"squad":{"hp":300.0,"volleys":0}},evidence)
+	check(not both_engaged(evidence,evidence),"Idle armies do not count as combat")
+	observe_combat(initial,{"squad":{"hp":300.0,"volleys":2}},evidence)
+	check(not both_engaged(evidence,evidence),"Firing without damage does not count as mutual combat")
+	var hit_only := {"fired":false,"damage":0.0}
+	observe_combat(initial,{"squad":{"hp":250.0,"volleys":0}},hit_only)
+	check(not both_engaged(evidence,hit_only),"One-sided fire does not count as mutual combat")
+	observe_combat(initial,{"squad":{"hp":250.0,"volleys":2}},evidence)
+	check(not both_engaged(evidence,hit_only),"One engaged army is insufficient")
+	check(both_engaged(evidence,evidence),"Fire and damage count before a formation is destroyed")
+	observe_combat(initial,{"squad":{"hp":300.0,"volleys":2}},evidence)
+	check(evidence.damage == 50.0,"Healing does not erase observed combat")
+
 func _run() -> void:
+	combat_evidence_checks()
+	# A blocked destination and all of its fallback points leave a null per-unit
+	# goal. Tracking that accepted order must interrupt it without distance_to(null).
+	for side: String in ["blue","red"]:
+		var f := Forces.new()
+		f.theatre = true
+		f.controlled_side = side
+		var id := f.add_controlled_product("technical",Vector2(300,262))
+		var orders := Orders.new()
+		orders.faction = side
+		orders.orders["blocked"] = {"id":"blocked","type":"scout_area","units":[id],"point":Vector2(350,262),
+			"goals":{id:null},"status":"accepted","issued":0.0,"ended":-1.0,"reason":""}
+		orders.assigned[id] = "blocked"
+		orders.track(f,1.0)
+		check(orders.orders.blocked.status == "interrupted" and orders.orders.blocked.reason == "no route",side+" null route goal ends safely as unreachable")
 	create_timer(900.0).timeout.connect(func(): printerr("FAIL: timed out"); quit(2))
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	game.map_options = {"site":"blue_north","template":"fronts","red":"balanced","blue":"balanced"}
@@ -66,15 +125,24 @@ func _run() -> void:
 	check(seen.own.economy.buildings.any(func(b): return b.kind == "barracks") and not seen.own.economy.structures.is_empty(),
 		"Blue sees its hub factories and the structures its Bulldozer may build")
 	check(seen.own.units.all(func(u): return game.forces._units.has(u.id)),"Blue's own units are the world's Blue units")
-	var red_start: Array = combat(commander._red_units())
-	var blue_start: Array = combat(game.forces._units)
-	var used := run(300.0,func(): return ["blue_north","blue_south","red_north","red_south"].any(func(s): return game.registry.outposts[s].owner != s.get_slice("_",0)) \
-		or (red_start.any(func(id): return not game.forces._enemies.has(id)) and blue_start.any(func(id): return not game.forces._units.has(id))))
+	var red_initial := combat_start(commander._red_units())
+	var blue_initial := combat_start(game.forces._units)
+	var red_start: Array = red_initial.keys()
+	var blue_start: Array = blue_initial.keys()
+	var red_combat := {"fired":false,"damage":0.0}
+	var blue_combat := {"fired":false,"damage":0.0}
+	var used := run(300.0,func():
+		observe_combat(red_initial,game.forces._enemies,red_combat)
+		observe_combat(blue_initial,game.forces._units,blue_combat)
+		return ["blue_north","blue_south","red_north","red_south"].any(func(s): return game.registry.outposts[s].owner != s.get_slice("_",0)) or both_engaged(red_combat,blue_combat))
+	observe_combat(red_initial,game.forces._enemies,red_combat)
+	observe_combat(blue_initial,game.forces._units,blue_combat)
 	var red_lost: int = red_start.filter(func(id): return not game.forces._enemies.has(id)).size()
 	var blue_lost: int = blue_start.filter(func(id): return not game.forces._units.has(id)).size()
 	var flipped: Array = ["blue_north","blue_south","red_north","red_south"].filter(func(s): return game.registry.outposts[s].owner != s.get_slice("_",0))
 	print("After %d s: Red lost %d of %d, Blue lost %d of %d, outposts changed: %s; Blue decisions %d, built %d" % [roundi(used),red_lost,red_start.size(),blue_lost,blue_start.size(),flipped,commander.blue_decision,commander._built.blue])
-	check((red_lost > 0 and blue_lost > 0) or not flipped.is_empty(),"The two commanders fight within five minutes")
+	print("Combat evidence: Red fired=%s damage=%.1f; Blue fired=%s damage=%.1f" % [red_combat.fired,red_combat.damage,blue_combat.fired,blue_combat.damage])
+	check(both_engaged(red_combat,blue_combat) or not flipped.is_empty(),"The two commanders exchange fire and take damage within five minutes")
 	var targets: Array = commander.blue_orders.orders.values().map(func(o): return str(o.get("target","")))
 	check(targets.any(func(t): return t.begins_with("outpost:red_")),"Blue's orders name Red outposts: %s" % [targets])
 	var hub = game.registry.records.blue_hub.production

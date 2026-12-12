@@ -26,11 +26,11 @@ const CELL_METRES := Field.CELL_SIZE*World.METRES_PER_UNIT # One engineer work f
 # Bulldozer build menu tabs (user, 2026-11-18): pick a category, then its buildings.
 const BUILD_CATEGORIES := {
 	"military":["research_facility","barracks","vehicle_factory","helo_factory","air_factory","airstrip","artillery_factory","uav_factory","training_complex","construction_center"],
-	"economy":["gold_mine","iron_mine","steel_mill","rare_earth_mine","chip_factory","oil_well","refinery","munitions_foundry","logistics_center","embassy","road","pipeline","rail_station","rail_track"],
-	"defense":["antiair_battery","wall","trench","bunker","minefield"],
+	"economy":["gold_mine","iron_mine","steel_mill","rare_earth_mine","chip_factory","oil_well","refinery","basic_munitions_facility","munitions_foundry","logistics_center","embassy","road","pipeline","rail_station","rail_track"],
+	"defense":["antiair_battery","ammo_cache","wall","trench","bunker","minefield"],
 }
 const CATEGORY_NAMES := {"military":"Military","economy":"Economy","defense":"Defense"}
-const BUILD_ORDER := ["research_facility","barracks","vehicle_factory","helo_factory","air_factory","airstrip","antiair_battery","artillery_factory","uav_factory","training_complex","gold_mine","iron_mine","steel_mill","rare_earth_mine","chip_factory","oil_well","refinery","munitions_foundry","logistics_center","embassy","construction_center","rail_station"]
+const BUILD_ORDER := ["research_facility","barracks","vehicle_factory","helo_factory","air_factory","airstrip","antiair_battery","ammo_cache","artillery_factory","uav_factory","training_complex","gold_mine","iron_mine","steel_mill","rare_earth_mine","chip_factory","oil_well","refinery","basic_munitions_facility","munitions_foundry","logistics_center","embassy","construction_center","rail_station"]
 const SELECT := Color("#f2d16b")
 const SLOT := Vector2(40,34) # One queue slot.
 const INFO_WIDTH := 150.0
@@ -79,6 +79,9 @@ var product_buttons := {} # product -> Button (building selected)
 var uav_stock_cards := {} # stock key (uas_small_isr ...) -> Button showing that stock (UAV Factory selected)
 var uav_allocation_controls := {} # stock key -> minus/rate/plus/progress controls.
 var uav_capacity_labels := {} # role -> Label showing its independent capacity use.
+var ammo_slider_controls := {} # good -> {slider, share, rate, minus, plus} (Basic Munitions Facility)
+var _updating_ammo_sliders := false
+var ammo_actions_box: VBoxContainer
 var drone_buttons := {} # launch role or "return" -> Button (Drone Infantry or a drone selected)
 var build_buttons := {} # building kind -> Button (Bulldozer selected)
 var advisor_button: Button # Embassy advisor training (not a supplier column)
@@ -447,13 +450,22 @@ func choose_building(kind: String) -> void:
 	if requirement != "":
 		world.notify(requirement)
 		return
-	if world.economy.working_age_count() < Production.staff_required():
+	if not Production.is_unstaffed(kind) and world.economy.working_age_count() < Production.staff_required():
 		world.notify("Needs %d working-age workers for a %s" % [Production.staff_required(),Data.BUILDINGS[kind].name])
 		return
 	if world.economy.gold < Data.BUILDINGS[kind].cost:
 		world.notify("Needs %dg for a %s" % [ceili(Data.BUILDINGS[kind].cost),Data.BUILDINGS[kind].name])
 		return
 	begin_placing(kind)
+
+func _can_build_ammo_cache(unit: Dictionary) -> bool:
+	return not unit.is_empty() and (unit.get("builder",false) or (world != null and world.forces != null and world.forces.has_method("can_build_ammo_cache") and world.forces.can_build_ammo_cache(unit)))
+
+func _has_ammo_cache_builder() -> bool:
+	for unit: Dictionary in world.player_units().values():
+		if _can_build_ammo_cache(unit):
+			return true
+	return false
 
 func _lead() -> Dictionary:
 	return world.player_units().get(world.selected_id,{})
@@ -581,7 +593,11 @@ func begin_placing(kind: String) -> void:
 		if requirement != "":
 			world.notify(requirement)
 			return
-		if world.builder_positions().is_empty():
+		if kind == "ammo_cache":
+			if not _has_ammo_cache_builder():
+				world.notify("Needs a ground unit to build an Ammo Cache")
+				return
+		elif world.builder_positions().is_empty():
 			world.notify("Needs a Bulldozer: produce one at the Construction Center")
 			return
 		placing = kind
@@ -596,7 +612,7 @@ func begin_placing(kind: String) -> void:
 		(ghost_footprint.mesh as PlaneMesh).size = Vector2(spec.size.x+4.0,spec.size.z+4.0)
 		if kind == "rail_station":
 			ghost.rotation.y = PI*0.5 if work_facing == Vector2i.RIGHT else 0.0
-		ghost_label.text = "%s · %dg · %d workers" % [spec.name,spec.cost,Production.staff_required()]
+		ghost_label.text = "%s · %dg" % [spec.name,spec.cost] if Production.is_unstaffed(kind) else "%s · %dg · %d workers" % [spec.name,spec.cost,Production.staff_required()]
 		ghost_label.position.y = spec.size.y+5.0
 	ghost.visible = false
 	refresh()
@@ -828,28 +844,30 @@ func try_place(screen: Vector2, queued := false, remove_pipe := false) -> bool:
 		world.forces.set_world_buildings(world.all_buildings())
 		if "rail_view" in world:
 			world.rail_view.sync()
-	# The selected Bulldozer drives to the site, else the nearest one; construction
-	# advances only while one is there.
+	# The selected Bulldozer (or any ground unit for Ammo Cache) drives to the site,
+	# else the nearest eligible unit; construction advances only while one is there.
 	var builder := ""
 	var lead: Dictionary = world.player_units().get(world.selected_id,{})
-	if lead.get("builder",false):
+	var allow_ground := kind == "ammo_cache"
+	if lead.get("builder",false) or (allow_ground and _can_build_ammo_cache(lead)):
 		builder = lead.id
 	else:
 		var nearest_distance := INF
 		for unit: Dictionary in world.site_units().values():
-			if unit.get("builder",false) and unit.position.distance_to(target) < nearest_distance:
+			if (unit.get("builder",false) or (allow_ground and _can_build_ammo_cache(unit))) and unit.position.distance_to(target) < nearest_distance:
 				builder = unit.id
 				nearest_distance = unit.position.distance_to(target)
 	if builder != "" and queued:
 		var position: int = world.queue_build(builder,id)
-		world.notify("%s queued #%d for Bulldozer %s · Ctrl+click for more, right-click or Esc to stop" % [Data.BUILDINGS[kind].name,position,builder])
+		world.notify("%s queued #%d for %s · Ctrl+click for more, right-click or Esc to stop" % [Data.BUILDINGS[kind].name,position,builder])
 		sync(0.0)
 		hover(screen)
 		return true
 	if builder != "":
 		world.player_units()[builder]["build_queue"] = []
 		world.queue_build(builder,id)
-	world.notify("%s construction started: Bulldozer %s on its way" % [Data.BUILDINGS[kind].name,builder])
+	var actor := ("Bulldozer %s" % builder) if world.player_units().get(builder,{}).get("builder",false) else builder
+	world.notify("%s construction started: %s on its way" % [Data.BUILDINGS[kind].name,actor])
 	placing = ""
 	ghost.visible = false
 	world.select_unit("")
@@ -1039,6 +1057,10 @@ func _update_orders() -> void:
 	var stance: String = world.forces.gun_status(lead) if lead.has("artillery") else ("Moving" if lead.get("destination") != null else "Stopped")
 	if lead.has("artillery") and lead.get("gun_action","") == "" and not world.forces.artillery_ready(lead): stance = "Guns packed"
 	detail.text = "Strength %d/%d · HP %d%%\n%s" % [strength,members,health,stance]
+	if world.forces.has_method("ammo_summary"):
+		var ammo_text: String = world.forces.ammo_summary(lead)
+		if ammo_text != "":
+			detail.text += "\n" + ammo_text
 	if lead.get("electronic_warfare",false):
 		detail.text += "\nEW %s · Launch reports: %d" % ["ON" if lead.get("ew_active",true) else "OFF",world.forces.ew_reports.size()]
 		detail.tooltip_text = "Pair: stopped, %d+ units apart. Both EW vehicles must be in range of the same observed UAV. Purple rings estimate its original launch area and do not reveal its pilot." % Data.SETTINGS.get("ew_pair_baseline",20)
@@ -2573,7 +2595,8 @@ func refresh() -> void:
 	elif Data.WORKS.has(placing):
 		hint.text = "Place %s (%sg): click ground in the Stonecross district · Ctrl+click queues more%s · right-click or Esc cancels" % [Data.WORKS[placing].name,String.num(work_cost(placing),1)," · Ctrl+drag lays a line" if placing in ["minefield","road"] else ""]
 	elif placing != "":
-		hint.text = "Place %s (%dg): click open ground near the outpost · right-click or Esc cancels" % [Data.BUILDINGS[placing].name,Data.BUILDINGS[placing].cost]
+		var anywhere: bool = Data.BUILDINGS[placing].get("anywhere",false)
+		hint.text = "Place %s (%dg): click open ground%s · right-click or Esc cancels" % [Data.BUILDINGS[placing].name,Data.BUILDINGS[placing].cost,"" if anywhere else " near the outpost"]
 	if selected != "" and not production.buildings.has(selected):
 		selected = ""
 	if selected_rail != "" and not world.forces.rail.sections.has(selected_rail):
@@ -2640,6 +2663,8 @@ func refresh() -> void:
 		"rail":
 			_update_rail()
 	leave_button.visible = panel.visible and _group().any(func(u): return u.has("commander"))
+	if active_mode in ["dozer","engineer","drone_squad","orders","group","miner","cargo_truck"]:
+		_update_ammo_actions()
 	if active_mode not in ["","group","building","embassy","work","rail"]:
 		_update_demobilize()
 	_sync_order_cards()
@@ -2685,6 +2710,8 @@ func _rebuild_bar() -> void:
 	uav_stock_cards.clear()
 	uav_allocation_controls.clear()
 	uav_capacity_labels.clear()
+	ammo_slider_controls.clear()
+	ammo_actions_box = null
 	queue_slots.clear()
 	queue_labels.clear()
 	queue_names.clear()
@@ -2714,18 +2741,21 @@ func _rebuild_bar() -> void:
 			for kind: String in Data.WORK_ORDER: # Bulldozers build every engineer work too.
 				work_buttons[kind] = _card("Work_"+kind,kind,begin_placing.bind(kind))
 			work_buttons.pipeline.text = "Pipeline\n%.1fg / 5 m" % Production.OilNetwork.section_cost()
-			_compact_cards("BuildGrid",7)
+			_compact_cards("BuildGrid",8)
 			_add_build_tabs()
+			_build_ammo_actions()
 		"engineer":
 			_order_cards()
 			for kind: String in Data.WORK_ORDER:
 				work_buttons[kind] = _card("Work_"+kind,kind,begin_placing.bind(kind))
 			_compact_cards("EngineerGrid",4)
+			_build_ammo_actions()
 		"drone_squad":
 			_order_cards()
 			# Drone Infantry may fly any size in stock; a UAS Team flies only its own.
 			_add_drone_cards(_group_drone_sizes())
 			_compact_cards("DroneGrid",4)
+			_build_ammo_actions()
 		"orders":
 			_order_cards()
 			if _lead().get("variant","") == "sniper_team":
@@ -2745,11 +2775,13 @@ func _rebuild_bar() -> void:
 			if _lead().get("variant","") == "infantry":
 				var equipment := _card("InfantryEquipment","infantry",func(): open_research(world.selected_id))
 				equipment.text = "Infantry\nEquipment / Research"
+			_build_ammo_actions()
 		"group": # A mixed formation still lays its guns and flies its drones (user, 2026-11-26).
 			_order_cards()
 			if _group().any(_is_squad):
 				_add_drone_cards(_group_drone_sizes())
 				_compact_cards("GroupGrid",7)
+			_build_ammo_actions()
 		"drone_unit":
 			drone_buttons["return"] = _card("Return","drone_infantry",recall_drone)
 			for what: String in ["jammer","marsupial"]:
@@ -2761,8 +2793,10 @@ func _rebuild_bar() -> void:
 				drone_buttons["auto_search"] = _card("AutoSearch","order_search",toggle_auto_search)
 		"miner":
 			drone_buttons["deliver"] = _card("Deliver","miner",deliver_gold)
+			_build_ammo_actions()
 		"cargo_truck":
 			_build_cargo_truck()
+			_build_ammo_actions()
 		"train":
 			_build_train_panel()
 		"building":
@@ -2770,6 +2804,9 @@ func _rebuild_bar() -> void:
 				var cancel := _card("CancelSite",production.buildings[selected].kind,cancel_site)
 				cancel.text = "Cancel site\nrefund %dg" % Data.BUILDINGS[production.buildings[selected].kind].cost
 				drone_buttons["cancel_site"] = cancel
+				return
+			if production.buildings[selected].kind == "basic_munitions_facility":
+				_build_basic_munitions()
 				return
 			if production.buildings[selected].kind == "research_facility":
 				var research := _card("ResearchTree","research_facility",open_research)
@@ -2818,7 +2855,10 @@ func _build_uav_stock(parent: Node) -> void:
 			column.add_child(line)
 			var card := Button.new()
 			card.name = "Stock_"+key
-			card.custom_minimum_size = Vector2(88,26)
+			card.custom_minimum_size = Vector2(108,30)
+			card.icon = Icons.icon(key)
+			card.expand_icon = true
+			card.add_theme_constant_override("icon_max_width",24)
 			card.add_theme_font_size_override("font_size",9)
 			card.clip_text = true
 			card.focus_mode = Control.FOCUS_NONE
@@ -2860,7 +2900,7 @@ func _adjust_uav(size: String, role: String, change: int) -> void:
 			for smaller: String in Data.UAV_SIZES:
 				var after: int = production.uav_allocation(selected,role)[smaller]
 				if smaller != size and after < int(before[smaller]):
-					world.notify("%s %s output lowered to %d/min" % [smaller.capitalize(),"ISR" if role == "isr" else "Attack",after])
+					world.notify("%s %s output lowered to %s/min" % [smaller.capitalize(),"ISR" if role == "isr" else "Attack",String.num(after*float(Data.SETTINGS.get("uav_production_scale",0.5)),2)])
 	else:
 		rates[size] += change
 		error = production.set_uav_allocation(selected,role,rates)
@@ -2903,10 +2943,195 @@ func _add_build_tabs() -> void:
 		tabs.add_child(tab)
 		category_tabs[category] = tab
 	box.add_child(tabs)
-	grid.custom_minimum_size = Vector2(458,120) # Two rows of seven; the panel keeps its size on every category.
+	grid.custom_minimum_size = Vector2(524,120) # Two rows of eight; the panel keeps its size on every category.
 	box.add_child(grid)
 	cards.add_child(box)
 	set_build_category(build_category)
+
+func _build_basic_munitions() -> void:
+	var box := VBoxContainer.new()
+	box.name = "BasicMunitionsSliders"
+	box.add_theme_constant_override("separation",4)
+	cards.add_child(box)
+	for good: String in Data.AMMO_GOODS:
+		var row := HBoxContainer.new()
+		row.name = "AmmoRow_"+good
+		row.add_theme_constant_override("separation",5)
+		box.add_child(row)
+		var icon := TextureRect.new()
+		icon.texture = Icons.resource_icon(good)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2(20,20)
+		row.add_child(icon)
+		var name_lbl := Label.new()
+		name_lbl.text = Data.AMMO_NAMES.get(good,good)
+		name_lbl.custom_minimum_size = Vector2(52,0)
+		name_lbl.add_theme_font_size_override("font_size",11)
+		row.add_child(name_lbl)
+		var minus := Button.new()
+		minus.name = "Minus_"+good
+		minus.text = "−"
+		minus.custom_minimum_size = Vector2(22,22)
+		minus.add_theme_font_size_override("font_size",11)
+		minus.focus_mode = Control.FOCUS_NONE
+		minus.pressed.connect(_adjust_ammo_slider.bind(good,-5))
+		row.add_child(minus)
+		var slider := HSlider.new()
+		slider.name = "Slider_"+good
+		slider.min_value = 0
+		slider.max_value = 100
+		slider.step = 1
+		slider.custom_minimum_size = Vector2(110,20)
+		slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		slider.focus_mode = Control.FOCUS_NONE
+		slider.value_changed.connect(_on_ammo_slider_changed.bind(good))
+		row.add_child(slider)
+		var plus := Button.new()
+		plus.name = "Plus_"+good
+		plus.text = "+"
+		plus.custom_minimum_size = Vector2(22,22)
+		plus.add_theme_font_size_override("font_size",11)
+		plus.focus_mode = Control.FOCUS_NONE
+		plus.pressed.connect(_adjust_ammo_slider.bind(good,5))
+		row.add_child(plus)
+		var share_lbl := Label.new()
+		share_lbl.name = "Share_"+good
+		share_lbl.custom_minimum_size = Vector2(36,0)
+		share_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		share_lbl.add_theme_font_size_override("font_size",11)
+		row.add_child(share_lbl)
+		var rate_lbl := Label.new()
+		rate_lbl.name = "Rate_"+good
+		rate_lbl.custom_minimum_size = Vector2(62,0)
+		rate_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		rate_lbl.add_theme_font_size_override("font_size",11)
+		rate_lbl.modulate = Color("#b9c6b8")
+		row.add_child(rate_lbl)
+		ammo_slider_controls[good] = {"slider":slider,"share":share_lbl,"rate":rate_lbl,"minus":minus,"plus":plus}
+
+func _on_ammo_slider_changed(value: float, good: String) -> void:
+	if _updating_ammo_sliders or selected == "":
+		return
+	var err: String = production.set_ammo_slider(selected,good,roundi(value))
+	if err != "":
+		world.notify(err)
+	refresh()
+
+func _adjust_ammo_slider(good: String, delta: int) -> void:
+	if selected == "":
+		return
+	var current: int = int(production.ammo_allocation(selected).get(good,0))
+	var err: String = production.set_ammo_slider(selected,good,clampi(current+delta,0,100))
+	if err != "":
+		world.notify(err)
+	refresh()
+
+func _build_ammo_actions() -> void:
+	ammo_actions_box = VBoxContainer.new()
+	ammo_actions_box.name = "AmmoActions"
+	ammo_actions_box.custom_minimum_size = Vector2(138,0)
+	ammo_actions_box.add_theme_constant_override("separation",3)
+	cards.add_child(ammo_actions_box)
+	var specs := [
+		["build_ammo_cache","BuildAmmoCache","Build Ammo Cache (25g)",_begin_ammo_cache_placement],
+		["auto_resupply","AutoResupply","Auto-Resupply: On",_toggle_auto_resupply],
+		["deposit_ammo","DepositAmmo","Deposit Ammo -> Cache",_deposit_ammo_to_cache],
+	]
+	for spec: Array in specs:
+		var btn := Button.new()
+		btn.name = spec[1]
+		btn.text = spec[2]
+		btn.custom_minimum_size = Vector2(138,24)
+		btn.add_theme_font_size_override("font_size",10)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.pressed.connect(spec[3])
+		ammo_actions_box.add_child(btn)
+		drone_buttons[spec[0]] = btn
+
+func _begin_ammo_cache_placement() -> void:
+	choose_building("ammo_cache")
+
+func _toggle_auto_resupply() -> void:
+	if not world.forces.has_method("has_basic_ammo") or not world.forces.has_method("set_auto_resupply"):
+		return
+	var ammo_units := _group().filter(func(u): return world.forces.has_basic_ammo(u))
+	if ammo_units.is_empty():
+		return
+	var next_enabled: bool = not ammo_units.all(func(u): return bool(u.get("auto_resupply",true)))
+	var err := ""
+	for unit: Dictionary in ammo_units:
+		var res: String = world.forces.set_auto_resupply(unit.id,next_enabled)
+		if res != "" and err == "":
+			err = res
+	if err != "":
+		world.notify(err)
+	else:
+		world.notify("Auto-Resupply %s" % ("On" if next_enabled else "Off"))
+	refresh()
+
+func _deposit_ammo_to_cache() -> void:
+	if not world.forces.has_method("has_basic_ammo") or not world.forces.has_method("deposit_ammo_to_cache"):
+		return
+	var deposited := 0
+	var err := ""
+	for unit: Dictionary in _group():
+		if not world.forces.has_basic_ammo(unit):
+			continue
+		var res: String = world.forces.deposit_ammo_to_cache(unit.id,0.5)
+		if res == "":
+			deposited += 1
+		elif err == "":
+			err = res
+	if deposited > 0:
+		world.notify("Deposited ammunition to Ammo Cache")
+	elif err != "":
+		world.notify(err)
+	refresh()
+
+func _update_ammo_actions() -> void:
+	if ammo_actions_box == null:
+		return
+	var group := _group()
+	var can_cache: bool = world.forces.has_method("can_build_ammo_cache") and group.any(func(u): return world.forces.can_build_ammo_cache(u))
+	var has_ammo: bool = world.forces.has_method("has_basic_ammo") and group.any(func(u): return world.forces.has_basic_ammo(u))
+	if drone_buttons.has("build_ammo_cache"):
+		var btn: Button = drone_buttons["build_ammo_cache"]
+		btn.visible = can_cache
+		if can_cache:
+			var cost := float(Data.BUILDINGS.get("ammo_cache",{}).get("cost",25.0))
+			var req: String = production.requirement_error("ammo_cache")
+			btn.text = "Build Ammo Cache (%dg)" % roundi(cost)
+			btn.disabled = req != "" or world.economy.gold < cost
+			btn.modulate = SELECT if placing == "ammo_cache" else Color.WHITE
+			btn.tooltip_text = req if req != "" else ("Needs %dg" % ceili(cost) if world.economy.gold < cost else "Place an Ammo Cache (%dg, %ds) anywhere; the unit walks over and builds it." % [roundi(cost),roundi(Data.BUILDINGS.get("ammo_cache",{}).get("seconds",30.0))])
+	if drone_buttons.has("auto_resupply"):
+		var btn: Button = drone_buttons["auto_resupply"]
+		btn.visible = has_ammo
+		if has_ammo:
+			var ammo_units := group.filter(func(u): return world.forces.has_basic_ammo(u))
+			var on: bool = ammo_units.all(func(u): return bool(u.get("auto_resupply",true)))
+			btn.text = "Auto-Resupply: %s" % ("On" if on else "Off")
+			btn.modulate = SELECT if on else Color.WHITE
+			btn.tooltip_text = "Automatically resupplies from a nearby friendly Ammo Cache when stopped."
+	if drone_buttons.has("deposit_ammo"):
+		var btn: Button = drone_buttons["deposit_ammo"]
+		btn.visible = has_ammo
+		if has_ammo:
+			var ammo_units := group.filter(func(u): return world.forces.has_basic_ammo(u))
+			var first_err := ""
+			var any_ok := false
+			for unit: Dictionary in ammo_units:
+				var err: String = world.forces.deposit_ammo_error(unit.id) if world.forces.has_method("deposit_ammo_error") else "Unavailable"
+				if err == "":
+					any_ok = true
+					break
+				elif first_err == "":
+					first_err = err
+			btn.text = "Deposit Ammo -> Cache"
+			btn.disabled = not any_ok
+			btn.tooltip_text = "Transfer half of current ammunition into the nearest friendly Ammo Cache." if any_ok else first_err
+	ammo_actions_box.visible = can_cache or has_ammo
 
 func set_build_category(category: String) -> void:
 	if not BUILD_CATEGORIES.has(category):
@@ -3015,26 +3240,30 @@ func _build_embassy() -> void:
 	for supplier: String in Diplomacy.SUPPLIERS:
 		var terms: Dictionary = Diplomacy.SUPPLIERS[supplier]
 		var column := VBoxContainer.new()
-		column.custom_minimum_size = Vector2(98,0)
+		column.custom_minimum_size = Vector2(86,0)
 		column.add_theme_constant_override("separation",3)
 		var label := Label.new()
 		label.text = terms.name
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		label.custom_minimum_size = Vector2(98,34)
-		label.add_theme_font_size_override("font_size",11)
+		label.custom_minimum_size = Vector2(86,34)
+		label.add_theme_font_size_override("font_size",10)
 		column.add_child(label)
 		var type_picker: OptionButton = null
-		if supplier == "uas":
+		if supplier in ["uas","basic_ammo"]:
 			type_picker = OptionButton.new()
 			_embassy_fit(type_picker)
-			for resource: String in Diplomacy.UAS_IMPORT_NAMES:
-				type_picker.add_item(Diplomacy.UAS_IMPORT_NAMES[resource])
+			var names: Dictionary = Diplomacy.UAS_IMPORT_NAMES if supplier == "uas" else Diplomacy.BASIC_AMMO_IMPORT_NAMES
+			for resource: String in names:
+				type_picker.add_item(names[resource])
 				type_picker.set_item_metadata(type_picker.item_count-1,resource)
+			if supplier == "basic_ammo":
+				type_picker.item_selected.connect(_basic_ammo_type_selected)
 			column.add_child(type_picker)
 		var quantity := SpinBox.new()
-		quantity.min_value = Diplomacy.MIN_ORDER
+		var initial_step: int = Diplomacy.UAS_IMPORT_GROUP if supplier == "uas" else (Diplomacy.BASIC_AMMO_IMPORT_GROUP[Data.AMMO_GOODS[0]] if supplier == "basic_ammo" else 1)
+		quantity.min_value = initial_step if supplier == "basic_ammo" else Diplomacy.MIN_ORDER
 		quantity.max_value = 100000
-		quantity.step = Diplomacy.UAS_IMPORT_GROUP if supplier == "uas" else 1
+		quantity.step = initial_step
 		quantity.value = quantity.min_value
 		quantity.prefix = "Qty "
 		_embassy_fit(quantity)
@@ -3094,15 +3323,15 @@ func _build_embassy() -> void:
 			standing.visible = false
 			var summary := Label.new()
 			summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			summary.custom_minimum_size.x = 98
+			summary.custom_minimum_size.x = 86
 			summary.add_theme_font_size_override("font_size",10)
 			standing.add_child(summary)
 			var steps := HBoxContainer.new()
 			for amount: int in [1,-1]:
 				var step := Button.new()
 				step.text = "+%d" % Diplomacy.FUEL_STEP if amount > 0 else "−%d" % Diplomacy.FUEL_STEP
-				step.custom_minimum_size = Vector2(47,24)
-				step.add_theme_font_size_override("font_size",11)
+				step.custom_minimum_size = Vector2(41,24)
+				step.add_theme_font_size_override("font_size",10)
 				step.focus_mode = Control.FOCUS_NONE
 				step.pressed.connect(_change_fuel_subscription.bind(amount))
 				steps.add_child(step)
@@ -3141,26 +3370,26 @@ func _toggle_ship_by() -> void:
 	world.notify("New orders ship by %s" % ("Train" if book.by_train else "Cargo Truck"))
 	refresh()
 
-# One width and type size for every Embassy control, so six columns fit left of the stock panel.
+# One width and type size for every Embassy control, so seven columns fit left of the stock panel.
 func _embassy_fit(control: Control) -> void:
-	control.custom_minimum_size = Vector2(98,24)
-	control.add_theme_font_size_override("font_size",11)
+	control.custom_minimum_size = Vector2(86,24)
+	control.add_theme_font_size_override("font_size",10)
 	if control is OptionButton:
 		control.fit_to_longest_item = false
 		control.clip_text = true
 	if control is SpinBox:
-		control.get_line_edit().add_theme_font_size_override("font_size",11)
+		control.get_line_edit().add_theme_font_size_override("font_size",10)
 		control.get_line_edit().add_theme_constant_override("minimum_character_width",4)
 
 func _build_advisors() -> VBoxContainer:
 	var column := VBoxContainer.new()
-	column.custom_minimum_size = Vector2(98,0)
+	column.custom_minimum_size = Vector2(86,0)
 	column.add_theme_constant_override("separation",3)
 	var label := Label.new()
 	label.text = "Military Advisors"
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size = Vector2(98,34)
-	label.add_theme_font_size_override("font_size",11)
+	label.custom_minimum_size = Vector2(86,34)
+	label.add_theme_font_size_override("font_size",10)
 	column.add_child(label)
 	advisor_button = Button.new()
 	advisor_button.name = "TrainAdvisors"
@@ -3208,7 +3437,7 @@ func _embassy_repeat(direction: String, supplier: String) -> void:
 	if selected == "" or not production.operational(selected): return
 	var control: Dictionary = diplomacy_controls[supplier]
 	var resource: String = supplier
-	if supplier == "uas" and direction == "import":
+	if supplier in ["uas","basic_ammo"] and direction == "import":
 		resource = control.type.get_item_metadata(control.type.selected)
 	var running: bool = trade.diplomacy.standing_quantity(direction,resource) > 0
 	var quantity := 0 if running else roundi((control.export_quantity if direction == "export" else control.quantity).value)
@@ -3256,12 +3485,12 @@ func _embassy_action(supplier: String) -> void:
 	var error := ""
 	if trade.diplomacy.agreements.get(supplier,false):
 		var resource := ""
-		if supplier == "uas":
+		if supplier in ["uas","basic_ammo"]:
 			var picker: OptionButton = control.type
 			resource = picker.get_item_metadata(picker.selected)
 		error = trade.diplomacy.order_import(supplier,roundi(control.quantity.value),trade.economy,world.forces,resource,trade.production)
 		if error == "":
-			var product_name: String = Diplomacy.UAS_IMPORT_NAMES.get(resource,Diplomacy.SUPPLIERS[supplier].resource)
+			var product_name: String = Diplomacy.UAS_IMPORT_NAMES.get(resource,Diplomacy.BASIC_AMMO_IMPORT_NAMES.get(resource,Diplomacy.SUPPLIERS[supplier].resource))
 			world.notify("%d %s ordered for delivery" % [roundi(control.quantity.value),product_name])
 	else:
 		error = trade.diplomacy.negotiate(supplier,trade.economy)
@@ -3278,6 +3507,17 @@ func _trade() -> Dictionary:
 		return {"id":"","diplomacy":world.diplomacy,"economy":world.economy,"production":production}
 	var record: Dictionary = registry.records[trade_site]
 	return {"id":trade_site,"diplomacy":record.diplomacy,"economy":record.economy,"production":record.production}
+
+func _basic_ammo_type_selected(_index: int) -> void:
+	if diplomacy_controls.has("basic_ammo"):
+		var control: Dictionary = diplomacy_controls["basic_ammo"]
+		var picker: OptionButton = control.type
+		var resource := str(picker.get_item_metadata(picker.selected))
+		var group := int(Diplomacy.BASIC_AMMO_IMPORT_GROUP.get(resource,10))
+		control.quantity.step = group
+		control.quantity.min_value = group
+		control.quantity.value = group
+	refresh()
 
 func _switch_trade_site() -> void:
 	var registry = world.get("registry")
@@ -3382,19 +3622,30 @@ func _update_embassy() -> void:
 			if trade.production.uav_level() < needed_level:
 				level_error = "Needs UAV Factory level %d" % needed_level
 			picker.disabled = not agreed
+		elif supplier == "basic_ammo":
+			var picker: OptionButton = control.type
+			resource = picker.get_item_metadata(picker.selected)
+			unit_price = Diplomacy.BASIC_AMMO_IMPORT_PRICES[resource]
+			var group: int = Diplomacy.BASIC_AMMO_IMPORT_GROUP[resource]
+			control.quantity.step = group
+			control.quantity.min_value = group
+			if roundi(control.quantity.value) < group or roundi(control.quantity.value) % group != 0:
+				control.quantity.value = maxi(group,roundi(control.quantity.value/float(group))*group)
+			quantity = roundi(control.quantity.value)
+			picker.disabled = not agreed
 		if control.type != null:
 			control.type.visible = agreed
 		if agreed:
 			button.text = "Import · %dg" % roundi(quantity*unit_price)
 			var no_trucks: bool = trade.diplomacy.trucks(world.forces).is_empty() and not trade.diplomacy.imports_by_rail(world.forces,supplier)
 			button.disabled = trade.economy.gold < quantity*unit_price or no_trucks or level_error != ""
-			button.tooltip_text = level_error if level_error != "" else ("No delivery trucks available" if no_trucks else \
-				"%dg per %s" % [roundi(unit_price),terms.unit])
+			var price_tip := ("%.2fg per %s (groups of %d)" % [unit_price,terms.unit,Diplomacy.BASIC_AMMO_IMPORT_GROUP[resource]]) if supplier == "basic_ammo" else "%dg per %s" % [roundi(unit_price),terms.unit]
+			button.tooltip_text = level_error if level_error != "" else ("No delivery trucks available" if no_trucks else price_tip)
 		else:
 			button.text = "Meet · %dg" % roundi(terms.meeting_fee)
 			button.disabled = trade.economy.gold < terms.meeting_fee
 			button.tooltip_text = "One-time meeting fee"
-		var import_key: String = control.type.get_item_metadata(control.type.selected) if supplier == "uas" else supplier
+		var import_key: String = control.type.get_item_metadata(control.type.selected) if supplier in ["uas","basic_ammo"] else supplier
 		var import_repeat: Button = control.repeat_import
 		var import_running: int = trade.diplomacy.standing_quantity("import",import_key)
 		import_repeat.visible = agreed and supplier != "fuel"
@@ -3450,7 +3701,8 @@ func _update_dozer() -> void:
 		var spec: Dictionary = Data.BUILDINGS[kind]
 		var button: Button = build_buttons[kind]
 		var short: bool = gold < spec.cost
-		var no_workers := workers_available < staff_need
+		var unstaffed := Production.is_unstaffed(kind)
+		var no_workers := not unstaffed and workers_available < staff_need
 		var requirement: String = production.requirement_error(kind)
 		if kind == "antiair_battery" and world.economy.stockpiles.get("advanced_munitions",0) < 1:
 			requirement = "Needs 1 Advanced Munition"
@@ -3469,9 +3721,9 @@ func _update_dozer() -> void:
 		button.text = "%s\n%dg · %ds%s" % ["AA Battery" if kind == "antiair_battery" else ("Munitions Foundry" if kind == "munitions_foundry" else spec.name),spec.cost,spec.seconds,status_line]
 		button.disabled = short or no_workers or requirement != ""
 		button.modulate = SELECT if placing == kind else Color.WHITE
-		button.tooltip_text = "%s · %d HP · %d workers%s\n%s" % [spec.name,spec.get("health",0),staff_need,
-			"\nRequires: "+", ".join(spec.get("requires",[]).map(func(id): return Data.BUILDINGS[id].name)) if not spec.get("requires",[]).is_empty() else "",
-			"Makes: "+", ".join(spec.products.map(func(p): return Data.PRODUCTS[p].name)) if not spec.products.is_empty() else ("Rail hub and goods transfer (commissions empty)" if kind == "rail_station" else "Makes: Diplomacy and imports")]
+		var makes_tip := "Makes: "+", ".join(spec.products.map(func(p): return Data.PRODUCTS[p].name)) if not spec.products.is_empty() else ("Rail hub and goods transfer (commissions empty)" if kind == "rail_station" else ("Makes: Bullets, Shells and Rockets" if kind == "basic_munitions_facility" else ("Field ammunition store and resupply depot" if kind == "ammo_cache" else "Makes: Diplomacy and imports")))
+		button.tooltip_text = "%s · %d HP · %s%s\n%s" % [spec.name,spec.get("health",0),"unstaffed" if unstaffed else "%d workers" % staff_need,
+			"\nRequires: "+", ".join(spec.get("requires",[]).map(func(id): return Data.BUILDINGS[id].name)) if not spec.get("requires",[]).is_empty() else "",makes_tip]
 		if requirement != "": button.tooltip_text += "\n"+requirement
 		elif no_workers: button.tooltip_text += "\nNeeds %d working-age workers" % staff_need
 	for kind: String in build_buttons:
@@ -3550,9 +3802,9 @@ func _add_drone_cards(sizes: Array) -> void:
 		for role: String in ["isr","fpv"]:
 			if role == "fpv" and not attack: continue
 			var key := "%s_%s" % [role,size]
-			drone_buttons[key] = _card("Launch_"+key,"drone_infantry",launch_drone.bind(role,size))
+			drone_buttons[key] = _card("Launch_"+key,"drone_"+size+"_"+("isr" if role == "isr" else "attack"),launch_drone.bind(role,size))
 		if size == "small" and attack and world.forces.research[world.player_side()].has("fiber_fpv"):
-			drone_buttons["fiber_small"] = _card("Launch_fiber_small","drone_infantry",launch_drone.bind("fiber","small"))
+			drone_buttons["fiber_small"] = _card("Launch_fiber_small","drone_small_attack",launch_drone.bind("fiber","small"))
 	for role: String in ["isr","fpv"]:
 		if role == "fpv" and not attack: continue
 		drone_buttons["goto"+role] = _card("GoTo_"+role,"drone_infantry",go_to_drone.bind(role))
@@ -3571,10 +3823,16 @@ func _update_drone_squad() -> void:
 	if lead.get("variant","") in world.forces.SCOUT_DRONE_VEHICLES:
 		detail.text = "Scout ISR up / holding" if out else "Scout ISR ready / launch from stock"
 		detail.tooltip_text = "One small ISR per formation. Stop to launch; the vehicle holds until the drone returns or is lost. Select the drone to scout ahead, or recall it with its active card."
+	if world.forces.has_method("ammo_summary"):
+		var ammo_text: String = world.forces.ammo_summary(lead)
+		if ammo_text != "":
+			detail.text = (detail.text + "\n" if detail.text != "" else "") + ammo_text
 	_update_drone_cards()
 
 func _update_drone_cards() -> void:
 	for key: String in drone_buttons:
+		if key in ["build_ammo_cache","auto_resupply","deposit_ammo"]:
+			continue
 		if key == "auto_search":
 			_update_auto_search()
 			continue
@@ -3610,11 +3868,11 @@ func _update_drone_cards() -> void:
 				button.text = "%s\n%ds left" % ["ISR returning" if returning else "Recall ISR",ceili(drone.get("time_left",0.0))]
 			button.disabled = returning or current_size != size
 		else:
-			var stock: int = world.economy.stockpiles.get(spec.stock,0)
+			var stock: int = world.forces.drone_stock_count(lead,spec.stock)
 			var locked: bool = production.uav_level() < required_level
 			button.text = "%s %s\nStock %d%s" % [size.capitalize(),{"isr":"ISR","fpv":"FPV","fiber":"Fiber"}[role],stock," · 1 up" if second else (" · L%d" % required_level if locked else "")]
 			button.disabled = locked or world.forces.launch_error(lead.id,role,size) != ""
-		button.tooltip_text = "%s · %ds · stock %d" % [spec.name,spec.seconds,int(world.economy.stockpiles.get(spec.stock,0))]
+		button.tooltip_text = "%s · %ds · stock %d" % [spec.name,spec.seconds,world.forces.drone_stock_count(lead,spec.stock)]
 
 # Squads behind the selection (a selected drone stands for its squad).
 func _selected_squads() -> Array:
@@ -4554,6 +4812,8 @@ func _export_blocker(trade: Dictionary) -> String:
 static func _staff_text(building: Dictionary) -> String:
 	if building.get("export_hub",false):
 		return "Fixed · Cargo Trucks deliver exports here"
+	if Production.is_unstaffed(building):
+		return "Unstaffed · field depot"
 	var req := Production.staff_required()
 	var workers := int(building.get("workers",req))
 	return "%d/%d workers · %d%% speed" % [workers,req,roundi(Production.staff_speed(building)*100.0)]
@@ -4709,7 +4969,7 @@ func _update_building() -> void:
 			upgrade_button.disabled = true
 		detail.text = "Level %d · %d/%d HP%s\n%s" % [level,building.hp,building.max_hp," · upgrading" if upgrade_left > Production.EPSILON else "",staff]
 		detail.tooltip_text += "\nEach pool per minute: %s Small / %s Medium, or %s Long Range. Unused capacity is idle." % [
-			String.num(Production.uav_capacity("small"),2).trim_suffix(".0"),String.num(Production.uav_capacity("medium"),2).trim_suffix(".0"),String.num(Production.uav_capacity("large"),2).trim_suffix(".0")]
+			String.num(Production.uav_capacity("small")*float(Data.SETTINGS.get("uav_production_scale",0.5)),2),String.num(Production.uav_capacity("medium")*float(Data.SETTINGS.get("uav_production_scale",0.5)),2),String.num(Production.uav_capacity("large")*float(Data.SETTINGS.get("uav_production_scale",0.5)),2)]
 		for role: String in Data.UAV_ROLES:
 			var used := minf(1.0,Production.uav_capacity_used(production.uav_allocation(selected,role)))
 			uav_capacity_labels[role].text = "%s · %d%% used" % ["ISR" if role == "isr" else "Attack",roundi(used*100)]
@@ -4728,9 +4988,10 @@ func _update_building() -> void:
 			var allocation := production.uav_allocation(selected,role)
 			controls.minus.disabled = allocation[size] <= 0
 			controls.plus.disabled = needed > level or Production.raised_uav_allocation(allocation,size).is_empty()
-			controls.rate.text = "%d/min" % allocation[size] if needed <= level else "Locked"
-			controls.plus.tooltip_text = "Needs Level %d" % needed if needed > level else "Increase output by 1 UAV/min. A full pool takes the capacity from smaller sizes automatically."
-			controls.minus.tooltip_text = "Reduce output by 1 UAV/min. Partial progress stays with this size."
+			var nominal: float = float(allocation[size])*float(Data.SETTINGS.get("uav_production_scale",0.5))
+			controls.rate.text = "%s/min" % String.num(nominal,2) if needed <= level else "Locked"
+			controls.plus.tooltip_text = "Needs Level %d" % needed if needed > level else "Increase allocation by 1 (%.2f UAV/min). A full pool takes capacity from smaller sizes." % float(Data.SETTINGS.get("uav_production_scale",0.5))
+			controls.minus.tooltip_text = "Reduce allocation by 1 (%.2f UAV/min). Partial progress stays with this size." % float(Data.SETTINGS.get("uav_production_scale",0.5))
 			if production.uav_import_locked and size == "small" and role == "isr":
 				controls.plus.disabled = true
 				controls.plus.tooltip_text = "Meet the UAS Supplier at an Embassy to build Small ISR."
@@ -4745,6 +5006,23 @@ func _update_building() -> void:
 		detail.text = "%s\n%d Steel + %d Chip + %d Fuel\n1 Advanced Munitions / %ds\n%s" % [
 			staff,Data.SETTINGS.get("munitions_steel",1),Data.SETTINGS.get("munitions_chips",1),Data.SETTINGS.get("munitions_fuel",1),seconds,
 			"Producing · %ds" % ceili(building.get("munitions_remaining",seconds)) if building.get("munitions_running",false) else "Waiting for materials"]
+	if building.kind == "basic_munitions_facility":
+		var alloc := production.ammo_allocation(selected)
+		var rates := production.ammo_rates(selected)
+		_updating_ammo_sliders = true
+		for good: String in ammo_slider_controls:
+			var ctrl: Dictionary = ammo_slider_controls[good]
+			var share: int = int(alloc.get(good,0))
+			var rate: float = float(rates.get(good,0.0))
+			ctrl.slider.set_value_no_signal(float(share))
+			ctrl.share.text = "%d%%" % share
+			ctrl.rate.text = ("%d/min" % roundi(rate)) if (rate >= 100.0 or is_equal_approx(rate,roundf(rate))) else ("%.1f/min" % rate)
+			ctrl.minus.disabled = share <= 0
+			ctrl.plus.disabled = share >= 100
+		_updating_ammo_sliders = false
+		detail.text = "HP %d/%d · %s\nAdjust production split (100%% total)" % [building.hp,building.max_hp,staff]
+	if building.kind == "ammo_cache" and not production.hauled:
+		detail.text += "\nStore: "+", ".join(Data.AMMO_GOODS.map(func(g): return "%s %d/%d" % [Data.AMMO_NAMES[g],Hauling.stored(building,g),Hauling.target_cap(g)]))
 	if building.kind in ["oil_well","refinery"] and production.operational(selected):
 		detail.text = "%s\n%s\n%s" % [staff,"Pipeline connected" if production.oil.connected(production,selected) else "No connected oil supply · lay pipeline",
 			"Crude tank: %.1f / 100" % float(building.get("crude",0.0)) if building.kind == "refinery" else "Pumps only through pipe to an operational refinery"]
@@ -4855,14 +5133,16 @@ func _update_haul(building: Dictionary) -> void:
 	var kind: String = building.kind
 	var producer: bool = Hauling.PRODUCERS.has(kind)
 	var needs: Array[String] = Hauling.materials(kind)
-	haul_button.visible = production.hauled and production.operational(selected) and (producer or not needs.is_empty() or kind in ["embassy","rail_station"])
+	haul_button.visible = production.hauled and production.operational(selected) and (producer or not needs.is_empty() or kind in ["embassy","rail_station","basic_munitions_facility"])
 	if not haul_button.visible:
 		return
 	var lines: Array[String] = []
 	if not needs.is_empty():
-		lines.append("Store: "+", ".join(needs.map(func(g): return "%s %d/%d" % [Rail.CARGO_LABELS[g],Hauling.stored(building,g),Hauling.store_cap()])))
+		lines.append("Store: "+", ".join(needs.map(func(g): return "%s %d/%d" % [Rail.CARGO_LABELS[g],Hauling.stored(building,g),Hauling.target_cap(g)])))
 	if producer:
 		lines.append("Awaiting pickup: %d/%d%s" % [Hauling.output(building),Hauling.output_cap()," · paused" if Hauling.output(building) >= Hauling.output_cap() else ""])
+	if kind == "basic_munitions_facility":
+		lines.append("Awaiting pickup: "+", ".join(Data.AMMO_GOODS.map(func(g): return "%s %d/%d" % [Data.AMMO_NAMES[g],Hauling.held(building,g),Hauling.ammo_held_cap(g)])))
 	if kind == "embassy":
 		var waiting: Dictionary = Hauling.collectable(building)
 		if not waiting.is_empty(): lines.append("Awaiting pickup: "+Rail.freight_summary(waiting))

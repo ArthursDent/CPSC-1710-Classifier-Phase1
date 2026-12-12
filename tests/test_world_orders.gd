@@ -175,6 +175,24 @@ func _run() -> void:
 	north.owner = ""
 	check(game.load_game("user://test_orders_save.dat") and game.mining.deposit_by_id(north.id).owner == "blue","Deposit ownership survives save and load")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_orders_save.dat"))
+	# The final project releases its Bulldozer to the building's front bay.
+	var production = game.production_view.production
+	var site_at := open_point(Vector2(350,380))
+	var building: String = production.add_building("barracks",site_at,true)
+	game.forces.set_world_buildings(game.all_buildings())
+	var dozer: String = game.forces.add_product("bulldozer",site_at)
+	var builder: Dictionary = game.forces._units[dozer]
+	builder["build_queue"] = [building]
+	game._advance_build_queues()
+	var front: Vector2 = production.bay_point("barracks",site_at)
+	check(builder.build_queue.is_empty() and builder.destination == front,"Finished final building gives the Bulldozer a front-bay move order")
+	for i in 120: game.forces.step(1.0/30.0)
+	check(builder.position.distance_to(front) < 0.1 and not production.footprint_rect("barracks",site_at).has_point(builder.position),"Bulldozer drives outside the completed building")
+	builder["build_queue"] = [building]
+	var manual_goal := front+Vector2(0,15)
+	check(game.forces.submit_move(dozer,manual_goal),"Bulldozer accepts a new manual order")
+	game._advance_build_queues()
+	check(builder.destination == manual_goal,"Automatic building exit preserves a newer manual move")
 
 	game.free()
 	current_scene = null

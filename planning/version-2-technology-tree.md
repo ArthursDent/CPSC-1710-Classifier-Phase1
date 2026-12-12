@@ -79,7 +79,7 @@ Except Woodland Mobility, Active Drone Defense, Bradley/Abrams Scout Drone, Chin
 | Bradley/Abrams Scout Drone | Bradley/Abrams formations launch one small ISR from stock, remain stopped while operating it, and recover it through the normal return flow. Reuses small ISR flight/range/sight rules. | Implemented, provisional Tier 2 / 90 RP after Woodland Mobility |
 | Active Drone Defense | Vehicles automatically engage visible hostile small drones. One attempt per formation every 2 seconds, 50% hit chance. Provisional 100 m range, personal sight required, no ammunition cost; misses consume cooldown. | Implemented, provisional Tier 2 / 90 RP after Woodland Mobility |
 | Mobile Radar | Separate unarmed radar vehicle. Detects airborne aircraft/UAVs at 2.5x normal sight through terrain/smoke; enemy artillery/mortar shots within radar range leave a firing-position marker for 30 s. | Implemented, provisional Tier 3 / 120 RP after Active Drone Defense |
-| Vehicle Ammunition Cache | Allows a vehicle to take a reload of ammunition. The user has not supplied the reload quantity, which vehicles are eligible, storage location or resupply time; these remain open. | Proposed, incomplete |
+| Vehicle Ammunition Cache | Armed ground vehicles carry one spare full reload of ammunition onboard and reload automatically in the field over 3 s when empty; refilled at depots/caches. | Implemented 2026-12-12, provisional Tier 3 / 120 RP after Active Drone Defense |
 | Chinook Vehicle Transport | A landed Chinook carries one empty light Technical formation instead of troops. Uses normal boarding and landed unload controls; heavy vehicles and nested cargo excluded. | Implemented, provisional Tier 3 / 120 RP after Vehicle Scout Drone |
 
 ### Helicopters

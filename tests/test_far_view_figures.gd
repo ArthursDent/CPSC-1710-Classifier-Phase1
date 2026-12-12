@@ -1,7 +1,6 @@
 extends "res://tests/test_world_engineer_works.gd"
 
-# Far view (player feedback 2026-11-21, performance): from 300 m up a rifle company draws 4 of its figures;
-# the rest are hidden and not posed. Strength, selection and simulation are unchanged. Closer in, all 12 show.
+# All 12 soldiers through height 375, with the four-figure performance LOD at 400+.
 func visible_members(view: Dictionary) -> int:
 	return view.members.filter(func(m): return m.visible).size()
 
@@ -26,6 +25,8 @@ func _run() -> void:
 	set_altitude(150.0)
 	var view: Dictionary = game.unit_nodes[squad]
 	check(view.members.size() == 12 and visible_members(view) == 12,"Close view: all 12 figures (%d)" % visible_members(view))
+	set_altitude(375.0)
+	check(visible_members(view) == 12,"Camera at 375 retains all 12 soldiers")
 	set_altitude(400.0)
 	check(visible_members(view) == 4,"Far view: 4 figures stand for the company (%d)" % visible_members(view))
 	check(visible_members(game.unit_nodes[tank]) == game.unit_nodes[tank].members.size(),"Vehicles are unaffected by the far view")
@@ -55,5 +56,5 @@ func _run() -> void:
 	set_altitude(150.0)
 	check(visible_members(view) == 12,"All figures return when the camera comes back down (%d)" % visible_members(view))
 	game.free()
-	if failures == 0: print("PASS: far view draws 4 figures per rifle company; close view and simulation unchanged")
+	if failures == 0: print("PASS: all 12 soldiers at height 375; four-figure LOD at 400+; casualties and simulation unchanged")
 	quit(1 if failures else 0)

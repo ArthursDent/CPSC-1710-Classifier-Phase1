@@ -80,6 +80,7 @@ static func step(delta: float, forces) -> void:
 			var spec := sheet(shooter)
 			if spec.is_empty() or shooter.hp <= 0.0 or float(shooter.get("build_remaining",0.0)) > 0.0: continue
 			if shooter.has("stinger_ammo") and int(shooter.stinger_ammo) <= 0: continue
+			if shooter.get("basic_ammo_max",{}).has("ammo_rockets") and int(shooter.get("basic_ammo",{}).get("ammo_rockets",0)) <= 0: continue
 			shooter["aa_cooldown"] = maxf(0.0,float(shooter.get("aa_cooldown",0.0))-delta)
 			if shooter.aa_cooldown > 0.0 or shooter.get("disengage",false): continue
 			var best: Dictionary = {}
@@ -107,6 +108,8 @@ static func step(delta: float, forces) -> void:
 			var amount := float(spec.attack)*launchers*strength*training
 			var evaded: bool = best.get("variant","") == "f18" and forces.technology(best,"jet_survivability") and forces.combat_rng.randf() < 0.5
 			if shooter.has("stinger_ammo"): shooter.stinger_ammo = maxi(0,int(shooter.stinger_ammo)-1)
+			if shooter.get("basic_ammo_max",{}).has("ammo_rockets"):
+				shooter.basic_ammo["ammo_rockets"] = maxi(0,int(shooter.basic_ammo.get("ammo_rockets",0))-1)
 			forces.shots.append({"id":shooter.id,"from":shooter.position,"to":best.position,"side":side,"remaining":0.35,
 				"anti_air":true,"evaded":evaded,"observed":side == "blue" or forces._visible.has(shooter.id)})
 			if evaded: continue

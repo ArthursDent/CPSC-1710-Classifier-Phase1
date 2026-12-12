@@ -15,6 +15,10 @@ const DEFAULT_BUILDINGS := {
 		"color":Color("#8a7d5f"), "inputs":["Gold","Personnel","Steel"], "products":["artillery_105","artillery_155"]},
 	"munitions_foundry": {"name":"Advanced Munitions Foundry", "cost":400.0, "seconds":60.0, "health":800.0, "size":Vector3(26,12,20),
 		"color":Color("#786750"), "inputs":["Gold"], "products":[], "requires":["steel_mill","chip_factory","refinery"]},
+	"basic_munitions_facility": {"name":"Basic Munitions Facility", "cost":150.0, "seconds":30.0, "health":600.0, "size":Vector3(24,10,18),
+		"color":Color("#7a6f5a"), "inputs":["Gold","Personnel"], "products":[], "placeholder":true},
+	"ammo_cache": {"name":"Ammo Cache", "cost":25.0, "seconds":30.0, "health":200.0, "size":Vector3(10,4,10),
+		"color":Color("#6c6b53"), "inputs":["Gold"], "products":[], "anywhere":true, "unstaffed":true, "placeholder":true},
 	"barracks": {"name":"Barracks", "cost":100.0, "seconds":30.0, "health":600.0, "size":Vector3(26,9,16),
 		"color":Color("#7b8a63"), "inputs":["Gold","Personnel"],
 		"products":["infantry","engineer","drone_infantry","mortar_60","mortar_81","mortar_120","commander","sniper_team"]},
@@ -288,6 +292,7 @@ const DEFAULT_SETTINGS := {
 	"equipment_machine_gun_cost":50.0,"equipment_body_armour_cost":50.0,"equipment_grenades_cost":3.0,
 	"equipment_javelin_cost":50.0,"equipment_stinger_cost":50.0,"equipment_sniper_cost":100.0,
 	"complex_upgrade_cost":350.0, "complex_upgrade_seconds":30.0,
+	"uav_production_scale":0.5, # Half the nominal allocation output (2026-12-12).
 	"uav_small_per_min":10.0, "uav_medium_per_min":3.0, "uav_large_per_min":1.0,
 	# Aircraft and transports (planning/air-units.md; applied by apply_aircraft_settings()).
 	"air_chinook_fuel":6.0, "air_apache_fuel":8.0, "air_f18_fuel":15.0,
@@ -357,6 +362,11 @@ const DEFAULT_SETTINGS := {
 	"ground_weapon_range_scale":0.6, # Additional infantry/Technical/APC/BMP/Bradley/tank weapon range cut; sight unchanged.
 	"ground_weapon_damage_scale":0.8, # Theatre ground weapons only; artillery, AA, aircraft and UAV damage unchanged.
 	"attack_scale":0.5, # Theatre direct-fire rate: volley every 0.8 s / scale (user, 2026-11-14: halved).
+	"starting_ammo_bullets": 9000.0, "starting_ammo_shells": 300.0, "starting_ammo_rockets": 1200.0,
+	"basic_ammo_bullets_per_min": 3600.0, "basic_ammo_shells_per_min": 120.0, "basic_ammo_rockets_per_min": 240.0,
+	"ammo_bullets_store_cap": 3600.0, "ammo_shells_store_cap": 150.0, "ammo_rockets_store_cap": 600.0,
+	"boxcar_ammo_bullets": 500.0, "boxcar_ammo_shells": 20.0, "boxcar_ammo_rockets": 20.0,
+	"ammo_reload_seconds": 6.0, "ammo_low_ratio": 0.2, "research_vehicle_ammo_cache_cost": 120.0,
 }
 static var SETTINGS: Dictionary = DEFAULT_SETTINGS.duplicate()
 
@@ -430,6 +440,8 @@ static func reset() -> void:
 	SA7_UPGRADE = DEFAULT_SA7_UPGRADE.duplicate(true)
 	apply_aircraft_settings()
 
+const AMMO_GOODS: Array[String] = ["ammo_bullets", "ammo_shells", "ammo_rockets"]
+const AMMO_NAMES := {"ammo_bullets":"Bullets", "ammo_shells":"Shells", "ammo_rockets":"Rockets"}
 const UAV_SIZES := ["small","medium","large"]
 const UAV_ROLES := ["isr","attack"]
 

@@ -287,6 +287,9 @@ func lift_and_save() -> void:
 		return delivered_sides.size() == 2
 	used = run(360.0,delivered)
 	delivered.call()
+	# The scout walks home at workbook infantry pace before the 900 HP ground wave can form.
+	var attacked := func(): return ["red","blue"].all(func(s): return book(s).orders.values().any(func(o): return o.type == "attack_objective" and o.target.begins_with("outpost:")))
+	run(150.0,attacked)
 	for side: String in ["red","blue"]:
 		var carrier: Dictionary = roster(side).get(lifts[side],{})
 		var positions: Array = riders[side].map(func(id): return [id,roster(side).get(id,{}).get("position","aboard or absent")])
@@ -347,7 +350,7 @@ func armor_breaches() -> void:
 		provider(side).personality.push_after = 0.0
 		provider(side).personality.attack_at = 1.0
 		provider(side).personality.odds = 0.0
-	run(60.0,func():
+	run(240.0,func(): # The escort walks ~600 at workbook infantry pace (~190 s).
 		for side: String in ["red","blue"]:
 			if not issued.has(side):
 				var breaches: Array = book(side).orders.values().filter(func(o): return o.type == "breach")

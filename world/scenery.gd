@@ -3,7 +3,7 @@ extends RefCounted
 # Authored Blender scenery: mixed conifers/broadleaf trees, rocks, cliffs, grass and shrubs.
 # Original procedural/scanned assets remain available for controlled art comparisons. Everything is MultiMesh: one instance per mesh variant, and
 # the ground cover is split into chunks with a short visibility range so only nearby tufts draw.
-# Render-only: nothing here changes passability, cover or picking.
+# Rock footprints are exported to the battlefield router; foliage remains render-only.
 const World = preload("res://shared/world.gd")
 const Landforms = preload("res://shared/landforms.gd")
 const TreeBuilder = preload("res://world/tree_builder.gd")
@@ -120,6 +120,7 @@ static func rock_meshes(id: String, authored := true) -> Dictionary:
 	return _rock_meshes[id]
 
 static func rocks(parent: Node3D, height_at: Callable, rng: RandomNumberGenerator, ridge_trial := true, authored := true) -> int:
+	parent.set_meta("rock_footprints",[])
 	parent.set_meta("scenery_rock_seed",rng.seed)
 	parent.set_meta("scenery_rock_state",rng.state)
 	var chunks := {} # Vector2i -> Array of buckets (one per rock variant)
@@ -158,6 +159,7 @@ static func rocks(parent: Node3D, height_at: Callable, rng: RandomNumberGenerato
 					for i in ROCKS.size()+Ridge.VARIANTS*2:
 						chunks[key].append([])
 				chunks[key][variant].append(placed)
+				register_rock(parent,info.near,placed)
 				count += 1
 			x += step
 		y += step
@@ -177,6 +179,23 @@ static func rocks(parent: Node3D, height_at: Callable, rng: RandomNumberGenerato
 			far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			far.visibility_range_begin_margin = 60.0
 	return count
+
+# Match the drawn mesh's transformed horizontal bounds, including its rotation.
+# Navigation uses map units; rendering uses metres.
+static func register_rock(parent: Node3D, mesh: Mesh, placed: Transform3D) -> void:
+	var box: AABB = placed * mesh.get_aabb()
+	var rect := Rect2(Vector2(box.position.x,box.position.z)/World.METRES_PER_UNIT,
+		Vector2(box.size.x,box.size.z)/World.METRES_PER_UNIT).grow(0.25)
+	var footprints: Array = parent.get_meta("rock_footprints",[])
+	footprints.append(rect)
+	parent.set_meta("rock_footprints",footprints)
+
+static func rock_footprints(parent: Node) -> Array[Rect2]:
+	var result: Array[Rect2] = []
+	result.assign(parent.get_meta("rock_footprints",[]))
+	for child: Node in parent.get_children():
+		result.append_array(rock_footprints(child))
+	return result
 
 # A clump of crossed photo-sprig cards, one unit tall with its roots at the origin. Variants differ in
 # which sprigs it holds and how they fan out.

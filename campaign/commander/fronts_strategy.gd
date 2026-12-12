@@ -16,7 +16,7 @@ func _init(settings: Dictionary = {}) -> void:
 # mix is already well filled (weight 0.5 means the first one waits for a share of 2). Never saved or waited for.
 const EXTRAS := {"technical":0.5,"anti_armor":0.25,"bmp2":0.5,"bradley":0.5,"abrams":0.25,"breacher":0.25,"artillery_105":0.5,
 	"drone_infantry":0.5,"apache":0.25,"f18":0.25}
-const EXTRA_PLAN := ["artillery_factory","uav_factory","embassy","iron_mine","steel_mill","helo_factory","air_factory"]
+const EXTRA_PLAN := ["basic_munitions_facility","artillery_factory","uav_factory","embassy","iron_mine","steel_mill","helo_factory","air_factory"]
 const PARADROP_AFTER := 60.0 # A loaded C-130 drops into the neutral area this far into the match.
 const CAPS := {"chinook":2,"breacher":1} # At most this many of each are bought.
 const SPARE := 200.0 # Extra factories and vehicle levels come only from gold left over above this.
@@ -325,8 +325,14 @@ func _support(observation: Dictionary, actions: Dictionary, out: Array) -> void:
 	for order: Dictionary in out:
 		for id: String in order.get("units",[]): busy[id] = true
 	for gun: Dictionary in observation.own.units:
-		if gun.role != "artillery" or busy.has(gun.id) or gun.moving: continue
+		if gun.role != "artillery" or busy.has(gun.id): continue
 		var target: Vector2 = observation.objectives[0].position
+		if gun.moving:
+			# Recheck the escort while travelling: a dead or withdrawn screen cannot
+			# leave an accepted artillery attack advancing on its own.
+			if gun.order.get("type","") == "attack_objective" and not _screened(gun,target,observation.own.units):
+				out.append({"type":"hold","units":[gun.id]})
+			continue
 		if gun.position.distance_to(target) > gun.fire_range*0.9 and not observation.reports.any(func(r): return r.id in observation.contacts and gun.position.distance_to(r.position) <= gun.fire_range):
 			if _screened(gun,target,observation.own.units): out.append({"type":"attack_objective","units":[gun.id],"target":_objective(observation)})
 			continue
@@ -352,7 +358,13 @@ func _support(observation: Dictionary, actions: Dictionary, out: Array) -> void:
 const SCREEN_REACH := 110.0 # Hard's main force stations 100 from the objective, which short-ranged mortars still follow.
 func _screened(gun: Dictionary, at: Vector2, units: Array) -> bool:
 	var line := maxf(float(gun.fire_range)*Orders.ARTILLERY_STANDOFF,SCREEN_REACH)
-	return units.any(func(u): return u.role == "combat" and not u.get("aircraft",false) and not u.get("has_drone",false) and u.position.distance_to(at) <= line)
+	var setup: Vector2 = at+at.direction_to(gun.position)*minf(gun.position.distance_to(at),float(gun.fire_range)*Orders.ARTILLERY_STANDOFF)
+	for unit: Dictionary in units:
+		if unit.role != "combat" or unit.get("aircraft",false) or unit.get("has_drone",false): continue
+		if unit.get("product","") in ["breacher","s300"] or float(unit.get("hp",0.0)) <= float(unit.get("max_hp",1.0))*0.25: continue
+		if unit.order.get("type","") == "withdraw": continue
+		if unit.position.distance_to(at) <= line and unit.position.distance_to(setup) <= SCREEN_REACH: return true
+	return false
 
 const BREACH_ESCORT := 140.0 # A breaching vehicle goes in only once a ground fighter already stands this close to the obstacle.
 func _breach(observation: Dictionary, out: Array) -> void:

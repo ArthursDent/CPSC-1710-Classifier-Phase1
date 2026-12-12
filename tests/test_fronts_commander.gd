@@ -119,6 +119,7 @@ func turtle() -> void:
 	run(120.0,func(): return false)
 	var stayed: Array = army.filter(func(id): return game.forces._enemies.has(id) and near_outpost(game.forces._enemies[id]))
 	check(army.size() >= 8 and stayed.size() == army.size(),"Turtle keeps its starting armies at their outposts (%d of %d)" % [stayed.size(),army.size()])
+	check(not game.commander.orders.orders.values().any(func(o): return o.type == "scout_area") and game.commander.provider.phase == "start","Turtle sends no ground scout before its push time")
 	# hold_works (user 2026-11-28): the rifle companies at home stand in their outpost's trench and bunker.
 	for site: String in ["red_north","red_south"]:
 		var covers: Array = game.forces._enemies.values().filter(func(u): return u.get("kind","") == "rifle" and u.position.distance_to(game.registry.outposts[site].position) <= 20.0).map(func(u): return game.forces.cover_of(u))

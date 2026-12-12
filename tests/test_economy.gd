@@ -9,6 +9,7 @@ var failures := 0
 func _initialize() -> void:
 	test_income()
 	test_spending()
+	test_ammo_stockpiles()
 	if failures == 0:
 		print("PASS: epoch income and spending")
 	quit(1 if failures else 0)
@@ -46,3 +47,18 @@ func test_spending() -> void:
 	check(not economy.spend(-5.0) and not economy.spend(INF) and economy.gold == 180.0, "negative and infinite amounts rejected")
 	economy.step(0.0)
 	check(economy.gold == 180.0, "paused time earns nothing")
+
+
+func test_ammo_stockpiles() -> void:
+	var economy := Economy.new()
+	check(economy.stockpiles.ammo_bullets == 0 and economy.stockpiles.ammo_shells == 0 and economy.stockpiles.ammo_rockets == 0,
+		"fresh economy starts with 0 basic ammo stockpiles")
+	Economy.seed_starting_ammo(economy)
+	check(economy.stockpiles.ammo_bullets == 9000 and economy.stockpiles.ammo_shells == 300 and economy.stockpiles.ammo_rockets == 1200,
+		"seed_starting_ammo seeds Bullets/Shells/Rockets from settings")
+	check(economy.spend_stockpile({"ammo_bullets": 150, "ammo_shells": 10, "ammo_rockets": 25}), "spend_stockpile debits basic ammo")
+	check(economy.stockpiles.ammo_bullets == 8850 and economy.stockpiles.ammo_shells == 290 and economy.stockpiles.ammo_rockets == 1175,
+		"basic ammo stockpile balances after spend")
+	economy.refund_stockpile({"ammo_bullets": 150, "ammo_shells": 10, "ammo_rockets": 25})
+	check(economy.stockpiles.ammo_bullets == 9000 and economy.stockpiles.ammo_shells == 300 and economy.stockpiles.ammo_rockets == 1200,
+		"refund_stockpile restores basic ammo")

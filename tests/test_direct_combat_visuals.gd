@@ -1,6 +1,7 @@
 extends SceneTree
 
 const World = preload("res://shared/world.gd")
+const Save = preload("res://world/world_save.gd")
 const BASE := Vector2(300,270)
 var game
 var failures := 0
@@ -75,6 +76,12 @@ func run() -> void:
 	game.economy.add_stock(f.drone_spec("fpv","small").stock,1)
 	var drone: String = f.launch_drone(operator,"fpv")
 	check(drone != "" and f.submit_attack(drone,enemy) == "","Drone launches and accepts a normal strike order")
+	game.select_unit(drone)
+	game._sync_units(0)
+	check(game.battlefield_feedback.attacks.any(func(a): return a.id == drone and a.target == enemy),"Attack UAV orders receive the red target line")
+	game.select_unit(operator)
+	game._sync_units(0)
+	check(game.battlefield_feedback.attacks.any(func(a): return a.id == operator and a.target == enemy),"The operator also shows its ordered UAV strike target")
 	var hp: float = f._enemies[enemy].hp
 	var guard := 0
 	while f._units.has(drone) and guard < 1200:
@@ -101,6 +108,36 @@ func run() -> void:
 	f.shots.append({"id":"hidden-drone","from":Vector2(900,900),"to":Vector2(910,900),"side":"red","remaining":0.35,"impact":"drone","observed":false})
 	game._sync_units(0.0)
 	check(fx.effects.is_empty(),"Unobserved hostile drone explosion is suppressed")
+	# A pending move is not walking while the simulation is holding the squad for combat.
+	f._enemies.clear()
+	var walker: Dictionary = f._units[rifles]
+	walker.position = BASE
+	walker.reload = 0.0
+	walker.erase("aim")
+	check(f.submit_move(rifles,BASE+Vector2(15,0)),"Animation fixture accepts a normal move")
+	game._sync_units(0)
+	game._physics_process(1.0/30.0)
+	var figure = game.unit_nodes[rifles].members[0].get_child(0)
+	check(figure.motion.begins_with("run"),"Actual squad displacement plays walking animation")
+	walker["halt_s"] = 1.0
+	var held_at: Vector2 = walker.position
+	game._physics_process(1.0/30.0)
+	check(walker.destination != null and walker.position == held_at and not figure.motion.begins_with("run"),"Combat halt retains move order and stops running in place: dest=%s at=%s held=%s motion=%s detail=%s" % [walker.destination,walker.position,held_at,figure.motion,game.unit_nodes[rifles].get("detail_dirty",false)])
+	# F5/F9 rebuilds figures without replaying saved shots at an absent last-known target.
+	f._units.clear()
+	f._enemies.clear()
+	var ghost: String = f.add_enemy_product("infantry",BASE)
+	f._enemies[ghost]["volleys"] = 20
+	f._enemies[ghost]["aim"] = BASE+Vector2(20,0)
+	f._enemies[ghost]["focus"] = "absent-target"
+	f._enemies[ghost].reload = 1.0
+	check(game.save_game("user://test_ghost_target.dat") and game.load_game("user://test_ghost_target.dat"),"Ghost-target fixture round-trips through normal save/load")
+	f = game.forces
+	var restored_figure = game.enemy_nodes[ghost].members[0].get_child(0)
+	check(restored_figure.last_shot_count == 20 and restored_figure.fire_remaining == 0.0,"Restored infantry does not replay a historical firing animation")
+	step(2.0)
+	check(f.shots.is_empty() and game.projectiles.spawned_volleys == 0,"No rounds are fired at an absent saved target")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_ghost_target.dat"))
 	game.free()
 	if failures == 0: print("PASS: direct-fire muzzle smoke, flying rounds, heavy trails, drone strike explosion/smoke, visibility, deduplication and expiry")
 	quit(1 if failures else 0)

@@ -3,6 +3,9 @@ extends SceneTree
 const Model := preload("res://simulation/model.gd")
 const Sector := preload("res://shared/sector.gd")
 const TICK := 1.0 / 60.0
+const Forces := preload("res://campaign/forces.gd")
+const Field := preload("res://campaign/battlefield.gd")
+const Map := preload("res://shared/two_site_map.gd")
 
 var failures := 0
 
@@ -11,6 +14,7 @@ func _initialize() -> void:
 	test_arrival_and_invalid_orders()
 	test_redirect()
 	test_second_unit_and_snapshot_isolation()
+	test_ground_obstacles_and_trench_progress()
 	if failures == 0:
 		print("PASS: movement, invalid orders, redirection and faction snapshots")
 	quit(1 if failures else 0)
@@ -77,3 +81,87 @@ func test_second_unit_and_snapshot_isolation() -> void:
 	advance(model, 261)
 	check(unit(model, "B").position == Sector.POINT_P, "B moves to its own destination")
 	check(unit(model, "A").position == Sector.START_A, "A stays at spawn")
+
+
+func test_ground_obstacles_and_trench_progress() -> void:
+	for side: String in ["blue","red"]:
+		for product: String in ["infantry","technical"]:
+			var f := Forces.new()
+			f.theatre = true
+			f.controlled_side = side
+			var start := Vector2(300,262)
+			var goal := start+Vector2(40,0)
+			var id := f.add_controlled_product(product,start)
+			var rocks: Array[Rect2] = [Rect2(start+Vector2(15,-4),Vector2(8,8))]
+			f.field.set_rock_obstacles(rocks)
+			check(f.submit_move(id,goal),"Normal move routes %s %s around rock" % [side,product])
+			var u: Dictionary = f.controlled_units()[id]
+			var previous := start
+			for point: Vector2 in u.route:
+				check(f.field._rocks_clear(previous,point),"Rock detour has no intersecting leg")
+				previous = point
+			for i in 1800:
+				if u.destination == null: break
+				f._advance(u,TICK)
+				check(not f.field.rock_at(u.position),"Ground unit stays outside rock footprint")
+			check(u.position.is_equal_approx(goal) and u.destination == null,"Ground unit completes rock detour")
+			check(not f.submit_move(id,rocks[0].get_center()),"Move onto rock is rejected")
+			var rock_road := Field.fine_key(rocks[0].get_center())
+			f.field.road_cells[rock_road] = true
+			check(not f.submit_move(id,rocks[0].get_center()),"A visible boulder remains solid when a road occupies its piece")
+			f.field.road_cells.erase(rock_road)
+			u.position = start
+			var edge_goal := start+Vector2(23.2,0) # Outside the rock, inside its conservative raster cell.
+			check(f.submit_move(id,edge_goal),"Legal endpoint beside a rock connects to a free fine cell")
+			previous = start
+			for point: Vector2 in u.route:
+				check(f.field._rocks_clear(previous,point),"Endpoint connector avoids the actual rock geometry")
+				previous = point
+	# Repeated orders in a straight channel must keep moving forward from an
+	# off-centre position, rather than returning to each piece's centre.
+	var f := Forces.new()
+	f.theatre = true
+	var origin := Field.fine_key(Vector2(300,262))
+	for x in 12: f.field.structures[origin+Vector2i(x,0)] = "trench"
+	var start := Field.key_center(origin)+Vector2(Field.FINE*0.3,0)
+	var goal := Field.key_center(origin+Vector2i(11,0))
+	var id := f.add_product("infantry",start)
+	var u: Dictionary = f._units[id]
+	var previous := start
+	for i in 360:
+		check(f.submit_move(id,goal),"Repeated trench order accepted")
+		f._advance(u,TICK)
+		check(u.position.x >= previous.x and not u.has("trench_climb_remaining"),"Connected trench moves forward without climbing or centre snap")
+		previous = u.position
+		if u.destination == null: break
+	check(u.position.is_equal_approx(goal),"Repeated trench orders reach the goal")
+	for y in range(1,7): f.field.structures[origin+Vector2i(11,y)] = "trench"
+	goal = Field.key_center(origin+Vector2i(11,6))
+	check(f.submit_move(id,goal),"Connected trench corner accepts move")
+	for i in 600:
+		if u.destination == null: break
+		f._advance(u,TICK)
+		check(f.field.piece_at(u.position) == "trench" and not u.has("trench_climb_remaining"),"Connected corner stays in its trench channel")
+	check(u.position.is_equal_approx(goal),"Trench corner traversal completes without stalling")
+	# A long order whose coarse endpoint cell is unusable must still connect
+	# through the actual open terrain, using the clearing graph.
+	Map.configure(true,true)
+	f = Forces.new()
+	f.theatre = true
+	var field := f.field
+	var a := Map.site_anchor("blue_north")
+	var b := Map.site_anchor("red_north")
+	id = f.add_product("technical",a)
+	check(f.submit_move(id,b),"Long vehicle order connects the Fronts clearings through submit_move")
+	var path: PackedVector2Array = f._units[id].route
+	previous = a
+	for point: Vector2 in path:
+		check(field._travel_clear(previous,point,true),"Long vehicle route contains only drivable legs")
+		previous = point
+	path = field._clearing_route(a,b)
+	check(not path.is_empty(),"Cached clearing graph also connects the long vehicle order")
+	previous = a
+	for point: Vector2 in path:
+		check(field._travel_clear(previous,point,true),"Clearing graph emits only drivable legs")
+		previous = point
+	Map.configure(false)

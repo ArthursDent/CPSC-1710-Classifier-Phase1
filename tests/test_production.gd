@@ -7,6 +7,8 @@ const Data = preload("res://campaign/production_data.gd")
 const Production = preload("res://campaign/production.gd")
 const Economy = preload("res://campaign/economy.gd")
 const Forces = preload("res://campaign/forces.gd")
+const Hauling = preload("res://campaign/hauling.gd")
+const Rail = preload("res://campaign/rail.gd")
 const World = preload("res://shared/world.gd")
 var failures := 0
 var game
@@ -131,6 +133,95 @@ func _rules() -> void:
 		check(is_equal_approx(unit.fire_range,sheet.range/4.0*scale) and is_equal_approx(unit.sight,sheet.observation/4.0*f.range_scale()),"%s uses sheet range %d and observation %d, scaled by %.2f" % [product,sheet.range,sheet.observation,f.range_scale()])
 	check(f.add_product("fpv_drone",at) == "" and f.add_product("nonsense",at) == "","Pending and unknown products do not spawn")
 	check(f._units.values().filter(func(u): return u.get("anti_armor",false)).size() == 1,"Anti-Armor Technical is flagged")
+	_ammo_facility_and_cache_rules()
+
+func _ammo_facility_and_cache_rules() -> void:
+	check(Data.BUILDINGS.basic_munitions_facility.cost == 150.0 and Data.BUILDINGS.basic_munitions_facility.seconds == 30.0
+		and Data.BUILDINGS.basic_munitions_facility.health == 600.0 and Data.BUILDINGS.basic_munitions_facility.inputs == ["Gold","Personnel"],
+		"Basic Munitions Facility spec matches agreed interface")
+	check(Data.BUILDINGS.ammo_cache.cost == 25.0 and Data.BUILDINGS.ammo_cache.unstaffed and Production.is_unstaffed("ammo_cache"),
+		"Ammo Cache spec is 25g and unstaffed")
+	var economy := Economy.new()
+	economy.gold = 1000.0
+	economy.working_age = 20.0
+	var p := Production.new()
+	var fac_id := p.add_building("basic_munitions_facility",Production.OUTPOST+Vector2(20,20),false)
+	check(p.ammo_allocation(fac_id) == {"ammo_bullets":50,"ammo_shells":25,"ammo_rockets":25},
+		"Basic Munitions Facility initializes with 50/25/25 sliders")
+	check(p.ammo_rates(fac_id) == {"ammo_bullets":0.0,"ammo_shells":0.0,"ammo_rockets":0.0},
+		"Under-construction Basic Munitions Facility reports zero rates")
+	p.step(30.0,null,economy)
+	check(p.operational(fac_id),"Basic Munitions Facility finishes construction in 30s")
+	var rates := p.ammo_rates(fac_id)
+	check(is_equal_approx(rates.ammo_bullets,1800.0) and is_equal_approx(rates.ammo_shells,30.0) and is_equal_approx(rates.ammo_rockets,60.0),
+		"50/25/25 rates yield 1800 bullets, 30 shells, 60 rockets per min")
+	check(p.set_ammo_allocation(fac_id,{"ammo_bullets":50,"ammo_shells":25,"ammo_rockets":20}) != "","Allocation not summing to 100 rejected")
+	check(p.set_ammo_allocation(fac_id,{"ammo_bullets":-1,"ammo_shells":51,"ammo_rockets":50}) != "","Negative allocation rejected")
+	check(p.set_ammo_slider(fac_id,"ammo_shells",50) == "","Slider adjustment succeeds")
+	var after_slider := p.ammo_allocation(fac_id)
+	check(after_slider.ammo_shells == 50 and after_slider.ammo_bullets == 33 and after_slider.ammo_rockets == 17
+		and after_slider.ammo_bullets+after_slider.ammo_shells+after_slider.ammo_rockets == 100,
+		"Slider redistributes remaining share proportionally and sums to 100: %s" % after_slider)
+	check(p.set_ammo_slider(fac_id,"ammo_bullets",100) == "" and p.ammo_allocation(fac_id) == {"ammo_bullets":100,"ammo_shells":0,"ammo_rockets":0},
+		"Slider allows 100% allocation")
+	check(p.set_ammo_slider(fac_id,"ammo_bullets",61) == "" and p.ammo_allocation(fac_id) == {"ammo_bullets":61,"ammo_shells":19,"ammo_rockets":20},
+		"Slider splits evenly when both other shares are zero and preserves sum 100")
+	check(p.set_ammo_allocation(fac_id,{"ammo_bullets":50,"ammo_shells":25,"ammo_rockets":25}) == "","Restore 50/25/25 allocation")
+	p.step(10.0,null,economy)
+	check(economy.stockpiles.ammo_bullets == 300 and economy.stockpiles.ammo_shells == 5 and economy.stockpiles.ammo_rockets == 10,
+		"Direct mode produces 300 bullets, 5 shells, 10 rockets in 10s")
+	# Hauled mode writes to building held up to ammo_held_cap and pauses at cap.
+	var hp := Production.new()
+	hp.hauled = true
+	var h_econ := Economy.new()
+	var h_fac := hp.add_building("basic_munitions_facility",Production.OUTPOST+Vector2(20,20),true)
+	hp.step(10.0,null,h_econ)
+	check(Hauling.held(hp.buildings[h_fac],"ammo_bullets") == 300 and Hauling.held(hp.buildings[h_fac],"ammo_shells") == 5
+		and Hauling.held(hp.buildings[h_fac],"ammo_rockets") == 10 and h_econ.stockpiles.ammo_bullets == 0,
+		"Hauled Basic Munitions Facility outputs to held instead of site stockpile")
+	check(Hauling.collectable(hp.buildings[h_fac]) == {"ammo_bullets":300,"ammo_shells":5,"ammo_rockets":10},
+		"Hauling.collectable reports held basic ammo")
+	hp.buildings[h_fac]["held"]["ammo_shells"] = Hauling.ammo_held_cap("ammo_shells")
+	hp.step(120.0,null,h_econ)
+	check(Hauling.held(hp.buildings[h_fac],"ammo_shells") == Hauling.ammo_held_cap("ammo_shells"),
+		"Hauled Basic Munitions Facility stops producing a full ammo type at ammo_held_cap")
+	# Store caps and hauling materials.
+	check(Hauling.target_cap("steel") == Hauling.store_cap() and Hauling.target_cap("ammo_bullets") == 3600
+		and Hauling.target_cap("ammo_shells") == 150 and Hauling.target_cap("ammo_rockets") == 600,
+		"Hauling.target_cap uses ammo_store_cap for basic ammo and store_cap for regular goods")
+	check(is_equal_approx(Rail.boxcar_capacity("ammo_bullets"),500.0) and is_equal_approx(Rail.boxcar_capacity("ammo_shells"),20.0)
+		and is_equal_approx(Rail.boxcar_capacity("ammo_rockets"),20.0),"Rail boxcar capacities for basic ammo are 500/20/20")
+	var barracks_mats := Hauling.materials("barracks")
+	check("advanced_munitions" in barracks_mats and "ammo_bullets" in barracks_mats and "ammo_shells" in barracks_mats,
+		"Barracks materials include advanced munitions, bullets, and shells")
+	var vf_mats := Hauling.materials("vehicle_factory")
+	check("steel" in vf_mats and "ammo_bullets" in vf_mats and "ammo_rockets" in vf_mats,
+		"Vehicle Factory materials include steel, bullets, and rockets")
+	check("ammo_shells" in Hauling.materials("artillery_factory")
+		and "ammo_bullets" in Hauling.materials("helo_factory") and "ammo_rockets" in Hauling.materials("helo_factory")
+		and "ammo_bullets" in Hauling.materials("air_factory") and "ammo_bullets" in Hauling.materials("airstrip"),
+		"Artillery, Helo, Air Factory, and Airstrip materials include expected basic ammo")
+	# Unstaffed Ammo Cache: 0 workers required/charged, builds at speed 1.0 even with 0 workers.
+	var cache_econ := Economy.new()
+	cache_econ.gold = 200.0
+	cache_econ.working_age = 0.0
+	var cp := Production.new()
+	var cache_spot := open_spot(cp)
+	check(cp.placement_error("ammo_cache",cache_spot,null,0.0) == "","Ammo Cache can be placed with 0 working-age workers")
+	var cache_id := cp.place("ammo_cache",cache_spot,cache_econ)
+	check(cache_id != "" and is_equal_approx(cache_econ.gold,175.0) and is_equal_approx(cache_econ.working_age,0.0),
+		"Placing Ammo Cache charges 25g and 0 workers")
+	check(cp.buildings[cache_id].workers == 0 and Production.staff_speed(cp.buildings[cache_id]) == 1.0
+		and cp.staffed_workers() == 0,"Ammo Cache stays at 0 workers with 1.0 staff_speed")
+	cp.step(30.0)
+	check(cp.operational(cache_id),"Ammo Cache completes construction in 30s with 0 workers")
+	var cache_short := Hauling.shortfall(cp.buildings[cache_id])
+	check(cache_short.ammo_bullets == [3600,3600] and cache_short.ammo_shells == [150,150] and cache_short.ammo_rockets == [600,600],
+		"Ammo Cache shortfall targets full ammo_store_cap for all three ammo types")
+	cache_econ.working_age = 5.0
+	check(cp.refill_workers(cache_econ) == 0 and is_equal_approx(cache_econ.working_age,5.0),
+		"refill_workers skips unstaffed Ammo Cache")
+	check(cp.drain_workers(3) == 0,"drain_workers skips unstaffed Ammo Cache")
 
 func mouse(at: Vector2, button: MouseButton, ctrl := false) -> void:
 	for pressed in [true,false]:

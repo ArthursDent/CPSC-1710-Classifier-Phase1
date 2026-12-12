@@ -293,6 +293,7 @@ func _real_workbook() -> void:
 		var tab: String = SETTING_HOME.get(id,"Global Settings")
 		check(where.begins_with(tab+"!"),"Setting %s sits on %s (found at %s)" % [id,tab,where])
 	check(Data.SETTINGS.uav_small_per_min == 10.0 and Data.SETTINGS.uav_medium_per_min == 3.0 and Data.SETTINGS.uav_large_per_min == 1.0,"Workbook carries independent UAV pool capacities: 10 Small / 3 Medium / 1 Long per minute")
+	check(is_equal_approx(float(Data.SETTINGS.uav_production_scale),0.5),"Workbook applies the half-rate UAV production scale")
 	for setting: String in Data.DEFAULT_SETTINGS:
 		check(Data.SETTINGS.get(setting,-1.0) >= 0.0 and Balance.SETTING_LABELS.values().has(setting),"Setting %s is readable from the workbook" % setting)
 	for setting: String in ["infantry_suppression_build","infantry_l2_suppression_build","infantry_l3_suppression_build","infantry_suppression_recover","general_suppression_build","general_suppression_recover"]:

@@ -95,7 +95,7 @@ func run() -> void:
 	var support: Array = []
 	fronts._support(view,{"orders":[]},support)
 	check(support.is_empty(),"A gun with nobody ahead of it stays put")
-	view.own.units.append({"id":"screen","role":"combat","position":P+Vector2(400,0)})
+	view.own.units.append({"id":"screen","role":"combat","position":P+Vector2(400,0),"hp":100.0,"max_hp":100.0,"order":{}})
 	fronts._support(view,{"orders":[]},support)
 	check(support.any(func(o): return o.type == "attack_objective" and o.units == ["lone"]),"A screened gun moves up")
 	check(commander._scout_pick([{"id":"a","product":"abrams"},{"id":"i","product":"infantry"}]).id == "i","Infantry scouts ahead of armor")

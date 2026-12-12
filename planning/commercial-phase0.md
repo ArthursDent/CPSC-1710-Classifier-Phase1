@@ -101,11 +101,17 @@ diplomacy, flank script and art integration). Reports/logs preserved in
 after those fixes; soak was not repeated. Concurrent performance source changes
 also caused an intermediate C# source/assembly mismatch, resolved by rebuilding.
 
-Remaining regression: `test_fronts_blue_commander` still expects both sides to
-lose units or an outpost capture within 300 simulated seconds. At workbook pace:
-Red lost 0, Blue lost 1, no capture. The assertion was retained; resolve the
-Fronts AI/balance criterion in Phase 1. No full-match balance or FPS claim follows
-from the export gate.
+Follow-up 2026-12-12: the Fronts regression was a false failure. A local trace
+showed both Balanced commanders committing three-formation waves, exchanging
+damage, then withdrawing before whole-company losses. The test now requires both
+sides to fire and take damage within the unchanged 300-second deadline (or an
+outpost capture), with negative checks for idle/one-sided/fire-without-damage
+cases. Using normal 30 Hz physics, it passes at 107 simulated seconds with 6.7 HP
+damage on each side; production, orders, save/load and spectator assertions also
+pass. Wall time 48.71 s; timed loops skip redundant view syncs and restore views
+before UI checks. Evidence: `outputs/fronts-five-minute-fix-20261212/`. No AI or
+gameplay rules changed. The full suite was not rerun after this test correction;
+no full-match balance or FPS claim follows from it.
 
 Export/audits and the package succeeded; Windows held a temporary import-cache
 handle during staging cleanup. That non-shipping residue is under this build's

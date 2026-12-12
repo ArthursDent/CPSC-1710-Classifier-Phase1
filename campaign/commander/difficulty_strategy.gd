@@ -709,6 +709,8 @@ func _prepare(seen: Dictionary) -> Array:
 	var moves := {}
 	for gun: Dictionary in guns:
 		if _screened(gun,at,seen.own.units): moves[gun.id] = line
+		elif gun.get("moving",false) and gun.order.get("target","") == line:
+			out.append({"type":"hold","units":[gun.id]})
 	# The escort (and the waiting spotter) go first, to their station ahead of the gun line.
 	var station: String = "station:"+target_id
 	if not seen.waypoints.has(station): station = line

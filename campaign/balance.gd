@@ -50,6 +50,7 @@ const BUILDING_NAMES := {"barracks":"barracks", "vehiclefactory":"vehicle_factor
 	"oilwell":"oil_well", "refinery":"refinery", "oilrefinery":"refinery",
 	"antiairbattery":"antiair_battery", "helofactory":"helo_factory", "airfactory":"air_factory", "airstrip":"airstrip",
 	"artilleryfacility":"artillery_factory", "advancedmunitionsfoundry":"munitions_foundry",
+	"basicmunitionsfacility":"basic_munitions_facility", "ammocache":"ammo_cache",
 	"railstation":"rail_station", "freightstation":"rail_station"}
 # Setting rows: label in column A, number in column B. Since 2026-11-19 they may sit on any sheet under the line item they
 # belong to (e.g. "Ore per Steel" under the Steel Mill); settings with no single item stay on the general tab
@@ -79,6 +80,7 @@ const SETTING_LABELS := {
 	"laygunsseconds":"artillery_lay_seconds", "recovergunsseconds":"artillery_recover_seconds",
 	"uavsmallcapacitypermin":"uav_small_per_min", "uavmediumcapacitypermin":"uav_medium_per_min",
 	"uavlongrangecapacitypermin":"uav_large_per_min",
+	"uavproductionscale":"uav_production_scale",
 	"exportagreementcostg":"export_agreement_cost", "exportlowpricegunit":"export_low_price",
 	"exportmiddlepricegunit":"export_middle_price", "exporthighpricegunit":"export_high_price",
 	"munitionsexportpricegunit":"munitions_export_price",
@@ -161,6 +163,11 @@ const SETTING_LABELS := {
 	"eworiginreportlifetimes":"ew_report_seconds",
 	"frontsstartbaseincomegmin":"fronts_base_income", "outpostincomegmin":"outpost_gold",
 	"outpostpopulationpermin":"outpost_population",
+	"startingammobullets":"starting_ammo_bullets", "startingammoshells":"starting_ammo_shells", "startingammorockets":"starting_ammo_rockets",
+	"basicammobulletspermin":"basic_ammo_bullets_per_min", "basicammoshellspermin":"basic_ammo_shells_per_min", "basicammorocketspermin":"basic_ammo_rockets_per_min",
+	"ammobulletsstorecap":"ammo_bullets_store_cap", "ammoshellsstorecap":"ammo_shells_store_cap", "ammorocketsstorecap":"ammo_rockets_store_cap",
+	"boxcarammobulletscapacity":"boxcar_ammo_bullets", "boxcarammoshellscapacity":"boxcar_ammo_shells", "boxcarammorocketscapacity":"boxcar_ammo_rockets",
+	"ammoreloadtimes":"ammo_reload_seconds", "ammolowwarningratio":"ammo_low_ratio", "vehicleammunitioncacheresearchrp":"research_vehicle_ammo_cache_cost",
 }
 const WORK_NAMES := {"wall":"wall", "walls":"wall", "bunker":"bunker", "bunkers":"bunker", "duginbunker":"bunker",
 	"duginbunkers":"bunker", "minefield":"minefield", "minefields":"minefield"}

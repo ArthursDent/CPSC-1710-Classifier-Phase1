@@ -19,6 +19,7 @@ const OUTPOST := Vector2(240,285) # Centre of the build area.
 const BUILD_RADIUS := 220.0
 const BUILD_REACH := 30.0 # A builder this close (map units) to a site advances its construction.
 const UAV_ISR_START := 5 # Small ISR per minute from a new UAV Factory (user, 2026-11-26; no longer waits for imports, 2026-12-09).
+const DEFAULT_AMMO_ALLOCATION := {"ammo_bullets": 50, "ammo_shells": 25, "ammo_rockets": 25}
 const BAY_GAP_M := 5.0 # Metres between a building's front and its production bay (the bay pad's centre is 4 m further).
 const RALLY_DISTANCE := 16.0 # Map units from the bay to the automatic rally point.
 const JAVELIN_RADIUS := 100.0 # Infantry can rearm within this distance of an operational Barracks.
@@ -110,7 +111,16 @@ static func price(product: String, economy = null) -> float:
 static func staff_required() -> int:
 	return maxi(1,int(Data.SETTINGS.get("building_staff",20.0)))
 
+static func is_unstaffed(building_or_kind) -> bool:
+	if building_or_kind is Dictionary:
+		if building_or_kind.get("export_hub",false):
+			return true
+		return bool(Data.BUILDINGS.get(String(building_or_kind.get("kind","")),{}).get("unstaffed",false))
+	return bool(Data.BUILDINGS.get(String(building_or_kind),{}).get("unstaffed",false))
+
 static func staff_speed(building: Dictionary) -> float:
+	if is_unstaffed(building):
+		return 1.0
 	return clampf(float(building.get("workers",staff_required()))/float(staff_required()),0.0,1.0)
 
 # The fixed Export Hub (playtest item 19): a Rail Station on the map's marked ground. It needs no staff and cannot
@@ -121,6 +131,8 @@ static func display_name(building: Dictionary) -> String:
 func staffed_workers() -> int:
 	var total := 0
 	for building: Dictionary in buildings.values():
+		if is_unstaffed(building):
+			continue
 		total += clampi(int(building.get("workers",staff_required())),0,staff_required())
 	return total
 
@@ -135,7 +147,7 @@ func drain_workers(amount: int) -> int:
 	var remaining := maxi(0,amount)
 	if remaining <= 0:
 		return 0
-	var list: Array = buildings.values()
+	var list: Array = buildings.values().filter(func(b): return not is_unstaffed(b))
 	list.sort_custom(func(a,b): return String(a.id) < String(b.id))
 	var taken := 0
 	while remaining > 0:
@@ -158,7 +170,7 @@ func refill_workers(economy) -> int:
 	if economy == null or not economy.has_method("working_age_count"):
 		return 0
 	var req := staff_required()
-	var list: Array = buildings.values().filter(func(b): return not b.get("export_hub",false))
+	var list: Array = buildings.values().filter(func(b): return not is_unstaffed(b))
 	list.sort_custom(func(a,b): return String(a.id) < String(b.id))
 	var filled := 0
 	while economy.working_age_count() >= 1:
@@ -184,7 +196,7 @@ func add_building(kind: String, at: Vector2, built := false, axis := Vector2i.DO
 	_next_number += 1
 	buildings[id] = {"id":id,"kind":kind,"position":at,"hp":spec.health,"max_hp":spec.health,
 		"armor":0.0,"build_remaining":0.0 if built else spec.seconds,"queue":[], # Buildings have no armor (user, 2026-11-21).
-		"rally":default_rally(kind,at),"rally_set":false,"workers":staff_required()}
+		"rally":default_rally(kind,at),"rally_set":false,"workers":0 if Data.BUILDINGS[kind].get("unstaffed",false) else staff_required()}
 	if kind == "rail_station":
 		buildings[id]["axis"] = axis
 		buildings[id]["inventory"] = Rail.default_inventory()
@@ -192,6 +204,8 @@ func add_building(kind: String, at: Vector2, built := false, axis := Vector2i.DO
 		buildings[id]["home_site_id"] = home_site_id
 		buildings[id]["credited_site_id"] = home_site_id
 		buildings[id]["side"] = side
+	if kind == "basic_munitions_facility":
+		buildings[id]["ammo_allocation"] = DEFAULT_AMMO_ALLOCATION.duplicate()
 	if kind == "uav_factory":
 		buildings[id]["uav_allocation"] = {}
 		for role: String in Data.UAV_ROLES:
@@ -236,7 +250,7 @@ func placement_error(kind: String, at: Vector2, mining = null, working_age: floa
 		return requirement
 	if kind == "logistics_center" and buildings.values().any(func(b): return b.kind == kind):
 		return "One Logistics Center per site"
-	if working_age < float(staff_required()):
+	if not is_unstaffed(kind) and working_age < float(staff_required()):
 		return "Needs %d workers" % staff_required()
 	if not at.is_finite() or not World.BOUNDS.has_point(at):
 		return "Outside the theatre"
@@ -312,7 +326,7 @@ func place(kind: String, at: Vector2, economy, mining = null, side := "blue", ax
 	var wa: float = float(economy.working_age_count()) if economy != null and economy.has_method("working_age_count") else INF
 	if placement_error(kind,at,mining,wa,axis,height_fn) != "" or not economy.spend(Data.BUILDINGS[kind].cost):
 		return ""
-	if economy != null and economy.has_method("working_age_count"):
+	if not is_unstaffed(kind) and economy != null and economy.has_method("working_age_count"):
 		economy.working_age -= float(staff_required())
 	var claimed := "" # The deposit this building took from neutral; freed again if the building goes.
 	if Data.BUILDINGS[kind].get("deposit","") != "":
@@ -342,7 +356,7 @@ func cancel_site(id: String, economy, mining = null) -> bool:
 	var building: Dictionary = buildings[id]
 	var kind: String = building.kind
 	if kind == "antiair_battery": economy.refund_stockpile({"advanced_munitions":1})
-	var workers := int(building.get("workers",staff_required()))
+	var workers := 0 if is_unstaffed(building) else int(building.get("workers",staff_required()))
 	buildings.erase(id)
 	if mining != null: mining.release(building)
 	economy.gold += paid_cost(building)
@@ -366,7 +380,7 @@ func decommission(id: String, economy, mining = null) -> bool:
 		return false
 	while not buildings[id].queue.is_empty():
 		cancel(id,0,economy)
-	var workers := int(buildings[id].get("workers",staff_required()))
+	var workers := 0 if is_unstaffed(buildings[id]) else int(buildings[id].get("workers",staff_required()))
 	# What it still holds goes back to the site's stock.
 	if economy != null and economy.has_method("refund_stockpile"):
 		economy.refund_stockpile(buildings[id].get("stores",{}))
@@ -788,6 +802,8 @@ func step(delta: float, builders: Variant = null, economy = null) -> Array:
 		var work_delta := delta*staff_speed(building)
 		if building.kind == "uav_factory" and building.build_remaining <= EPSILON and economy != null:
 			_produce_uavs(building,work_delta,economy)
+		elif building.kind == "basic_munitions_facility" and building.build_remaining <= EPSILON and economy != null:
+			_produce_basic_ammo(building,work_delta*logistics_speed_scale(building),economy)
 		var left := work_delta if building.build_remaining > EPSILON else work_delta*logistics_speed_scale(building)
 		building["attended"] = builders == null
 		var payer = economy # A visiting Bulldozer's home pays for its repair (user, 2026-11-25).
@@ -1057,7 +1073,7 @@ func uav_rates(id: String, role: String) -> Dictionary:
 	for size: String in Data.UAV_SIZES:
 		if Data.UAV_SIZES.find(size)+1 > int(buildings[id].get("uav_level",1)): rates[size] = 0
 	var scale := maxf(1.0,uav_capacity_used(rates))
-	for size: String in Data.UAV_SIZES: rates[size] = float(rates[size])/scale
+	for size: String in Data.UAV_SIZES: rates[size] = float(rates[size])/scale*float(Data.SETTINGS.get("uav_production_scale",0.5))
 	return rates
 
 func _produce_uavs(building: Dictionary, delta: float, economy) -> void:
@@ -1080,3 +1096,91 @@ func _produce_uavs(building: Dictionary, delta: float, economy) -> void:
 					economy.add_stock(key,produced)
 				progress -= produced
 			building[progress_key] = maxf(0.0,progress)
+
+func ammo_allocation(id: String) -> Dictionary:
+	var raw: Variant = buildings.get(id,{}).get("ammo_allocation",DEFAULT_AMMO_ALLOCATION)
+	if raw is Dictionary and not raw.is_empty():
+		var out := {}
+		var total := 0
+		for good: String in Data.AMMO_GOODS:
+			var v := maxi(0,int(raw.get(good,0)))
+			out[good] = v
+			total += v
+		if total == 100:
+			return out
+	return DEFAULT_AMMO_ALLOCATION.duplicate()
+
+func set_ammo_allocation(id: String, allocation: Dictionary) -> String:
+	if not buildings.has(id) or buildings[id].kind != "basic_munitions_facility":
+		return "Not a Basic Munitions Facility"
+	for key in allocation:
+		if key not in Data.AMMO_GOODS:
+			return "Unknown ammo type"
+	var out := {}
+	var total := 0
+	for good: String in Data.AMMO_GOODS:
+		if not allocation.has(good):
+			return "Ammo allocation must include all ammo types"
+		var val = allocation[good]
+		if typeof(val) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(val)) or float(val) < 0.0 or float(val) != floorf(float(val)):
+			return "Ammo shares must be whole non-negative numbers"
+		var iv := int(val)
+		out[good] = iv
+		total += iv
+	if total != 100:
+		return "Ammo shares must sum to 100"
+	buildings[id]["ammo_allocation"] = out
+	return ""
+
+func set_ammo_slider(id: String, good: String, share: int) -> String:
+	if not buildings.has(id) or buildings[id].kind != "basic_munitions_facility":
+		return "Not a Basic Munitions Facility"
+	if good not in Data.AMMO_GOODS:
+		return "Unknown ammo type"
+	var target := clampi(share,0,100)
+	var rem := 100-target
+	var current := ammo_allocation(id)
+	var others: Array[String] = []
+	for g: String in Data.AMMO_GOODS:
+		if g != good:
+			others.append(g)
+	var a := others[0]
+	var b := others[1]
+	var sum_others := int(current[a])+int(current[b])
+	var va := rem/2 if sum_others <= 0 else clampi(roundi(float(rem)*float(current[a])/float(sum_others)),0,rem)
+	var vb := rem-va
+	var out := {}
+	for g: String in Data.AMMO_GOODS:
+		out[g] = target if g == good else (va if g == a else vb)
+	buildings[id]["ammo_allocation"] = out
+	return ""
+
+func ammo_rates(id: String) -> Dictionary:
+	var rates := {"ammo_bullets":0.0,"ammo_shells":0.0,"ammo_rockets":0.0}
+	if not operational(id) or buildings[id].kind != "basic_munitions_facility":
+		return rates
+	var alloc := ammo_allocation(id)
+	var defaults := {"ammo_bullets":3600.0,"ammo_shells":120.0,"ammo_rockets":240.0}
+	for good: String in Data.AMMO_GOODS:
+		rates[good] = (float(alloc[good])/100.0)*maxf(0.0,float(Data.SETTINGS.get("basic_"+good+"_per_min",defaults[good])))
+	return rates
+
+func _produce_basic_ammo(building: Dictionary, delta: float, economy) -> void:
+	var rates := ammo_rates(building.id)
+	for good: String in Data.AMMO_GOODS:
+		var rate := float(rates[good])
+		if rate <= 0.0:
+			continue
+		var room := Hauling.ammo_held_cap(good)-Hauling.held(building,good) if hauled else 100000000
+		if room <= 0:
+			continue
+		var progress_key := good+"_progress"
+		var progress := float(building.get(progress_key,0.0))+delta*rate/60.0
+		var produced := floori(progress+EPSILON)
+		if produced > 0:
+			if hauled:
+				Hauling.add_held(building,good,mini(produced,room))
+			else:
+				economy.add_stock(good,produced)
+			progress -= produced
+		building[progress_key] = maxf(0.0,progress)

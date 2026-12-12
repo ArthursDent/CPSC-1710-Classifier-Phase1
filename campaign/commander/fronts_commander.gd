@@ -38,7 +38,7 @@ const FRONTS := {
 		"mix":{"infantry":3,"bmp2":1,"bradley":2,"abrams":2,"breacher":0.5,"artillery_105":1}},
 	"air": {"name":"air","hold_works":true,"odds":2.0,"fill_while_waiting":true,"air":true,"builds":3,"miners":2,"attack_at":600.0,"push_after":60.0,"withdraw_at":0.5,
 		"jets":true,"mix":{"infantry":3,"technical":1,"apache":2,"f18":1}},
-	"turtle": {"name":"turtle","hold_works":true,"odds":2.0,"fill_while_waiting":true,"siege":true,"works":[],"garrison":[]},
+	"turtle": {"name":"turtle","keep_outposts":true,"hold_works":true,"odds":2.0,"fill_while_waiting":true,"siege":true,"works":[],"garrison":[]},
 	"infantry_rush": {"name":"infantry_rush","hold_works":true,"odds":2.0,"fill_while_waiting":true,"rush":true,"weak_lane":true,
 		"builds":3,"miners":1,"attack_at":600.0,"push_after":30.0,"withdraw_at":0.35,"mix":{"infantry":6,"technical":1}},
 	"helicopter_flank": {"name":"helicopter_flank","hold_works":true,"odds":2.0,"fill_while_waiting":true,"air":true,"transport":true,
@@ -272,7 +272,7 @@ func _observe_fronts(view: Dictionary, side: String) -> void:
 				view.waypoints["gunline:"+objective.id] = _open_ground(objective.position+back*gun_range*0.8)
 				view.waypoints["spot:"+objective.id] = _open_ground(objective.position+back*70.0)
 				# Main force station: ahead of the gun line, outside tank range. The guns follow once it is there.
-				view.waypoints["station:"+objective.id] = _open_ground(objective.position+back*100.0)
+				view.waypoints["station:"+objective.id] = _open_ground(objective.position+back*maxf(100.0,gun_range*0.8-60.0))
 			for outpost: Dictionary in view.outposts:
 				# Small ISR can observe beyond its 270-unit launch target; keep the crew behind the line.
 				view.waypoints["isr_stage:"+outpost.id] = _open_ground(outpost.position+outpost.position.direction_to(Map.hub_anchor(side))*300.0)

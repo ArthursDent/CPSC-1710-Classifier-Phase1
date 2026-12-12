@@ -200,10 +200,12 @@ func _run() -> void:
 	check(crowd.batches.has(squad[1].loadout()),"Crowd builds the machine-gun loadout")
 	var folded: ArrayMesh = crowd.mesh_for(["rifleman","machine_gun|folded",""],crowd)
 	check(folded.get_aabb() != crowd.mesh_for(["rifleman","machine_gun",""],crowd).get_aabb(),"Carried gun folds its bipod")
-	kit.destination = kit.position+Vector2(20,0)
+	check(f.submit_move(kit_id,kit.position+Vector2(20,0)),"Gunner accepts a normal movement order")
+	f.step(0.1)
 	game._sync_units(0.1)
-	check(squad[1].motion == "prone_up" and squad[1].loadout()[1] == "machine_gun|folded","Moving off gets the gunner up")
+	check(squad[1].motion == "prone_up" and squad[1].loadout()[1] == "machine_gun|folded","Actual movement gets the gunner up")
 	kit.destination = null
+	kit.route = PackedVector2Array()
 	kit.equipment = []
 	game._sync_units(0.1)
 	check(squad[1].loadout() == ["rifleman","rifle",""],"Removed equipment leaves a plain rifleman")

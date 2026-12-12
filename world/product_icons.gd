@@ -1,7 +1,6 @@
 extends RefCounted
 
-# Small procedural icons for the production menu and queue, one per product.
-# Drawn into an Image so they work without art files (and headless).
+# Paper roster model renders for catalogue entries; procedural command/resource icons.
 const SIZE := 40
 const BG := Color("#20292b")
 const EDGE := Color("#101719")
@@ -9,9 +8,13 @@ const METAL := Color("#d9e1d7")
 const SIGNAL := Color("#f2d16b")
 static var _cache := {}
 
-static func icon(product: String) -> ImageTexture:
+static func icon(product: String) -> Texture2D:
 	if not _cache.has(product):
-		_cache[product] = ImageTexture.create_from_image(_draw_action(product) if product.begins_with("ui_") else _draw(product))
+		var aliases := {"javelin_infantry":"kit_javelin","sa7_infantry":"kit_sa7","stinger_infantry":"kit_stinger", "machine_gun_infantry":"kit_machine_gun","armoured_infantry":"kit_armour"}
+		var key: String = aliases.get(product,product)
+		if key.begins_with("uas_") and key != "uas_team_medium" and key != "uas_team_large": key = "drone_"+key.trim_prefix("uas_")
+		var path := "res://assets/ui/catalogue/"+key+".png"
+		_cache[product] = load(path) if ResourceLoader.exists(path) else ImageTexture.create_from_image(_draw_action(product) if product.begins_with("ui_") else _draw(product))
 	return _cache[product]
 
 # Corner actions on the command panel (planning/hud-redesign.md).
@@ -95,6 +98,26 @@ static func _draw_resource(resource: String) -> Image:
 				_rect(image,Rect2i(int(p.x)-1,int(p.y)-1,3,3),Color("#7d8a8d"))
 				_circle(image,p,5,Color("#3f8f84"))
 			_rect(image,Rect2i(11,11,18,2),Color("#7d8a8d").darkened(0.2))
+		"ammo_bullets": # Four upright brass cartridges with copper tips.
+			for x in [5,13,21,29]:
+				_rect(image,Rect2i(x,15,5,17),Color("#f2d16b"))
+				_rect(image,Rect2i(x,30,5,3),Color("#9e7a28"))
+				_rect(image,Rect2i(x+1,10,3,5),Color("#d97a3e"))
+				_rect(image,Rect2i(x+2,7,1,3),Color("#e89a64"))
+		"ammo_shells": # Two artillery/mortar shells with nose cones and brass bands.
+			for x in [7,22]:
+				_rect(image,Rect2i(x,15,11,18),Color("#63704d"))
+				_rect(image,Rect2i(x,28,11,3),SIGNAL)
+				_rect(image,Rect2i(x+1,10,9,5),Color("#b8c2b9"))
+				_rect(image,Rect2i(x+3,5,5,5),SIGNAL)
+		"ammo_rockets": # Finned rocket warhead.
+			_rect(image,Rect2i(16,12,8,18),Color("#7d8a8d"))
+			_rect(image,Rect2i(17,7,6,5),Color("#d9573e"))
+			_rect(image,Rect2i(19,3,2,4),Color("#e87b54"))
+			_rect(image,Rect2i(16,13,8,2),SIGNAL)
+			_rect(image,Rect2i(10,24,6,8),METAL)
+			_rect(image,Rect2i(24,24,6,8),METAL)
+			_rect(image,Rect2i(17,30,6,5),Color("#f2a649"))
 	return _finish(image)
 
 static func _draw(product: String) -> Image:
@@ -489,6 +512,22 @@ static func _draw(product: String) -> Image:
 		"logistics_center":
 			_factory(image,Color("#7d7a66"))
 			for x in [6,15,24]: _rect(image,Rect2i(x,24,7,10),Color("#d4af75"))
+		"basic_munitions_facility":
+			_factory(image,Color("#6e7358"))
+			_rect(image,Rect2i(3,17,34,2),SIGNAL)
+			_rect(image,Rect2i(13,23,14,11),Color("#b88d4e"))
+			for x in [8,17,26]:
+				_rect(image,Rect2i(x,6,5,8),SIGNAL)
+				_rect(image,Rect2i(x+1,2,3,4),Color("#d9573e"))
+		"ammo_cache":
+			_rect(image,Rect2i(4,19,32,15),Color("#596642"))
+			_rect(image,Rect2i(3,17,34,3),Color("#444f32"))
+			_rect(image,Rect2i(9,19,3,15),SIGNAL)
+			_rect(image,Rect2i(28,19,3,15),SIGNAL)
+			_rect(image,Rect2i(15,24,10,4),Color("#d4a843"))
+			_rect(image,Rect2i(9,8,22,9),Color("#6b7850"))
+			_rect(image,Rect2i(8,7,24,2),Color("#4c5738"))
+			_rect(image,Rect2i(18,8,4,9),SIGNAL)
 		"embassy":
 			_rect(image,Rect2i(5,18,30,14),Color("#827b67"))
 			_rect(image,Rect2i(3,14,34,5),Color("#615b4d"))

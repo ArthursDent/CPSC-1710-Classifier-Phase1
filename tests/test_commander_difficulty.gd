@@ -6,6 +6,20 @@ const Save = preload("res://world/world_save.gd")
 var failures := 0
 var game
 
+func _artillery_escort() -> void:
+	var strategy = load("res://campaign/commander/fronts_strategy.gd").new()
+	var gun := {"id":"gun","role":"artillery","position":Vector2(0,300),"fire_range":300.0,"moving":true,"order":{"type":"attack_objective"}}
+	var escort := {"id":"escort","role":"combat","product":"infantry","position":Vector2(0,180),"hp":100.0,"max_hp":100.0,"order":{}}
+	check(strategy._screened(gun,Vector2.ZERO,[gun,escort]),"Healthy ground escort screens the artillery setup point")
+	escort.position = Vector2(200,0)
+	check(not strategy._screened(gun,Vector2.ZERO,[gun,escort]),"Distant fighter on another approach cannot screen artillery")
+	escort.position = Vector2(0,180)
+	escort.order = {"type":"withdraw"}
+	check(not strategy._screened(gun,Vector2.ZERO,[gun,escort]),"Withdrawing infantry cannot screen artillery")
+	var orders := []
+	strategy._support({"objectives":[{"id":"outpost:test","position":Vector2.ZERO}],"own":{"units":[gun]}},{},orders)
+	check(orders.size() == 1 and orders[0].type == "hold","Travelling artillery stops when its escort is lost")
+
 func check(ok: bool, message: String) -> void:
 	if not ok:
 		failures += 1
@@ -15,6 +29,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	_artillery_escort()
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	game.map_options = {"site":"blue_north","template":"fronts","red":"balanced","blue":"balanced","red_difficulty":"medium","blue_difficulty":"hard"}
 	root.add_child(game)

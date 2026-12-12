@@ -430,7 +430,7 @@ func _build_hub_links() -> void:
 		link.add_child(road)
 
 # Strike-aligned hogback ridges, cliff walls and cleaved boulders on all mountains, plus lighter
-# rocky crest spines and shoulder boulders on passable hills/ridges. Render-only: no collision.
+# rocky crest spines and shoulder boulders on passable hills/ridges. Footprints feed navigation.
 const ROCK_SPACING := 24.0 # Metres between mountain outcrop candidates.
 const SMALL_ROCK_SPACING := 18.0 # Finer spacing on 250 m Rare-Earth crags.
 const HILL_ROCK_SPACING := 18.0 # Rocky spines and shoulder boulders on passable hills and ridges.
@@ -445,6 +445,7 @@ static func _inside_mountain(m: Vector2, margin_m: float) -> bool:
 	return true
 
 func _build_rocks() -> void:
+	set_meta("rock_footprints",[])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8251127
 	var placement: Dictionary = Map.definition().placement
@@ -495,6 +496,7 @@ func _build_rocks() -> void:
 				var key := [Vector2i((m/Scenery.COVER_CHUNK).floor()),index]
 				if not chunks.has(key): chunks[key] = []
 				chunks[key].append(placed)
+				Scenery.register_rock(self,infos[index].near,placed)
 				rock_positions.append(m)
 	for key: Array in chunks:
 		Scenery.layer(self,"MountainRocks_%d_%d_%d_near" % [key[0].x,key[0].y,key[1]],infos[key[1]].near,chunks[key],Scenery.ROCK_NEAR_RANGE)
@@ -534,6 +536,7 @@ func _build_hill_rocks(infos: Array, clear: Array) -> void:
 			var key := [Vector2i((m/Scenery.COVER_CHUNK).floor()),index]
 			if not chunks.has(key): chunks[key] = []
 			chunks[key].append(placed)
+			Scenery.register_rock(self,infos[index].near,placed)
 			hill_rock_positions.append(m)
 	for key: Array in chunks:
 		Scenery.layer(self,"HillRocks_%d_%d_%d_near" % [key[0].x,key[0].y,key[1]],infos[key[1]].near,chunks[key],Scenery.ROCK_NEAR_RANGE)

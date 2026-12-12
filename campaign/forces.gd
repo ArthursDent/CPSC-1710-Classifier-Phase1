@@ -11,6 +11,40 @@ const FREIGHT_RETRY := 1.0
 func unit_economy(unit: Dictionary, fallback = null):
 	return site_economies.get(unit.get("home_site_id",""),fallback)
 
+# Same-site operators can use manufactured output from an operational UAV Factory.
+func _drone_stock_source(unit: Dictionary, good: String) -> Dictionary:
+	var bank = _bank(unit,_enemies.has(unit.id))
+	if bank != null and int(bank.stockpiles.get(good,0)) > 0: return {}
+	var side := "red" if _enemies.has(unit.id) else "blue"
+	for building: Dictionary in route_buildings(side).values():
+		if building.kind == "uav_factory" and building.get("side","blue") == side \
+				and building.get("home_site_id","") == unit.get("home_site_id","") \
+				and float(building.get("hp",0.0)) > 0.0 and float(building.get("build_remaining",0.0)) <= 0.000001 \
+				and Hauling.held(building,good) > 0:
+			return building
+	return {}
+
+func drone_stock_count(unit: Dictionary, good: String) -> int:
+	var bank = _bank(unit,_enemies.has(unit.id))
+	var total := int(bank.stockpiles.get(good,0)) if bank != null else 0
+	var side := "red" if _enemies.has(unit.id) else "blue"
+	for building: Dictionary in route_buildings(side).values():
+		if building.kind == "uav_factory" and building.get("side","blue") == side \
+				and building.get("home_site_id","") == unit.get("home_site_id","") \
+				and float(building.get("hp",0.0)) > 0.0 and float(building.get("build_remaining",0.0)) <= 0.000001:
+			total += Hauling.held(building,good)
+	return total
+
+func _take_drone_stock(unit: Dictionary, good: String, source: Dictionary) -> bool:
+	if source.is_empty(): return super._take_drone_stock(unit,good,source)
+	if Hauling.held(source,good) <= 0: return false
+	Hauling.add_held(source,good,-1)
+	return true
+
+func _refund_drone_stock(unit: Dictionary, good: String, source: Dictionary) -> void:
+	if source.is_empty(): super._refund_drone_stock(unit,good,source)
+	else: Hauling.add_held(source,good,1)
+
 func order_rail_route(id: String, plan: Dictionary, fallback_economy = null, queued := false) -> String:
 	var unit: Dictionary = controlled_units().get(id,{})
 	if unit.is_empty() or not unit.get("builder",false):
@@ -224,7 +258,7 @@ func cargo_endpoints(side := "") -> Array[Dictionary]:
 	var out := freight_endpoints(side)
 	for bid: String in route_buildings(side):
 		var b: Dictionary = route_buildings(side)[bid]
-		if Hauling.PRODUCERS.has(b.kind) or b.kind in ["embassy","uav_factory"] or not Hauling.materials(b.kind).is_empty():
+		if Hauling.PRODUCERS.has(b.kind) or b.kind in ["embassy","uav_factory","basic_munitions_facility"] or not Hauling.materials(b.kind).is_empty():
 			var ep := _building_endpoint(bid,side)
 			if not ep.is_empty(): out.append(ep)
 	return out
@@ -256,7 +290,7 @@ func _building_endpoint(building_id: String, side := "") -> Dictionary:
 # The producer, Embassy or UAV Factory whose footprint is at `point`, for a hand-ordered pickup; {} for none.
 func pickup_building_at(point: Vector2, side := "") -> Dictionary:
 	for building: Dictionary in route_buildings(side).values():
-		if (Hauling.PRODUCERS.has(building.kind) or building.kind in ["embassy","uav_factory"]) and _footprint(building).grow(2.0).has_point(point):
+		if (Hauling.PRODUCERS.has(building.kind) or building.kind in ["embassy","uav_factory","basic_munitions_facility"]) and _footprint(building).grow(2.0).has_point(point):
 			var ep := _building_endpoint(building.id,side)
 			if not ep.is_empty(): return ep
 	return {}
@@ -374,7 +408,7 @@ func _endpoint_room(ep: Dictionary, side: String, good: String) -> int:
 	if ep.kind == "building":
 		var b: Dictionary = route_buildings(side).get(ep.building_id,{})
 		if b.get("kind","") == "embassy": return 1000000
-		return maxi(0,Hauling.store_cap()-Hauling.stored(b,good)) if good in Hauling.materials(b.get("kind","")) else 0
+		return maxi(0,Hauling.target_cap(good)-Hauling.stored(b,good)) if good in Hauling.materials(b.get("kind","")) else 0
 	if ep.kind == "train":
 		return Rail.train_max_addable(rail.trains.get(ep.train_id,{}),good)
 	return 1000000
@@ -1139,6 +1173,7 @@ func _load_shuttle(unit: Dictionary, ep: Dictionary, side: String, order: Dictio
 			var building: Dictionary = route_buildings(side).get(ep.building_id,{})
 			if Hauling.PRODUCERS.has(building.get("kind","")): source_goods = [Hauling.PRODUCERS[building.kind]]
 			elif building.get("kind","") == "uav_factory": source_goods = Rail.UAV_GOODS
+			elif building.get("kind","") == "basic_munitions_facility": source_goods = ProductionData.AMMO_GOODS
 		for good: String in source_goods:
 			if Rail.max_addable(unit.freight,good) > 0 and _endpoint_room(dest,side,good) > int(unit.freight.get(good,0)): ready = false
 	else:

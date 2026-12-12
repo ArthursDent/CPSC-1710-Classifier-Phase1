@@ -72,7 +72,8 @@ func decide(forces, production = null, economy = null) -> Array:
 			_last[unit.id] = "attack:"+nearest.id
 		var reach: float = forces.direct_reach(unit)
 		if unit.position.distance_to(nearest.position) > reach and unit.destination == null:
-			orders.append({"type":"move","unit":unit.id,"point":nearest.position+nearest.position.direction_to(unit.position)*reach*0.8})
+			orders.append({"type":"move","unit":unit.id,"point":nearest.position+nearest.position.direction_to(unit.position)*reach*0.8,
+				"attack_target":nearest.id})
 	return orders
 
 # Carry out one blue order (live or replayed). Returns an error text or "".
@@ -90,5 +91,12 @@ static func apply(order: Dictionary, forces, production = null, economy = null) 
 			var point: Variant = order.point
 			if typeof(point) == TYPE_ARRAY:
 				point = Vector2(point[0],point[1])
-			return "" if forces.submit_move(order.unit,point) else "No route"
+			if not forces.submit_move(order.unit,point): return "No route"
+			# Closing to fire is a tactical attack, unlike an ordinary player Move.
+			# submit_move clears the previous attack, so restore this recorded intent.
+			if order.has("attack_target"):
+				var unit: Dictionary = forces._units[order.unit]
+				unit["focus"] = order.attack_target
+				unit["attack_move"] = true
+			return ""
 	return "Unknown blue order"

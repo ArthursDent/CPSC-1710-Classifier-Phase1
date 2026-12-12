@@ -292,6 +292,9 @@ func _test_building_logistics_upgrade() -> void:
 		"Crowded L1 bay reports bay busy traffic status")
 
 func _initialize() -> void:
+	_test_three_section_work()
+	_test_factory_launch_and_half_output()
+	_test_manual_haul_reservations()
 	_test_road_and_offroad_speeds()
 	_test_road_cell_congestion_and_twin_lanes()
 	_test_bay_congestion()
@@ -382,3 +385,82 @@ func _test_planned_shuttles() -> void:
 	f.order_freight_shuttle(id,"building:"+chip_source,"building:"+foundry,[{"good":"semiconductor_chips","amount":10}],null,{"loading":"full"})
 	f._step_freight(Forces.Rail.cargo_handling_seconds())
 	check(truck.freight.get("semiconductor_chips",0) == 5 and truck.freight_order.phase == "move_unload","Full loading accounts for other cargo already occupying capacity")
+
+func _test_three_section_work() -> void:
+	var at := _find_open_origin()
+	for kind: String in ["road","trench","minefield"]:
+		var f := _new_forces()
+		var bank := Economy.new()
+		bank.gold = 5000.0
+		var start := Battlefield.fine_key(at)
+		var builder := f.add_product("bulldozer",Battlefield.key_center(start)+Vector2(0,-8))
+		var gold := bank.gold
+		check(f.order_line(kind,builder,start,start+Vector2i(5,0),bank) == "","Six %s sections ordered normally" % kind)
+		check(f.work_sites.size() == 6 and bank.gold < gold,"All six sections are reserved and paid on order")
+		var paid := bank.gold
+		f._units[builder].destination = null
+		f._units[builder].route = PackedVector2Array()
+		var remaining: Dictionary = {}
+		for cell: Vector2i in f.work_sites: remaining[cell] = f.work_sites[cell].remaining
+		f.step(0.1)
+		var worked := 0
+		for cell: Vector2i in f.work_sites:
+			if f.work_sites[cell].remaining < remaining[cell]: worked += 1
+		check(worked == 3,"One stopped builder advances exactly three %s sections per normal tick (%d)" % [kind,worked])
+		check(bank.gold == paid,"Construction ticks do not change prepaid gold")
+		Battlefield.road_cells.clear()
+	var oil := OilNetwork.new(42)
+	oil.sites.clear()
+	var base := OilNetwork.cell(at)
+	for i in 6: oil.sites[base+Vector2i(i,0)] = {"remaining":1.0,"attended":false}
+	oil.step_construction(0.5,[OilNetwork.centre(base)] as Array[Vector2],Forces.WORK_REACH)
+	check(oil.sites.values().filter(func(s): return s.attended).size() == 3,"Pipeline advances only three nearby sections")
+	oil.step_construction(0.5,[OilNetwork.centre(base)] as Array[Vector2],Forces.WORK_REACH)
+	check(oil.pipes.size() == 3 and oil.sites.size() == 3,"Only first pipeline batch completes at its normal duration")
+	OilNetwork.Field.sync_pipes({})
+
+func _test_factory_launch_and_half_output() -> void:
+	var f := _new_forces()
+	var e := Economy.new()
+	f.set_drone_economy(e)
+	var p := Production.new()
+	p.hauled = true
+	var factory := p.add_building("uav_factory",Vector2(300,300),true)
+	p.set_uav_allocation(factory,"isr",{"small":10})
+	p.set_uav_allocation(factory,"attack",{})
+	p.step(11.9,null,e)
+	check(Forces.Hauling.held(p.buildings[factory],"uas_small_isr") == 0,"Halved nominal 10/min output waits twelve seconds")
+	p.step(0.1,null,e)
+	check(Forces.Hauling.held(p.buildings[factory],"uas_small_isr") == 1,"Halved output manufactures exactly one UAV after twelve seconds")
+	f.set_world_buildings(p.buildings)
+	var operator := f.add_product("drone_infantry",Vector2(320,300))
+	p.buildings[factory].build_remaining = 1.0
+	check(f.launch_error(operator,"isr") != "","Incomplete factory cannot supply a UAV")
+	p.buildings[factory].build_remaining = 0.0
+	p.buildings[factory]["home_site_id"] = "other"
+	check(f.launch_error(operator,"isr") != "","Another site's UAV output cannot be consumed")
+	p.buildings[factory]["home_site_id"] = ""
+	check(f.launch_error(operator,"isr") == "","Completed same-site factory unlocks launch without hauling")
+	var drone := f.launch_drone(operator,"isr")
+	check(drone != "" and Forces.Hauling.held(p.buildings[factory],"uas_small_isr") == 0 and e.stockpiles.uas_small_isr == 0,"Launch consumes exactly one eligible held UAV")
+	if drone != "": f._land(f._units[drone],true)
+	check(e.stockpiles.uas_small_isr == 1,"Recovered factory UAV returns to the site's shared stock")
+
+func _test_manual_haul_reservations() -> void:
+	var f := _new_forces()
+	var e := Economy.new()
+	e.stockpiles.steel = 10
+	var p := Production.new()
+	var dst := p.add_building("vehicle_factory",Vector2(300,300),true)
+	var building: Dictionary = p.buildings[dst]
+	var center := "site:home"
+	var manual := {"freight_order":{"source":center,"dest":"building:"+dst,"phase":"move_load","manifest":[{"good":"steel","amount":10}]},"freight":{}}
+	var jobs := Forces.Hauling._jobs(f,[building],[manual],e,Vector2(280,300),center,{})
+	check(jobs.is_empty(),"Manual delivery reserves both center stock and factory shortfall against automatic duplicate jobs")
+	manual.freight_order.phase = "move_unload"
+	manual.freight = {"steel":10}
+	jobs = Forces.Hauling._jobs(f,[building],[manual],e,Vector2(280,300),center,{})
+	check(jobs.is_empty(),"Manual cargo already in transit still reserves the destination's free storage")
+	manual.freight_order.dest = center
+	jobs = Forces.Hauling._jobs(f,[building],[manual],e,Vector2(280,300),center,{})
+	check(not jobs.is_empty(),"Cargo returning to the center does not reserve unrelated factory storage")

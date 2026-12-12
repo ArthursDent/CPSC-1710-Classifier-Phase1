@@ -8,6 +8,7 @@ const MOVE := Color("#69dfd0")
 const ATTACK := Color("#ff8270")
 const EDGE := Color("#101719")
 const ActionBars = preload("res://world/action_bars.gd")
+const Training = preload("res://campaign/training.gd")
 const BAR := Vector2(28,4)
 var bars: Array[Dictionary] = [] # Loading bars over the player's own timed actions.
 var areas: Array[Rect2] = [] # ISR search rectangles: the one being dragged, and those of the selection.
@@ -15,6 +16,8 @@ var world
 var selections: Array[Dictionary] = []
 var movements: Array[Dictionary] = []
 var targets: Array[Dictionary] = []
+var attacks: Array[Dictionary] = []
+var experience: Array[Dictionary] = []
 var route_cache := {}
 var recent := {}
 var route_rebuilds := 0
@@ -31,6 +34,8 @@ func sync() -> void:
 	selections.clear()
 	movements.clear()
 	targets.clear()
+	attacks.clear()
+	experience.clear()
 	bars.clear()
 	areas.clear()
 	visible = not world.spectator_mode
@@ -75,6 +80,24 @@ func sync() -> void:
 			_remember(key,id)
 			var lift: float = world.DRONE_HEIGHT if target.get("kind","") == "large_drone" and not target.get("landed",false) else 1.5
 			targets.append({"id":id,"at":world.ground(target.position,lift),"key":key})
+		# Attack orders connect each selected formation to its observed target.
+		for selected: Dictionary in selections:
+			var focus_id: String = world.attack_target_of(world.player_units()[selected.id])
+			for target: Dictionary in targets:
+				if target.id == focus_id:
+					attacks.append({"id":selected.id,"target":focus_id,"from":selected.at,"to":target.at})
+		if world.altitude < world.MODEL_CUTOFF:
+			var rosters := [world.player_units(),world.forces._enemies if world.player_side() == "blue" else world.forces._units]
+			for side in rosters.size():
+				var roster: Dictionary = rosters[side]
+				for unit: Dictionary in roster.values():
+					if unit.get("hp",0.0) <= 0.0 or not world.forces.Combat.has_level(unit): continue
+					if side == 1 and not world.forces._visible.has(unit.id): continue
+					var combat: int = world.forces.Combat.unit_level(unit)
+					var training := training_level(unit)
+					# Keep unselected recruits quiet; show earned levels and selected units.
+					if combat == 1 and training <= 1 and not world.is_selected(unit.id): continue
+					experience.append({"id":unit.id,"at":world.ground(unit.position,6.0),"combat":combat,"training":training})
 	if visible and world.altitude < world.MODEL_CUTOFF: bars = ActionBars.collect(world)
 	for id: String in route_cache.keys():
 		if not keep.has(id): route_cache.erase(id)
@@ -90,7 +113,12 @@ func _remember(key: String, value: Variant) -> void:
 
 func _process(_delta: float) -> void:
 	# Projection follows the camera even while the simulation is paused.
-	if visible and (not selections.is_empty() or not targets.is_empty() or not bars.is_empty() or not areas.is_empty()): queue_redraw()
+	if visible and (not selections.is_empty() or not targets.is_empty() or not bars.is_empty() or not areas.is_empty() or not experience.is_empty()): queue_redraw()
+
+static func training_level(unit: Dictionary) -> int:
+	if unit.get("variant","") not in Training.PRODUCTS: return 0
+	var per_extra: float = Training.setting("training_bonus_per_extra",0.1)
+	return clampi(1+floori(float(unit.get("training",0.0))/maxf(0.000001,per_extra)+0.00001),1,3)
 
 func _screen(at: Vector3) -> Variant:
 	if world.camera.is_position_behind(at): return null
@@ -124,6 +152,27 @@ func _draw_area(area: Rect2) -> void:
 
 func _draw() -> void:
 	for area: Rect2 in areas: _draw_area(area)
+	for attack: Dictionary in attacks:
+		var a: Variant = _screen(attack.from)
+		var b: Variant = _screen(attack.to)
+		if a == null or b == null or a.distance_to(b) < 1.0: continue
+		_line(a,b,Color(ATTACK,0.9),2.0)
+		var direction: Vector2 = (b-a).normalized()
+		for side: float in [-1.0,1.0]:
+			_line(b,b-direction.rotated(side*0.5)*10.0,ATTACK,2.0)
+	for badge: Dictionary in experience:
+		var at: Variant = _screen(badge.at)
+		if at == null: continue
+		var font := get_theme_default_font()
+		var point: Vector2 = at+Vector2(-18,26)
+		var combat_text := "C%d" % badge.combat
+		draw_string_outline(font,point,combat_text,HORIZONTAL_ALIGNMENT_LEFT,-1,12,4,EDGE)
+		draw_string(font,point,combat_text,HORIZONTAL_ALIGNMENT_LEFT,-1,12,GOLD)
+		if badge.training > 0:
+			var training_text := "T%d" % badge.training
+			point.x += 24
+			draw_string_outline(font,point,training_text,HORIZONTAL_ALIGNMENT_LEFT,-1,12,4,EDGE)
+			draw_string(font,point,training_text,HORIZONTAL_ALIGNMENT_LEFT,-1,12,MOVE)
 	for movement: Dictionary in movements:
 		var previous: Variant = _screen(movement.start)
 		for point: Vector3 in movement.points:

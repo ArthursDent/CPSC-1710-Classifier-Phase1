@@ -63,7 +63,7 @@ func run() -> void:
 	fits("Barracks")
 	check(not view.detail.text.contains("Click a card") and view.decommission_button.visible and view.decommission_button.size.x <= 30.0,"Recruit instructions are gone and Decommission is a corner icon")
 	var card: Button = view.product_buttons.infantry
-	check(card.size.x <= 64.0 and card.size.y <= 60.0 and card.tooltip_text.begins_with("Infantry"),"Recruit cards are small and named on hover: %s" % card.size)
+	check(card.size.x <= 64.0 and card.size.y <= 64.0 and card.tooltip_text.begins_with("Infantry"),"Recruit cards fit a 24px model portrait and are named on hover: %s" % card.size)
 	check(view.queue_slots.size() == 5 and view.queue_slots[0].size.x <= 42.0 and view.queue_slots[0].tooltip_text.contains("Infantry"),"The queue is five small squares")
 	game.economy.gold = 0.0
 	await settle()

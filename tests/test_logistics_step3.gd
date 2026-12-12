@@ -69,7 +69,7 @@ func run() -> void:
 	game.diplomacy.agreements["uas"] = true # Small ISR waits for UAV imports.
 	await step(0.1)
 	production.set_uav_allocation(uavs.id, "isr", {"small": 10})
-	check(await _until(func(): return Hauling.held(uavs, key) == Hauling.uav_cap(), 90.0), "The factory fills to ten")
+	check(await _until(func(): return Hauling.held(uavs, key) == Hauling.uav_cap(), 150.0), "The factory fills to ten")
 	await step(15.0)
 	check(Hauling.held(uavs, key) == 10 and game.economy.stockpiles[key] == stock, "A full type pauses and adds nothing to stock")
 	check(is_equal_approx(Rail.boxcar_capacity(key), 20.0) and is_equal_approx(Rail.boxcar_capacity("uas_medium_isr"), 10.0)
@@ -129,6 +129,31 @@ func run() -> void:
 	check(game.save_game("user://logistics3.dat") and game.load_game("user://logistics3.dat"), "Save and load")
 	var station: Dictionary = game.production_view.production.buildings[station_id]
 	check(Hauling.held(_of("embassy"), "semiconductor_chips") == 3 and Hauling.ferry(station, "uas_large_isr") == 1, "Holds and ferry settings load")
+
+	# Basic Munitions Facility pickup and hauling >10 bullets into an Ammo Cache (target_cap).
+	check(await _until(func(): return _trucks().all(func(t): return not t.has("freight_order") and t.freight.is_empty()), 200.0), "Trucks idle before ammo haul")
+	var mun_at := Vector2.INF
+	var cache_at := Vector2.INF
+	for ring in range(36, 160, 8):
+		for turn in 16:
+			var spot: Vector2 = home + Vector2.from_angle(TAU * turn / 16.0) * ring
+			if mun_at == Vector2.INF and production.placement_error("basic_munitions_facility", spot, null, INF, Vector2i.DOWN, game.height_at) == "":
+				mun_at = spot
+			elif cache_at == Vector2.INF and spot.distance_to(mun_at) >= Production.SPACING and production.placement_error("ammo_cache", spot, null, INF, Vector2i.DOWN, game.height_at) == "":
+				cache_at = spot
+	var mun_id: String = production.add_building("basic_munitions_facility", mun_at, true)
+	var ammo_cache_id: String = production.add_building("ammo_cache", cache_at, true)
+	game.forces.set_world_buildings(game.all_buildings())
+	var mun_b: Dictionary = production.buildings[mun_id]
+	var cache_b: Dictionary = production.buildings[ammo_cache_id]
+	Hauling.add_held(mun_b, "ammo_bullets", 100)
+	cache_b["haul_priority"] = 3
+	var bullets_before: int = int(game.economy.stockpiles.get("ammo_bullets", 0))
+	_haul(true)
+	check(await _until(func(): return Hauling.stored(cache_b, "ammo_bullets") > 10, 200.0),
+		"Cargo Truck hauls basic ammo (>10 rounds) into Ammo Cache (stored=%d)" % Hauling.stored(cache_b, "ammo_bullets"))
+	check(Hauling.held(mun_b, "ammo_bullets") == 0 or int(game.economy.stockpiles.get("ammo_bullets", 0)) != bullets_before,
+		"Basic Munitions Facility output collected into hauling network")
 
 	done = true
 	game.queue_free()

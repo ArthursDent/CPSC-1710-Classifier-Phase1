@@ -192,6 +192,10 @@ func _run() -> void:
 	check(f.start_fall_back(reds,rally) == "","Red can start the drill")
 	var red_drill: Dictionary = f.retro_drills[0] if not f.retro_drills.is_empty() else {}
 	check(f.shell_effects.size() == 2 and reds.filter(func(id): return f._enemies[id].has("smoke_used")).size() == 2,"Red's covering half throws smoke at the Blue pursuer")
+	# Smoke correctly conceals the pursuer. Test visible covering fire separately
+	# after proving smoke was thrown; do not require aimed shots through opaque smoke.
+	f.shell_effects.clear()
+	f._update_observations()
 	var thrower: Array = reds.filter(func(id): return f._enemies[id].has("smoke_used"))
 	var red_squad: Dictionary = f._enemies[thrower[0]] if not thrower.is_empty() else {}
 	for i in 4000:

@@ -66,6 +66,8 @@ static func _units(world, bars: Array[Dictionary]) -> void:
 			done = float(unit.mining.load)/world.mining.CAPACITY
 		elif unit.get("aircraft",false) and unit.get("landed",false) and unit.has("rearm") and unit.get("ammo") != unit.get("ammo_max"):
 			done = float(unit.rearm)/maxf(0.1,float(Data.SETTINGS.get("aircraft_rearm_seconds",10.0)))
+		elif unit.get("ammo_reloading",false):
+			done = float(unit.get("ammo_reload_done",0.0))
 		if done >= 0.0:
 			_add(bars,world,"unit:"+id,unit.position,5.0,done)
 

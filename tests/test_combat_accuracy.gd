@@ -139,6 +139,9 @@ func _suppression() -> void:
 	check(is_equal_approx(Combat.penalty(squad),0.5),"Suppression 50 is a 50% accuracy and speed penalty")
 	# Movement slows by the same penalty.
 	var start: Vector2 = squad.position
+	# Measure suppression's movement penalty with return fire disabled.
+	squad["unarmed"] = true
+	squad.erase("halt_s")
 	f._assign_route(squad,start+Vector2(0,-40))
 	f.step(1.0)
 	var moved: float = squad.position.distance_to(start)
@@ -253,6 +256,7 @@ func _world() -> void:
 
 func _run() -> void:
 	Combat.MAX_RANGE_ACCURACY = 1.0 # These measure the other factors; distance has test_distance_accuracy.
+	_stopped_fire_and_stale_targets()
 	_accuracy()
 	_suppression()
 	_visuals()
@@ -260,3 +264,39 @@ func _run() -> void:
 	if failures == 0:
 		print("PASS: accuracy (open, forest, moving, building, bunker, level, training, suppressed), building blocking, suppression build/cap/slowdown/recovery and profiles, one tracer per projectile, save round trip")
 	quit(1 if failures else 0)
+
+func _stopped_fire_and_stale_targets() -> void:
+	for product: String in ["infantry","technical","abrams"]:
+		var f := theatre_forces()
+		var shooter: Dictionary = f._units[f.add_product(product,Vector2(300,270))]
+		var id := f.add_enemy_product("infantry",Vector2(310,270))
+		var target: Dictionary = f._enemies[id]
+		target["unarmed"] = true
+		f._assign_route(shooter,Vector2(350,270))
+		f._update_observations()
+		check(f.submit_attack(shooter.id,id) == "","Explicit target selected for %s" % product)
+		f.step(1.0/30.0)
+		check(int(shooter.get("volleys",0)) > 0,"Normal combat entry fires %s" % product)
+		var at: Vector2 = shooter.position
+		f.step(1.0/30.0)
+		check(shooter.position == at and shooter.destination != null,"Direct fire halts %s while retaining its route" % product)
+		var fired := int(shooter.get("volleys",0))
+		check(f.submit_move(shooter.id,at+Vector2(-20,0)),"Normal Move accepted out of %s combat" % product)
+		f.step(0.2)
+		check(shooter.position != at and int(shooter.get("volleys",0)) == fired,"Normal Move leaves combat immediately without sliding fire for %s" % product)
+		check(f.submit_attack(shooter.id,id) == "","A new attack overrides the moving fire hold for %s" % product)
+		for tick in 90:
+			if int(shooter.get("volleys",0)) > fired: break
+			f.step(1.0/30.0)
+		at = shooter.position
+		f.step(1.0/30.0)
+		check(int(shooter.get("volleys",0)) > fired and shooter.position == at,"Explicit attack resumes stationary fire for %s" % product)
+		f.shots.clear()
+		f.rounds.clear()
+		f._enemies.erase(id)
+		f._fire(shooter,target,"blue",1.0)
+		check(f.shots.is_empty() and f.rounds.is_empty(),"Removed target cannot generate %s shots" % product)
+		target.hp = 0.0
+		f._enemies[id] = target
+		f._fire(shooter,target,"blue",1.0)
+		check(f.shots.is_empty() and f.rounds.is_empty() and not f._can_engage(shooter,target,100.0),"Dead target cannot generate %s shots" % product)

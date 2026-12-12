@@ -234,13 +234,17 @@ func remove(at: Vector2i) -> void:
 		revision += 1
 		if built: Field.sync_pipes(pipes)
 
-# Every waiting section within `reach` of a standing Bulldozer is worked at once, as roads and track are.
+# A standing Bulldozer advances at most three nearby sections at once.
 func step_construction(delta: float, builders: Array[Vector2], reach: float) -> void:
 	var built := false
+	var attending := {}
+	for from: Vector2 in builders:
+		var nearby: Array = sites.keys().filter(func(at): return from.distance_to(centre(at)) <= reach)
+		nearby.sort_custom(func(a,b): return from.distance_squared_to(centre(a)) < from.distance_squared_to(centre(b)))
+		for at: Vector2i in nearby.slice(0,3): attending[at] = true
 	for at: Vector2i in sites.keys():
 		var site: Dictionary = sites[at]
-		var point := centre(at)
-		site.attended = builders.any(func(from: Vector2) -> bool: return from.distance_to(point) <= reach)
+		site.attended = attending.has(at)
 		if not site.attended: continue
 		site.remaining = maxf(0.0,float(site.remaining)-delta)
 		if site.remaining <= 0.000001:

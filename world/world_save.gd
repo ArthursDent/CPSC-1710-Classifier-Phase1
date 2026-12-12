@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 149 # Airstrip, C-130 and Paratroopers research; no migration.
+const VERSION := 150 # Basic ammunition system, Basic Munitions Facility and Ammo Caches; no migration.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces

@@ -220,8 +220,11 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 	orders.append_array(_air(observation,by_id,garrisoned,notes))
 	orders.append_array(_expand(observation,by_id,garrisoned,notes))
 	# Scout once before committing, as soon as there is a fighter to send.
-	if phase == "start" and not combat.is_empty():
-		var found := _scout_pick(combat)
+	# keep_outposts: no ground scout before the push time, so the outpost armies stay put (Fronts' home is the staging outpost).
+	var hold_posts: bool = personality.get("keep_outposts",false) and float(observation.time) < float(personality.get("push_after",0.0))
+	var scout_pool := [] if hold_posts else combat
+	if phase == "start" and not scout_pool.is_empty():
+		var found := _scout_pick(scout_pool)
 		if not found.is_empty():
 			scout = found.id
 			orders.append({"type":"scout_area","units":[scout],"target":_objective(observation)})

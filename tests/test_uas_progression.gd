@@ -26,8 +26,11 @@ func _run() -> void:
 	var production := Production.new()
 	var factory := production.add_building("uav_factory",Vector2(300,300),true)
 	production.step(60.0,null,economy)
+	check(economy.stockpiles.uas_small_isr == 2 and economy.stockpiles.uas_small_attack == 5,
+		"Half-rate pools complete 2 Small ISR and 5 Small Attack UAVs in the first minute")
+	production.step(60.0,null,economy)
 	check(economy.stockpiles.uas_small_isr == 5 and economy.stockpiles.uas_small_attack == 10,
-		"Default pools produce 5 Small ISR and 10 Small Attack UAVs per minute")
+		"Fractional progress is retained: 5 Small ISR and 10 Small Attack UAVs in two minutes")
 
 	check(production.upgrade_error(factory,economy.gold) == "" and production.upgrade(factory,economy),
 		"A level-1 factory can start the Medium unlock")

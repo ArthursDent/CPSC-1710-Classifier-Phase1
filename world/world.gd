@@ -54,7 +54,8 @@ const SYMBOL_FADE := Vector2(450.0,1100.0)
 const MODEL_CUTOFF := 1400.0
 const GLYPH_MIN := 250.0 # Fronts spectator: role glyphs from here up to MODEL_CUTOFF; plain models below.
 const FAR_MEMBERS := 4 # Figures drawn per rifle company from FAR_ALTITUDE up; the rest are hidden and not posed.
-const FAR_ALTITUDE := 340.0 # Camera height of the far view (a rifleman is ~6 px tall).
+const FAR_ALTITUDE := 400.0 # All 12 soldiers remain visible at camera height 375.
+var infantry_lod_altitude := FAR_ALTITUDE # Benchmark override; normal play uses FAR_ALTITUDE.
 const HUD_PERIOD := 0.1 # Seconds between refreshes of the treasury/oil/HUD text while the game runs.
 const IDLE_VISIT := 0.1 # Seconds between animation visits to a settled, idle, non-firing company.
 const STILL_SETTLE := 4.0 # Seconds unchanged before a still vehicle is done traversing, recoiling and easing.
@@ -356,6 +357,7 @@ func _ready() -> void:
 		economy.population = float(ProductionView.Data.SETTINGS.population_start)
 		economy.working_age = float(ProductionView.Data.SETTINGS.population_working_start)
 		economy.stockpiles.fuel = Fuel.STARTING_FUEL
+		Economy.seed_starting_ammo(economy)
 		for post: Dictionary in GARRISONS:
 			var at := World.to_theatre(post.district,post.pos)
 			if post.bunker:
@@ -497,7 +499,9 @@ func start_commander_test(settings: Dictionary = {}, record := true) -> void:
 	p.oil.prepare_base(p,ProductionView.Production.OUTPOST)
 	commander.red_production.oil.prepare_base(commander.red_production,Vector2(900,300))
 	economy.stockpiles.fuel = Fuel.STARTING_FUEL
+	Economy.seed_starting_ammo(economy)
 	commander.red_economy.stockpiles.fuel = Fuel.STARTING_FUEL
+	Economy.seed_starting_ammo(commander.red_economy)
 	forces.set_world_buildings(p.buildings)
 	commander._red_ids = commander._red_units().keys()
 	commander._start_counts = {"red":commander._red_ids.size(),"blue":player_units().size(),
@@ -1065,11 +1069,14 @@ func _build_stock_panel(Minimap) -> void:
 	panel.offset_top = -Minimap.MARGIN-Minimap.SIZE-6.0 # Same height as the minimap frame.
 	hud.add_child(panel)
 	var items := [["steel","Steel","Steel"],["chips","Chips","Semiconductor Chips"],["munitions","Munitions","Advanced Munitions"],
-		["drones","UAV stock","UAVs in stock (all six size/role stocks)"]]
+		["drones","UAV stock","UAVs in stock (all six size/role stocks)"],
+		["ammo_bullets","Bullets","Bullets (basic small-arms & gun ammunition)"],
+		["ammo_shells","Shells","Shells (mortar & artillery ammunition)"],
+		["ammo_rockets","Rockets","Rockets (anti-armor & vehicle rocket ammunition)"]]
 	for i in items.size():
 		var cell := Control.new()
-		cell.position = Vector2(8,6+i*42)
-		cell.size = Vector2(STOCK_PANEL_WIDTH-24.0,40)
+		cell.position = Vector2(8,3+i*25)
+		cell.size = Vector2(STOCK_PANEL_WIDTH-24.0,23)
 		cell.tooltip_text = items[i][2]
 		panel.add_child(cell)
 		var row := Panel.new()
@@ -1083,28 +1090,30 @@ func _build_stock_panel(Minimap) -> void:
 		cell.add_child(row)
 		var name_label := Label.new()
 		name_label.name = "Name"
-		name_label.add_theme_font_size_override("font_size",11)
+		name_label.add_theme_font_size_override("font_size",10)
 		name_label.text = items[i][1]
-		name_label.position = Vector2(32,2)
-		name_label.size = Vector2(cell.size.x-34,14)
+		name_label.position = Vector2(24,2)
+		name_label.size = Vector2(cell.size.x-26,19)
+		name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		name_label.modulate = Color("#b9c6b8")
 		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.add_child(name_label)
-		name_label.size = Vector2(cell.size.x-34,16) # Refit after the inherited theme resolves.
+		name_label.size = Vector2(cell.size.x-26,19) # Refit after the inherited theme resolves.
 		var icon := TextureRect.new()
 		icon.texture = ProductIcons.resource_icon(items[i][0])
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE # Before the size, or the 40 px texture keeps its own size.
 		icon.stretch_mode = TextureRect.STRETCH_SCALE
-		icon.position = Vector2(3,8)
-		icon.size = Vector2(24,24)
+		icon.position = Vector2(2,2)
+		icon.size = Vector2(19,19)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.add_child(icon)
 		var count := Label.new()
-		count.position = Vector2(32,14)
-		count.size = Vector2(STOCK_PANEL_WIDTH-24.0-34.0,24)
-		count.add_theme_font_size_override("font_size",18)
+		count.position = Vector2(24,2)
+		count.size = Vector2(cell.size.x-26,19)
+		count.add_theme_font_size_override("font_size",13)
 		count.add_theme_color_override("font_color",Color("#e5e8df"))
 		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		count.text = "0"
 		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.add_child(count)
@@ -1173,6 +1182,13 @@ func hover_text(unit: Dictionary) -> String:
 	if unit.kind != "large_drone":
 		var cover: String = forces.cover_of(unit)
 		facts.append("Cover: %s" % ("Open" if cover in ["","Open"] else cover))
+	if Combat.has_level(unit): facts.append("C%d combat level" % Combat.unit_level(unit))
+	var trained: int = BattlefieldFeedback.training_level(unit)
+	if trained > 0: facts.append("T%d training level (+%d%%)" % [trained,roundi(float(unit.get("training",0.0))*100.0)])
+	if forces.has_method("ammo_summary"):
+		var ammo_text: String = forces.ammo_summary(unit)
+		if ammo_text != "":
+			facts.append(ammo_text)
 	if not facts.is_empty(): lines.append(" · ".join(facts))
 	if Combat.tunnel_vision(unit):
 		lines.append("Personal vision: %d° toward strongest fire; active shooters visible" % roundi(Combat.vision_degrees(unit)))
@@ -1452,7 +1468,12 @@ func _player_symbol_text(unit: Dictionary, chosen: bool, show_models: bool) -> S
 	var cdr := ""
 	if led:
 		cdr = " ◆CDR %d%s" % [int(unit.commander.kills)," ▸"+Formations.TAGS[unit.commander.script] if Formations.TAGS.has(unit.commander.get("script","")) else ""] if (show_models or chosen) else " ◆CDR"
-	return "▮ %s%s" % [label_id,cdr]
+	var ammo_tag := ""
+	if forces.has_method("out_of_ammo") and forces.out_of_ammo(unit):
+		ammo_tag = " · NO AMMO"
+	elif forces.has_method("low_ammo") and forces.low_ammo(unit):
+		ammo_tag = " · LOW AMMO"
+	return "▮ %s%s%s" % [label_id,cdr,ammo_tag]
 
 # A unit's role as one glyph, from the selection categories (first match). Cached: a unit never changes role.
 const ROLE_GLYPHS := [["aviation","✈"],["artillery","●"],["drones","◆"],["infantry","✕"],["armor","⬭"],["dozers","▬"]]
@@ -1564,6 +1585,8 @@ func _create_view(unit: Dictionary, hostile := false, neutral := false) -> Dicti
 			drone.addons = _drone_addons(unit)
 		group.add_child(member)
 		members.append(member)
+		# Restored/spawned models start at the current shot count; old volleys are not new fire.
+		_resume_member(member.get_child(0),World.to_metres(unit.position),int(unit.get("volleys",0)),null)
 	var ring := MeshInstance3D.new()
 	var torus := TorusMesh.new()
 	torus.inner_radius = _unit_visual_radius(unit)
@@ -1581,7 +1604,14 @@ func _create_view(unit: Dictionary, hostile := false, neutral := false) -> Dicti
 	remove_child(marker)
 	group.add_child(marker)
 	marker.visible = false
-	var view := {"group":group,"members":members,"symbol":symbol,"ring":ring,"suppression":marker}
+	var ammo_badge: Label3D = null
+	if not hostile and not neutral and not unit.get("structure",false):
+		ammo_badge = _label("",Vector3(0,SUPPRESSION_MARKER_HEIGHT+2.5,0),32,Color("#f2d16b"))
+		ammo_badge.name = "AmmoBadge"
+		remove_child(ammo_badge)
+		group.add_child(ammo_badge)
+		ammo_badge.visible = false
+	var view := {"group":group,"members":members,"symbol":symbol,"ring":ring,"suppression":marker,"ammo_badge":ammo_badge}
 	if unit.has("artillery") and str(unit.get("variant","")).begins_with("mortar_"):
 		var mortar: Node3D = load("res://assets/models/infantry/%smm.glb" % unit.variant).instantiate()
 		mortar.name = "Mortar"
@@ -1645,6 +1675,19 @@ func _sync_commander_badge(view: Dictionary, wanted: bool) -> void:
 		view["badge"] = badge
 	badge.visible = wanted
 	if wanted: badge.position = view.symbol.position
+
+func _sync_ammo_badge(view: Dictionary, unit: Dictionary) -> void:
+	var badge: Label3D = view.get("ammo_badge")
+	if badge == null:
+		return
+	var out: bool = forces.has_method("out_of_ammo") and forces.out_of_ammo(unit)
+	var low: bool = not out and forces.has_method("low_ammo") and forces.low_ammo(unit)
+	badge.visible = out or low
+	if badge.visible:
+		var text := "NO AMMO" if out else "LOW AMMO"
+		var tint := Color("#ff6b5a") if out else Color("#f2d16b")
+		if badge.text != text: badge.text = text
+		if badge.modulate != tint: badge.modulate = tint
 
 const BODY_SECONDS := 10.0 # A fallen soldier lies this long, then sinks into the ground.
 const BODY_SINK := 1.5
@@ -1760,6 +1803,12 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 	# Symbols and formation origins remain live at every zoom. Detailed meshes,
 	# terrain draping and manual animation only update while models can be seen.
 	var at := World.to_metres(unit.position)
+	# A destination survives a combat halt. Animate only actual ground displacement.
+	var previous_at: Vector2 = view.get("motion_at",at)
+	var moving: bool = delta > 0.0 and not view.get("detail_dirty",false) and at.distance_squared_to(previous_at) > 0.000001
+	var motion_changed: bool = moving != bool(view.get("moving",false))
+	view["motion_at"] = at
+	view["moving"] = moving
 	if unit.get("helicopter",false):
 		for passenger: Dictionary in unit.get("cargo",[]):
 			if Forces.is_vehicle_payload(passenger): continue
@@ -1803,9 +1852,9 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		view.erase("pose_at")
 		view.erase("far_signature")
 	# Far view: a rifle company whose visible state is unchanged needs no pose work at all.
-	if unit.kind == "rifle" and altitude >= FAR_ALTITUDE and not resuming and delta > 0.0 and not para and rope.is_empty():
+	if unit.kind == "rifle" and altitude >= infantry_lod_altitude and not resuming and delta > 0.0 and not para and rope.is_empty():
 		var signature := [unit.position,unit.get("watch_direction",Vector2.LEFT),alive_members(unit),unit.get("volleys",0),unit.get("dug_in",false),
-			floori(float(unit.get("suppression",0.0))/4.0),unit.destination != null,unit.get("aim"),unit.reload > 0.000001,unit.get("sa7",false),unit.get("javelin",false),unit.get("equipment",[]).duplicate(),unit.get("grenades_ammo",0)]
+			floori(float(unit.get("suppression",0.0))/4.0),moving,unit.get("aim"),unit.reload > 0.000001,unit.get("sa7",false),unit.get("javelin",false),unit.get("equipment",[]).duplicate(),unit.get("grenades_ammo",0)]
 		if view.get("far_signature") == signature:
 			return
 		view["far_signature"] = signature
@@ -1831,7 +1880,6 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			view["ul_at"] = at
 			view["ul_rad"] = ul_rad
 	var alive := alive_members(unit)
-	var moving: bool = unit.destination != null
 	var strength: int = unit.get("members",MEMBERS.get(unit.kind,1))
 	# Fewer standing out of the same strength is a casualty; a detached team changes the strength instead.
 	var losses: bool = delta > 0.0 and not resuming and view.get("strength") == strength and alive < int(view.get("standing",0)) and view.group.is_visible_in_tree()
@@ -1841,7 +1889,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 	var aim: Variant = ground(unit.aim,1.8) if firing else null
 	# A stationary rifle company (position, facing and survivors unchanged) keeps its member transforms;
 	# only the animation is stepped. This skips ~12 terrain lookups and transform writes per company per tick.
-	var far: bool = unit.kind == "rifle" and not inside and altitude >= FAR_ALTITUDE and view.members.size() > FAR_MEMBERS
+	var far: bool = unit.kind == "rifle" and not inside and altitude >= infantry_lod_altitude and view.members.size() > FAR_MEMBERS
 	var stride := maxi(1,view.members.size()/FAR_MEMBERS)
 	var settled: bool = unit.kind == "rifle" and not resuming and not para and rope.is_empty() and view.get("pose_at") == at and view.get("pose_yaw") == yaw and view.get("pose_alive") == alive and view.get("pose_far") == far
 	if unit.kind == "rifle":
@@ -1850,7 +1898,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		view["pose_alive"] = alive
 		view["pose_far"] = far
 	# A settled company that is neither moving nor firing only breathes: visit its members at the idle rate.
-	var members_idle: bool = settled and not moving and not firing and delta > 0.0 and volleys == view.get("pose_volleys",-1)
+	var members_idle: bool = settled and not moving and not motion_changed and not firing and delta > 0.0 and volleys == view.get("pose_volleys",-1)
 	view["pose_volleys"] = volleys
 	if members_idle:
 		view["idle_wait"] = view.get("idle_wait",0.0)+delta
@@ -2117,12 +2165,20 @@ func _sync_enemies(delta: float) -> void:
 			stale_symbols[id].queue_free()
 			stale_symbols.erase(id)
 
+func attack_target_of(unit: Dictionary) -> String:
+	var target: String = unit.get("focus","")
+	if target == "" and unit.get("drone_role","") in ["fpv","attack"]: target = unit.get("target","")
+	if target == "":
+		var drone: Dictionary = forces._combatant(unit.get("drones",{}).get("fpv",""))
+		target = drone.get("target","")
+	return target
+
 # A red "TARGET" tag over every observed enemy that a selected unit has been ordered to attack.
 func _sync_target_marks() -> void:
 	var wanted := {}
 	if not spectator_mode:
 		for id in selected_units():
-			var focus_id: String = player_units().get(id,{}).get("focus","")
+			var focus_id := attack_target_of(player_units().get(id,{}))
 			if focus_id != "" and not forces._combatant(focus_id).is_empty() and (forces._visible.has(focus_id) or forces._visible_buildings.has(focus_id)):
 				wanted[focus_id] = true
 	for id: String in wanted:
@@ -2241,6 +2297,7 @@ func _sync_units(delta: float) -> void:
 		var tint := Color(SELECTED if chosen else ((RED if player_side() == "red" else BLUE).lerp(Color("#f2d16b"),0.4) if led else (RED if player_side() == "red" else BLUE)),view.symbol.modulate.a)
 		if view.symbol.modulate != tint: view.symbol.modulate = tint # A Label3D rebuilds on every write.
 		_sync_commander_badge(view,led or forces.is_commander(unit.id))
+		_sync_ammo_badge(view,unit)
 	for id: String in unit_nodes.keys():
 		if not present.has(id):
 			_free_view(unit_nodes[id])
@@ -2797,19 +2854,22 @@ func queue_build(builder: String, site: String) -> int:
 # Right-click an unfinished building with a Bulldozer selected: it goes (back) to work there. Ctrl queues it after
 # the sites already ordered (user, 2026-11-26).
 func build_at_screen(screen: Vector2, queued := false) -> bool:
-	var builders := selected_units().filter(func(id): return player_units().get(id,{}).get("builder",false))
-	if builders.is_empty(): return false
 	var site: String = production_view.pick(screen)
 	var building: Dictionary = all_buildings().get(site,{})
 	if pick_enemy(screen) not in ["",site]: return false # An enemy under the cursor is still an attack.
 	if building.is_empty() or building.build_remaining <= 0.00000001: return false
+	var allow_cache: bool = building.get("kind","") == "ammo_cache"
+	var builders := selected_units().filter(func(id):
+		var unit: Dictionary = player_units().get(id,{})
+		return unit.get("builder",false) or (allow_cache and forces.has_method("can_build_ammo_cache") and forces.can_build_ammo_cache(unit)))
+	if builders.is_empty(): return false
 	for id: String in builders:
 		var unit: Dictionary = player_units()[id]
 		var queue: Array = unit.get("build_queue",[]) if queued else []
 		unit["build_queue"] = queue
 		if not queue.has(site): queue_build(id,site)
 		if queue[0] == site: send_builder(id,building.position)
-	_notify("%s: Bulldozer %s building it" % [ProductionView.Data.BUILDINGS[building.kind].name,", ".join(builders)])
+	_notify("%s: %s building it" % [ProductionView.Data.BUILDINGS[building.kind].name,", ".join(builders)])
 	_sync_units(0.0)
 	return true
 
@@ -2850,9 +2910,17 @@ func _advance_build_queues() -> void:
 		if forces.work_sites.has(unit.get("work_cell",Vector2i(-999,-999))):
 			continue
 		var moved_on := false
+		var completed := {}
 		while not queue.is_empty() and (not every.has(queue[0]) or every[queue[0]].build_remaining <= 0.00000001):
+			if every.has(queue[0]): completed = every[queue[0]]
 			queue.pop_front()
 			moved_on = true
+		var other_work: bool = not unit.get("pipe_queue",[]).is_empty() or unit.has("rail_site") or not unit.get("rail_queue",[]).is_empty() or unit.has("freight_order") or unit.has("breach_task")
+		if queue.is_empty() and not completed.is_empty() and not other_work:
+			# Leave the completed footprint through its front, preserving subsequent player orders.
+			if unit.destination == null or unit.destination.distance_to(completed.position) <= 0.1:
+				var front: Vector2 = ProductionView.Production.bay_point(completed.kind,completed.position)
+				forces.submit_move(unit.id,front)
 		if queue.is_empty() or not production.buildings.has(queue[0]): # The other site's step handles its own.
 			continue
 		var site: Vector2 = production.buildings[queue[0]].position
@@ -2869,11 +2937,12 @@ func builder_positions() -> Array:
 func builder_workers() -> Array:
 	var workers := []
 	for unit: Dictionary in player_units().values():
-		if not unit.get("builder",false) or unit.destination != null:
+		var queue: Array = unit.get("build_queue",[])
+		var is_cache_builder: bool = not queue.is_empty() and str(all_buildings().get(String(queue[0]),{}).get("kind","")) == "ammo_cache"
+		if (not unit.get("builder",false) and not is_cache_builder) or unit.destination != null:
 			continue
 		if forces.work_sites.has(unit.get("work_cell",Vector2i(-999,-999))):
 			continue
-		var queue: Array = unit.get("build_queue",[])
 		var project: String = queue[0] if not queue.is_empty() else unit.get("repair_project","")
 		if project != "":
 			workers.append({"position":unit.position,"project":project,
@@ -2975,6 +3044,7 @@ func _build_geography() -> void:
 	_build_map_symbols()
 	_build_deposits()
 	_build_scenery()
+	forces.field.set_rock_obstacles(Scenery.rock_footprints(self))
 	for node: Node in get_children():
 		if node not in before: geography_nodes.append(node)
 	geography_scenario = scenario_state()
@@ -3093,8 +3163,11 @@ func _refresh() -> void:
 		stock_labels.chips.text = str(int(stock.get("semiconductor_chips",0)))
 		stock_labels.munitions.text = str(int(stock.get("advanced_munitions",0)))
 		stock_labels.drones.text = str(drones)
+		stock_labels.ammo_bullets.text = str(int(stock.get("ammo_bullets",0)))
+		stock_labels.ammo_shells.text = str(int(stock.get("ammo_shells",0)))
+		stock_labels.ammo_rockets.text = str(int(stock.get("ammo_rockets",0)))
 		for count: Label in stock_labels.values():
-			var number_size := 18 if count.text.length() <= 5 else 12
+			var number_size := 13 if count.text.length() <= 5 else 10
 			if count.get_theme_font_size("font_size") != number_size:
 				count.add_theme_font_size_override("font_size",number_size)
 	var scale_text := "%d m" % roundi(altitude) if altitude < 1000 else "%.1f km" % (altitude/1000.0)
@@ -3105,6 +3178,10 @@ func _refresh() -> void:
 		selection = "%s · %s · %d/%d · %s district%s" % [unit.id,ProductionView.Data.PRODUCTS.get(unit.get("variant",""),{}).get("name",unit.kind.replace("_"," ")),alive_members(unit),unit.get("members",MEMBERS.get(unit.kind,1)),
 			Atlas.NAMES.get(where.get("district",""),"?"),"  ·  moving" if unit.destination != null else ""]
 		selection += "  ·  " + (aircraft_status(unit) if unit.get("aircraft",false) else combat_status(unit))
+		if forces.has_method("ammo_summary"):
+			var ammo_note: String = forces.ammo_summary(unit)
+			if ammo_note != "":
+				selection += "  ·  " + ammo_note
 		if unit.has("artillery"):
 			selection += "  ·  "+forces.gun_status(unit)
 			selection += "  ·  %s" % ("HE reloading %ds" % ceili(unit.reload) if unit.reload > 0.000001 else ("HE on observed targets" if unit.destination == null else "must stop to fire"))

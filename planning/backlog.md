@@ -8,6 +8,10 @@ All items addressed 2026-12-09 (see handoff); awaiting the user's replay. Still 
 
 ### Implemented, awaiting playtest
 
+- [Ammunition system](ammunition.md) (implemented 2026-12-12, save v150): three basic ammo types (Bullets, Shells, Rockets) tracked as individual rounds (~2 min fighting load, dual-weapon units track dual ammo), Basic Munitions Facility (150g/30s, Gold + Personnel, automatic 3-type output with 50/25/25 sliders) + Embassy Basic Ammo Supplier imports, automatic 6 s depot/cache reload (local store first, then faction stockpile at base depots), field Ammo Caches (any ground unit builds for 25g / 30s, 0 civilian workers; stocked by Cargo Trucks or nearby unit deposits; capturable and detonate when destroyed), low-ammo warnings + auto-resupply, and separate Vehicle Ammunition Cache tech node (+1 carried spare reload). Remaining: balance playtest and 3D building art for Basic Munitions Facility and Ammo Cache.
+
+- [Gameplay fix batch](gameplay-fixes-20261212.md) (2026-12-12): 12 soldiers at 375, rock/clearing/trench routing, three-section construction, attack arrows, dozer exit, stationary firing and save recovery, half-rate/local-factory UAV recruitment, hauling reservations, roster portraits and C/T experience indicators. Focused integration checks and rendered review are recorded in the handoff. Next: user playtest.
+
 - [Mortars and artillery dispersion](mortars-artillery.md) (implemented 2026-12-06; status corrected 2026-12-11): all three Barracks mortar tiers, two dismounted 120 mm teams in two technicals, fixed-range 66% inner-square / 34% outer impact dispersion, tighter artillery dispersion with larger blasts, and delayed HE impacts are implemented. Remaining: balance playtest and tune the provisional values.
 
 - [EW vehicle emission controls](ew-vehicle.md) (2026-12-11): implemented On/Off, selected range ring, emission pulse and detection by other EW vehicles through fog at twice receiver sight; existing range and drone protections retained. Five focused suites and rendered check pass. Awaiting user playtest.
@@ -24,6 +28,8 @@ All items addressed 2026-12-09 (see handoff); awaiting the user's replay. Still 
 - Commander feedback: audit brief and action feedback against saved decisions; propose a small fix for passive ground forces and rejected UAV strikes. No paid run authorized.
 
 ### Performance (open)
+
+- Gameplay batch (2026-12-12): height-375 twelve-figure view adds about 2.5 ms median view/render frame cost in the isolated 24-squad benchmark, GPU +0.54 ms with unchanged draw calls. Normal Fronts routes with 4,223 rendered rock footprints measured roughly 0.3 s warm / 0.6 s cold under concurrent regression load; profile on an idle machine and reduce minimap-order latency. [Evidence and limits](gameplay-fixes-20261212.md#camera-performance-and-visual-review).
 
 - Budget (2026-11-23): 60 FPS at 150 units + 60 buildings; draw calls <= 1500; per-tick CPU <= 12 ms at 82 units; GPU <= 8 ms. Per-unit art: infantry <= 1.5k tris, vehicles <= 4k, aircraft <= 3k, buildings <= 8k; <= 2 materials.
 - Combined Arms FPS plan (2026-12-07): simulation slices 1-4 done; the grid-array change is already in `two_site_map.gd` (heights/rays now in C# `TerrainKernel`). 2026-12-10 rendered frame split at 30 steps/s (`outputs/view-20261210/split.gd`, manual frame drive): 33-42 FPS; per frame sim 9-13 ms, view sync 3.6-4.2 ms (8 ms opening close), render CPU 5-7 ms, GPU 5-7 ms, draws 2177 zoomed out / 1000-1260 close. View sync is spread over ~130 `_pose` calls (no single hot spot; drone animation 0.1 ms, Label3D same-text writes are free); its 40-90 ms maxima come from the benchmark's fast-forward and camera jumps re-posing everything. Biggest levers: the sim tick, render CPU/draw calls (zoomed-out 2177 vs <= 1500). Acceptance: >= 60 FPS, p95 <= 25 ms; do not lower fidelity or cap catch-up.

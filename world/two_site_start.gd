@@ -304,6 +304,7 @@ static func _setup_site(game, site: String, template: String, oil = null) -> voi
 	game.economy = Economy.new()
 	if template == "prepared": game.economy.income_per_minute = 0.0
 	game.economy.stockpiles.fuel = Fuel.STARTING_FUEL
+	Economy.seed_starting_ammo(game.economy)
 	game.diplomacy = Diplomacy.new()
 	var red := site.begins_with("red")
 	game.diplomacy.side = "red" if red else "blue"

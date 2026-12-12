@@ -16,7 +16,12 @@ func _frontier() -> Dictionary:
 						if Landforms.kind_at(Field.key_center(key+step)) != "": continue
 						var run := 0
 						while Landforms.kind_at(Field.key_center(key-step*run)) == "Mountain" and run < 40: run += 1
-						if run >= 10: return {"key":key,"open":key+step,"inward":-step}
+						if run >= 10:
+							var start := Field.key_center(key+step)
+							var finish := Field.key_center(key-step*9)
+							# The rendered boulders remain solid after road construction.
+							if not game.forces.field.rock_at(start) and game.forces.field._rocks_clear(start,finish) and not game.forces.field.rock_at(finish):
+								return {"key":key,"open":key+step,"inward":-step}
 	return {}
 
 func _run() -> void:
@@ -51,7 +56,12 @@ func _run() -> void:
 	for i in 1200:
 		f.step(0.1)
 	check(f.work_sites.is_empty() and Field.road_cells.has(finish) and Field.road_cells.has(key),"The Bulldozer builds the whole line")
-	check(not f.field.route(Field.key_center(found.open),Field.key_center(finish),"technical").is_empty(),"Vehicles drive the finished road")
+	var road_route: PackedVector2Array = f.field.route(Field.key_center(found.open),Field.key_center(finish),"technical")
+	check(not road_route.is_empty(),"Vehicles drive the finished road")
+	var previous := Field.key_center(found.open)
+	for point: Vector2 in road_route:
+		check(f.field._travel_clear(previous,point,true),"Finished road route follows legal terrain and avoids rendered boulders")
+		previous = point
 	view.sync(0.0)
 	check(view.work_nodes.has(finish) and view.work_nodes.has(key),"Finished pieces are drawn")
 	# World-space UVs and open-edge props: adjacent interior edges drop props, while exterior edges keep kerbs/gabions/posts.

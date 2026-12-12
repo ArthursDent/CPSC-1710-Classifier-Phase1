@@ -24,8 +24,8 @@ Route all gameplay actions—human UI, scripted AI, remote multiplayer peers, an
 
 Implementation and export exit gate verified 2026-12-12: [Phase 0 report](commercial-phase0.md).
 Repo consolidation, commercial licenses/notices, export exclusions and the listed
-stat parity work are implemented. One Fronts AI/balance regression remains for
-Phase 1; Experiment 2 final retrieval/completion verification remains with its
+stat parity work are implemented. The Fronts combat regression's false failure
+is corrected; Experiment 2 final retrieval/completion verification remains with its
 existing isolated continuation handoff.
 
 - Let Experiment 2 finish untouched in its isolated freeze (`outputs/experiment2-freeze-20261210/`); merge/retire stale branches (`combined-arms-perf-and-dotnet` -> `master`, retire `econ-v2-minigame`).

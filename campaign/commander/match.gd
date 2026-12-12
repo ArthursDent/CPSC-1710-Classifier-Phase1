@@ -62,7 +62,7 @@ const RED_SITES := [{"id":"north_wall","position":Vector2(870,250),"works":["wal
 	{"id":"south_bunker","position":Vector2(870,310),"works":["bunker"]},{"id":"south_wall","position":Vector2(870,330),"works":["wall"]}]
 # Chain provided by the "air_base" option (offsets from RED_HOME): Iron Mine -> Steel Mill, Oil Well -> Refinery.
 # Every building a commander may construct with a Bulldozer (build_structure); one of each per side.
-const STRUCTURE_KINDS := ["barracks","gold_mine","vehicle_factory","embassy","uav_factory","artillery_factory","iron_mine","steel_mill",
+const STRUCTURE_KINDS := ["barracks","gold_mine","vehicle_factory","basic_munitions_facility","embassy","uav_factory","artillery_factory","iron_mine","steel_mill",
 	"rare_earth_mine","chip_factory","oil_well","refinery","munitions_foundry","antiair_battery","helo_factory","air_factory","research_facility"]
 # Matched experiment starting conditions (user, 2026-11-19), applied identically to both sides. Every side also has its
 # Construction Center; "current" is the normal new-game start (starting_gold setting, one infantry, one Bulldozer).
@@ -432,6 +432,9 @@ func _builders(side := "red") -> Array:
 		if project == "":
 			continue
 		if not producer.buildings.has(project) or producer.operational(project):
+			if producer.buildings.has(project) and unit.destination == null:
+				var completed: Dictionary = producer.buildings[project]
+				forces._assign_route(unit,Production.bay_point(completed.kind,completed.position))
 			unit["build_project"] = ""
 			issued.structure_ended(project,"completed" if producer.buildings.has(project) else "interrupted","" if producer.buildings.has(project) else "building destroyed",time())
 		elif unit.destination == null:
@@ -758,6 +761,7 @@ static func structure_facts(kind: String) -> Dictionary:
 		"refinery": effect = "Refines %d crude into 1 Fuel every %.1f s; vehicles and aircraft burn Fuel" % [FuelRules.CRUDE_PER_FUEL,FuelRules.FUEL_SECONDS]
 		"munitions_foundry": effect = "Makes 1 Advanced Munitions from %d Steel, %d Chip and %d Fuel every %d s" % [int(Data.SETTINGS.get("munitions_steel",1)),
 			int(Data.SETTINGS.get("munitions_chips",1)),int(Data.SETTINGS.get("munitions_fuel",1)),int(Data.SETTINGS.get("munitions_seconds",30.0))]
+		"basic_munitions_facility": effect = "Produces Bullets, Shells and Rockets continuously according to its allocation sliders"
 		"antiair_battery": effect = "Fixed anti-air defence; placing it uses 1 Advanced Munitions"
 		"embassy": effect = "Enables trade negotiation with suppliers"
 		"research_facility": effect = "Generates 1 research point/s while staffed; unlocks technology research"
@@ -993,6 +997,7 @@ func _set_up_side(side: String, spec: Dictionary) -> void:
 	bank.gold = float(spec.gold) if float(spec.gold) >= 0.0 else float(Data.SETTINGS.starting_gold)
 	bank.income_per_minute = Economy.new().income_per_minute
 	bank.stockpiles.fuel = int(Data.SETTINGS.get("starting_fuel",100.0))
+	Economy.seed_starting_ammo(bank)
 	_place(side,"construction_center",CC_POSITIONS[side])
 	for kind: String in spec.buildings:
 		var site := _structure_site(kind,side)

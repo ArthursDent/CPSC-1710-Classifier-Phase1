@@ -41,6 +41,7 @@ func add(id: String, economy, production, diplomacy, fuel) -> void:
 # Link the records to each other and to the movement/combat simulation.
 func attach(forces) -> void:
 	forces.site_economies = {}
+	forces.site_productions = {}
 	forces.site_fuel = {}
 	forces.linked_buildings = []
 	var team: Dictionary = records.values()[0].diplomacy.team # Agreements and advisors are team-wide.
@@ -50,6 +51,7 @@ func attach(forces) -> void:
 		production.research = forces.research[production.side]
 		production.neighbours = records.keys().filter(func(other): return other != id).map(func(other): return records[other].production)
 		forces.site_economies[id] = records[id].economy
+		forces.site_productions[id] = production
 		forces.site_fuel[id] = {"seconds":0.0,"empty":false}
 		forces.linked_buildings.append(production.buildings)
 
@@ -63,6 +65,7 @@ func release() -> void:
 static func detach(game) -> void:
 	if game.registry != null: game.registry.release()
 	game.forces.site_economies = {}
+	game.forces.site_productions = {}
 	game.forces.site_fuel = {}
 	game.forces.linked_buildings = []
 	game.production_view.production.neighbours = []

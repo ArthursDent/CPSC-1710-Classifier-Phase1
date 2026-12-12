@@ -36,6 +36,7 @@ func _open() -> void:
 func _run() -> void:
 	await _open()
 	await research_world()
+	await ammo_world()
 	game.forces.research.blue.completed.specialist = true # This fixture exercises already unlocked launcher queues.
 	# Build up a busy mid-game state.
 	var view = game.production_view
@@ -293,4 +294,42 @@ func research_world() -> void:
 	view.production.buildings.erase(lab)
 	f.research.blue.import_state({"active":"","progress":{},"completed":{},"combat_score":0.0})
 	f.set_world_buildings(view.production.buildings)
+	view.reset()
+
+func ammo_world() -> void:
+	var view = game.production_view
+	var f = game.forces
+	var spot := Vector2(228,312)
+	var bmf: String = view.production.add_building("basic_munitions_facility",spot,true)
+	check(view.production.set_ammo_slider(bmf,"ammo_bullets",60) == "","Basic Munitions Facility slider updates in world")
+	var cache_id: String = view.production.add_building("ammo_cache",spot+Vector2(18,0),true)
+	f.set_world_buildings(view.production.buildings)
+	var squad_id: String = f.add_product("infantry",spot+Vector2(18,6))
+	game.select_unit(squad_id)
+	view.refresh()
+	check(view.drone_buttons.has("build_ammo_cache") and view.drone_buttons.has("auto_resupply") and view.drone_buttons.has("deposit_ammo"),"Selected ground unit exposes ammo cache, auto-resupply and deposit controls")
+	var start_bullets := int(f._units[squad_id].basic_ammo.ammo_bullets)
+	check(start_bullets > 0,"World infantry spawns with individual bullets")
+	view.drone_buttons.deposit_ammo.pressed.emit()
+	var cached := int(view.production.buildings[cache_id].get("stores",{}).get("ammo_bullets",0))
+	check(cached > 0 and int(f._units[squad_id].basic_ammo.ammo_bullets) == start_bullets-cached,"Deposit button transfers squad bullets into nearby Ammo Cache")
+	f._units[squad_id].basic_ammo.ammo_bullets = 10
+	game._refresh()
+	check(f.low_ammo(f._units[squad_id]) and game.hover_text(f._units[squad_id]).contains("[LOW]"),"Low ammo triggers warning on unit hover card")
+	view.drone_buttons.auto_resupply.pressed.emit()
+	check(f._units[squad_id].auto_resupply == false,"Auto-resupply button toggles state")
+	var saved_ammo := WorldSave.snapshot(game)
+	check(int(saved_ammo.version) == 150,"Save version bumped to 150")
+	f._units[squad_id].basic_ammo.ammo_bullets = 0
+	f._units[squad_id].auto_resupply = true
+	view.production.set_ammo_slider(bmf,"ammo_bullets",20)
+	view.production.buildings[cache_id].stores.ammo_bullets = 0
+	check(WorldSave.restore(game,saved_ammo) == "","World save v150 restores ammunition state")
+	check(int(f._units[squad_id].basic_ammo.ammo_bullets) == 10 and f._units[squad_id].auto_resupply == false,"Unit bullet count and auto-resupply toggle survive save/load")
+	check(int(view.production.ammo_allocation(bmf).ammo_bullets) == 60 and int(view.production.buildings[cache_id].stores.ammo_bullets) == cached,"Facility slider allocation and Ammo Cache stored rounds survive save/load")
+	f._units.erase(squad_id)
+	view.production.buildings.erase(bmf)
+	view.production.buildings.erase(cache_id)
+	f.set_world_buildings(view.production.buildings)
+	game.select_unit("")
 	view.reset()

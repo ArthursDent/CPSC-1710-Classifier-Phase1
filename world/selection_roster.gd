@@ -132,7 +132,9 @@ func _layout() -> void:
 
 static func icon_key(unit: Dictionary) -> String:
 	if unit.get("drone_role","") != "":
-		return "fpv_drone" if unit.drone_role == "attack" else "short_range_drone"
+		if unit.drone_role == "jammer": return "drone_jammer_drone"
+		var role: String = "attack" if unit.drone_role in ["attack","fpv"] else "isr"
+		return "drone_"+str(unit.get("drone_size","small"))+"_"+role
 	var product: String = unit.get("variant","")
 	if product == "infantry":
 		if unit.get("sa7",false): return "sa7_infantry"
@@ -220,7 +222,7 @@ func _add_card(id: String) -> void:
 		button.add_theme_color_override(state,Color.TRANSPARENT)
 	button.icon = Icons.icon(key)
 	button.expand_icon = true
-	button.add_theme_constant_override("icon_max_width",30)
+	button.add_theme_constant_override("icon_max_width",38 if key == "cargo_truck" else 30)
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 	var normal := SteelTheme.inset(Color("#20292b"),Color("#f2d16b") if id == world.selected_id else Color("#626c68"),5)

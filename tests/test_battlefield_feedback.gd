@@ -5,7 +5,8 @@ func capture(file: String) -> void:
 	if not "render" in OS.get_cmdline_user_args(): return
 	for i in 8: await process_frame
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png("res://planning/media/"+file) == OK,"Feedback screenshot saved")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://outputs/gameplay-fixes-20261212/"))
+	check(root.get_texture().get_image().save_png("res://outputs/gameplay-fixes-20261212/"+file) == OK,"Feedback screenshot saved")
 
 func shift_click(at: Vector2) -> void:
 	for pressed in [true,false]:
@@ -79,11 +80,23 @@ func _run() -> void:
 	game._sync_units(0)
 	mouse(game.screen_position(enemy_at),MOUSE_BUTTON_RIGHT)
 	check(f._units[tank].get("focus","") == "FEEDBACK-TARGET" and feedback.targets.size() == 1,"Normal right-click marks an observed attack target")
+	check(feedback.attacks.size() == 1 and feedback.attacks[0].id == tank and feedback.attacks[0].target == "FEEDBACK-TARGET","Right-click draws an attack line from the selected unit to its observed target")
+	f._units[tank].xp = 100.0
+	f._units[a]["training"] = 0.2
+	feedback.sync()
+	check(feedback.experience.any(func(e): return e.id == tank and e.combat == 2 and e.training == 0),"Combat level has a separate visible indicator")
+	check(feedback.experience.any(func(e): return e.id == a and e.training == 3),"Training level is derived from the trained formation")
+	f._units[a].training = 0.15
+	feedback.sync()
+	check(feedback.experience.any(func(e): return e.id == a and e.training == 2),"Partial third-tier training does not claim the completed third level")
+	f._units[a].training = 0.2
+	feedback.sync()
 	await capture("world-feedback-target.png")
 	f._enemies["FEEDBACK-TARGET"].position = Vector2(900,1000)
 	f._update_observations()
 	game._sync_units(0)
 	check(not f._visible.has("FEEDBACK-TARGET") and feedback.targets.is_empty() and game.target_marks.is_empty(),"Hidden/last-seen targets get neither reticle nor TARGET tag")
+	check(feedback.attacks.is_empty(),"Attack lines disappear with hidden targets")
 	await capture("world-feedback-hidden.png")
 	var aircraft: String = f.add_product("apache",open_point(f,Vector2(345,285)))
 	game.select_unit(aircraft)
@@ -94,6 +107,11 @@ func _run() -> void:
 	feedback.sync()
 	check(not feedback.visible and feedback.selections.is_empty() and feedback.movements.is_empty() and feedback.targets.is_empty(),"Spectator mode hides player order overlays")
 	game.spectator_mode = false
+	# Capture the paper-model recruiting portraits at the normal Barracks entry point.
+	var barracks: String = game.production_view.production.add_building("barracks",open_point(f,Vector2(330,350)),true)
+	game.production_view.select(barracks)
+	game._sync_units(0)
+	await capture("world-recruiting-roster.png")
 	game.queue_free()
 	await process_frame
 	if failures == 0: print("PASS: normal group selection/move/target feedback, cached route points, fog safety, arrival, deselection, aircraft and save parity")

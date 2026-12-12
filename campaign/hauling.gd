@@ -17,6 +17,15 @@ const RETRY := 10.0 # A building no truck can reach is skipped this long.
 static func store_cap() -> int:
 	return maxi(1,int(Data.SETTINGS.get("factory_store_cap",10.0)))
 
+static func ammo_store_cap(good: String) -> int:
+	return maxi(1,int(Data.SETTINGS.get(good + "_store_cap",3600.0 if good == "ammo_bullets" else (150.0 if good == "ammo_shells" else 600.0))))
+
+static func ammo_held_cap(good: String) -> int:
+	return ammo_store_cap(good) * 2
+
+static func target_cap(good: String) -> int:
+	return ammo_store_cap(good) if good in Data.AMMO_GOODS else store_cap()
+
 static func output_cap() -> int:
 	return maxi(1,int(Data.SETTINGS.get("producer_output_cap",20.0)))
 
@@ -26,10 +35,21 @@ static func materials(kind: String) -> Array[String]:
 	if kind == "logistics_center" or not Data.BUILDINGS.has(kind):
 		return out
 	var found := {}
-	if kind == "munitions_foundry":
-		found = {"steel":true,"semiconductor_chips":true}
-	elif kind == "barracks":
-		found = {"advanced_munitions":true} # SA-7.
+	match kind:
+		"munitions_foundry":
+			found = {"steel":true,"semiconductor_chips":true}
+		"ammo_cache":
+			found = {"ammo_bullets":true,"ammo_shells":true,"ammo_rockets":true}
+		"barracks":
+			found = {"advanced_munitions":true,"ammo_bullets":true,"ammo_shells":true} # SA-7 + basic ammo.
+		"vehicle_factory":
+			found = {"ammo_bullets":true,"ammo_rockets":true}
+		"artillery_factory":
+			found = {"ammo_shells":true}
+		"helo_factory":
+			found = {"ammo_bullets":true,"ammo_rockets":true}
+		"air_factory", "airstrip":
+			found = {"ammo_bullets":true}
 	for product: String in Data.BUILDINGS[kind].get("products",[]):
 		for good: String in Diplomacy.production_inputs(kind,product):
 			found[good] = true
@@ -83,7 +103,8 @@ static func shortfall(building: Dictionary) -> Dictionary:
 			out[good] = [int(building.wanted[good])-held(building,good),int(building.wanted[good])]
 	else:
 		for good: String in materials(building.kind):
-			out[good] = [store_cap()-stored(building,good),store_cap()]
+			var cap := target_cap(good)
+			out[good] = [cap-stored(building,good),cap]
 	return out
 
 # Station ferry setting per good: 1 sends the Center's stock to the station, -1 brings it back, 0 leaves it.
@@ -208,20 +229,19 @@ static func _jobs(forces, local: Array, trucks: Array, bank, from: Vector2, cent
 	var collecting := {}
 	for truck: Dictionary in trucks:
 		var order: Dictionary = truck.get("freight_order",{})
-		if not order.has("haul"):
-			continue
-		var bid: String = order.haul
-		if order.source != center_id:
-			collecting[bid] = true
+		if order.is_empty():
 			continue
 		var loading: bool = order.phase in ["move_load","load"]
+		if loading and order.source != center_id:
+			collecting[String(order.source).trim_prefix("building:").trim_prefix("station:")] = true
 		var lines: Dictionary = {}
 		if loading:
 			for line: Dictionary in order.manifest:
 				lines[line.good] = int(line.amount)
-				reserved[line.good] = int(reserved.get(line.good,0))+int(line.amount)
+				if order.source == center_id: reserved[line.good] = int(reserved.get(line.good,0))+int(line.amount)
 		else:
 			lines = truck.get("freight",{})
+		var bid: String = String(order.get("dest","")).trim_prefix("building:").trim_prefix("station:")
 		for good: String in lines:
 			coming[bid+good] = int(coming.get(bid+good,0))+int(lines[good])
 	var in_stock := func(good: String) -> int:
@@ -268,7 +288,7 @@ static func _jobs(forces, local: Array, trucks: Array, bank, from: Vector2, cent
 					continue
 				load[good] = amount
 				manifest.append({"good":good,"amount":amount})
-				var cap := output_cap() if PRODUCERS.has(building.kind) else uav_cap()
+				var cap := output_cap() if PRODUCERS.has(building.kind) else (ammo_held_cap(good) if good in Data.AMMO_GOODS else uav_cap())
 				fill = maxf(fill,float(out[good])/cap)
 			job.call(endpoint,center_id,manifest,-1.0 if station else fill)
 		var load := {}

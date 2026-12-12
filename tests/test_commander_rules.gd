@@ -27,6 +27,7 @@ func check(ok: bool, message: String) -> void:
 func _initialize() -> void:
 	_check_invalid_order_type()
 	_check_miner_resources()
+	_check_builder_exit()
 	_check_spatial_capture()
 	_check_exact_positions()
 	print("PASS: commander rules (invalid order types, miner resources, spatial capture)" if failures == 0 else "FAILED test_commander_rules")
@@ -137,6 +138,29 @@ func _check_miner_resources() -> void:
 			var miners: Array = roster.values().filter(func(u): return u.id not in before[side] and u.get("miner",false))
 			check(miners.size() == 1 and miners[0].get("resource","") == expected,
 				side+" included "+kind+" Miner keeps its resource through the normal Match economy callback: "+str(miners))
+
+func _check_builder_exit() -> void:
+	var m := Match.new({"scenario":"economy","condition":"accelerated","record":false,
+		"provider":Scripted.new(),"blue_provider":Scripted.new()})
+	for side: String in ["blue","red"]:
+		var roster: Dictionary = m.forces._units if side == "blue" else m.forces._enemies
+		var producer = m.production if side == "blue" else m.red_production
+		var builder: Dictionary = roster.values().filter(func(u): return u.get("builder",false))[0]
+		var site: String = producer.add_building("barracks",builder.position,true)
+		builder.build_project = site
+		builder.destination = null
+		m._builders(side)
+		var front: Vector2 = m.Production.bay_point("barracks",producer.buildings[site].position)
+		check(builder.get("build_project","") == "" and builder.destination == front,side+" commander dozer leaves its completed building through the front")
+		for i in 600:
+			if builder.destination == null: break
+			m.forces._advance(builder,0.1)
+		check(builder.position.is_equal_approx(front),side+" commander dozer reaches its front exit")
+		var next := front+Vector2(20,0)
+		m.forces._assign_route(builder,next)
+		builder.build_project = site
+		m._builders(side)
+		check(builder.destination == next,side+" completion preserves a subsequent move order")
 
 func _check_spatial_capture() -> void:
 	var m := Match.new({"match_id":"test-commander-capture","provider":Scripted.new({}),"scenario":"economy","condition":"accelerated","capture_spatial":true,"fire_support_start":true})

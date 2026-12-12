@@ -12,7 +12,11 @@ const DEFAULT_SUPPLIERS := {
 	"semiconductor_chips": {"name":"Chip Supplier","resource":"Semiconductor Chips","unit":"chip","meeting_fee":100.0,"unit_price":10.0},
 	"fuel": {"name":"Fuel Supplier","resource":"Fuel","unit":"unit","meeting_fee":100.0,"unit_price":10.0},
 	"uas": {"name":"UAS Supplier","resource":"UAS","unit":"drone","meeting_fee":100.0,"unit_price":1.0},
+	"basic_ammo": {"name":"Basic Ammo Supplier","resource":"Basic Ammunition","unit":"round","meeting_fee":50.0,"unit_price":1.0},
 }
+const BASIC_AMMO_IMPORT_PRICES := {"ammo_bullets":0.05,"ammo_shells":1.0,"ammo_rockets":0.5}
+const BASIC_AMMO_IMPORT_NAMES := {"ammo_bullets":"Bullets","ammo_shells":"Shells","ammo_rockets":"Rockets"}
+const BASIC_AMMO_IMPORT_GROUP := {"ammo_bullets":100,"ammo_shells":10,"ammo_rockets":10}
 const UAS_IMPORT_PRICES := {
 	"uas_small_isr":20.0,"uas_small_attack":15.0,
 	"uas_medium_isr":40.0,"uas_medium_attack":30.0,
@@ -306,7 +310,10 @@ static func standing_key(direction: String, resource: String) -> String:
 # Start, change (quantity > 0) or end (quantity 0) a repeating order. `resource` is the UAS stock key
 # for UAS imports and the supplier id otherwise. Error text or "".
 func set_standing(direction: String, supplier: String, quantity: int, resource := "", production = null) -> String:
-	var stock_resource := resource if supplier == "uas" else supplier
+	if direction == "import" and resource == "" and (supplier in BASIC_AMMO_IMPORT_PRICES or supplier in UAS_IMPORT_PRICES):
+		resource = supplier
+		supplier = "basic_ammo" if supplier in BASIC_AMMO_IMPORT_PRICES else "uas"
+	var stock_resource := resource if supplier in ["uas","basic_ammo"] else supplier
 	var key := standing_key(direction,stock_resource)
 	if quantity <= 0:
 		standing.erase(key)
@@ -318,6 +325,9 @@ func set_standing(direction: String, supplier: String, quantity: int, resource :
 		if supplier == "uas":
 			if not UAS_IMPORT_PRICES.has(resource): return "Choose a UAS type"
 			if quantity % UAS_IMPORT_GROUP != 0: return "UAV imports come in groups of %d" % UAS_IMPORT_GROUP
+		elif supplier == "basic_ammo":
+			if not BASIC_AMMO_IMPORT_PRICES.has(resource): return "Choose an ammunition type"
+			if quantity % BASIC_AMMO_IMPORT_GROUP[resource] != 0: return "%s imports come in groups of %d" % [BASIC_AMMO_IMPORT_NAMES[resource],BASIC_AMMO_IMPORT_GROUP[resource]]
 	elif direction == "export":
 		if price_options(supplier).is_empty(): return "This resource cannot be exported"
 		if not export_agreements.get(supplier,false): return "Open an export agreement first"
@@ -342,12 +352,13 @@ func _run_standing(forces, economy, production, notices: Array[String]) -> void:
 		if int(entry.get("due",0)) > month_index() or _outstanding(entry.direction,entry.resource): continue
 		var error: String
 		if entry.direction == "import":
-			error = order_import(entry.supplier,entry.quantity,economy,forces,entry.resource if entry.supplier == "uas" else "",production)
+			error = order_import(entry.supplier,entry.quantity,economy,forces,entry.resource if entry.supplier in ["uas","basic_ammo"] else "",production)
 		else:
 			error = order_export(entry.supplier,entry.quantity,economy,forces)
 		if error == "":
 			entry["due"] = month_index()+1
-			notices.append("Standing %s: %d %s ordered" % [entry.direction,entry.quantity,SUPPLIERS[entry.supplier].resource if entry.supplier != "uas" else UAS_IMPORT_NAMES[entry.resource]])
+			var label: String = UAS_IMPORT_NAMES[entry.resource] if entry.supplier == "uas" else (BASIC_AMMO_IMPORT_NAMES[entry.resource] if entry.supplier == "basic_ammo" else SUPPLIERS[entry.supplier].resource)
+			notices.append("Standing %s: %d %s ordered" % [entry.direction,entry.quantity,label])
 
 # Change the standing Fuel order by `steps` x FUEL_STEP per minute (never below zero). Error text or "".
 func change_fuel_subscription(steps: int) -> String:
@@ -443,20 +454,27 @@ func order_import(supplier: String, quantity: int, economy, forces, resource := 
 			return "Needs UAV Factory level %d" % required_level
 		if not economy.stockpiles.has(resource):
 			return "Unknown UAS stock"
+	elif supplier == "basic_ammo":
+		if not BASIC_AMMO_IMPORT_PRICES.has(resource):
+			return "Choose an ammunition type"
+		if quantity % BASIC_AMMO_IMPORT_GROUP[resource] != 0:
+			return "%s imports come in groups of %d" % [BASIC_AMMO_IMPORT_NAMES[resource],BASIC_AMMO_IMPORT_GROUP[resource]]
+		if not economy.stockpiles.has(resource):
+			return "Unknown ammunition stock"
 	# Ship by Train: the goods arrive at the Export Hub and a train brings them to the station. Fuel stays piped.
 	var hub: Dictionary = forces.export_hub(side,home_site_id) if forces.hauling else {}
 	var by_rail: bool = imports_by_rail(forces,supplier)
 	if not by_rail and trucks(forces).is_empty():
 		return "No delivery trucks available"
 	var terms: Dictionary = SUPPLIERS[supplier]
-	var unit_price: float = UAS_IMPORT_PRICES[resource] if supplier == "uas" else float(terms.unit_price)
+	var unit_price: float = UAS_IMPORT_PRICES[resource] if supplier == "uas" else (BASIC_AMMO_IMPORT_PRICES[resource] if supplier == "basic_ammo" else float(terms.unit_price))
 	var cost := float(quantity)*float(unit_price)
 	if not is_finite(cost) or not economy.spend(cost):
 		return "Needs %dg" % ceili(cost)
 	var id := "IMP-%03d" % _next_order
 	_next_order += 1
-	var stock_resource := resource if supplier == "uas" else supplier
-	var product_name: String = UAS_IMPORT_NAMES[resource] if supplier == "uas" else terms.resource
+	var stock_resource := resource if supplier in ["uas","basic_ammo"] else supplier
+	var product_name: String = UAS_IMPORT_NAMES[resource] if supplier == "uas" else (BASIC_AMMO_IMPORT_NAMES[resource] if supplier == "basic_ammo" else terms.resource)
 	if by_rail:
 		var held: Dictionary = forces.rail.stations[hub.id].inventory
 		held[stock_resource] = int(held.get(stock_resource,0))+quantity
