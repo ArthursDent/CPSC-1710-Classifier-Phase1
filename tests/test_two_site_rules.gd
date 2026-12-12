@@ -28,9 +28,10 @@ func _run() -> void:
 	exclusion_case()
 	resources_case()
 	terrain_case()
+	ridge_pass_case()
 	sight_height_cache_case()
 	await view_case()
-	if failures == 0: print("PASS: two-site flag exclusion, resource identity and state, terrain/routes/legacy lifecycle, sight heights, continuous view")
+	if failures == 0: print("PASS: two-site flag exclusion, resource identity and state, Ridge Pass and legacy terrain/routes lifecycle, sight heights, continuous view")
 	quit(0 if failures == 0 else 1)
 
 static func uncached_sight(field, start: Vector2, target: Vector2) -> bool:
@@ -42,6 +43,79 @@ static func uncached_sight(field, start: Vector2, target: Vector2) -> bool:
 	for i in range(1,steps):
 		var fraction := float(i)/steps
 		if Map.height_at(start.lerp(target,fraction)*Map.METRES_PER_UNIT) > lerpf(a,b,fraction): return false
+	return true
+
+# Independent map selection and terrain checks, without constructing another world/view.
+func ridge_pass_case() -> void:
+	Map.configure(true,true)
+	var original_definition: Dictionary = Map.definition().duplicate(true)
+	var original_grid: Dictionary = Map.fronts_terrain().duplicate(true)
+	var original_height := Map.height_at(Map.point([1415,100])*Map.METRES_PER_UNIT)
+	Map.configure(true,true,"ridge_pass")
+	var definition: Dictionary = Map.definition()
+	var info: Dictionary = Map.fronts_terrain()
+	check(Map.enabled and Map.fronts and Map.ridge_pass and info.option == "ridge_pass","Ridge Pass selects its independent terrain")
+	check(definition.layout.sites.size() == 2 and definition.layout.capture_points.size() == 1,"Ridge Pass has two outposts and one central objective")
+	var neutral := Map.point(definition.layout.capture_points[0])
+	var pad_height := Map.height_at(neutral*Map.METRES_PER_UNIT)
+	check(World.terrain_at(neutral) == "Open" and World.passable(neutral,"technical"),"Neutral objective is open and vehicle accessible")
+	var peak := Map.point(info.mountain_peak_m)
+	var rolling_height := pad_height
+	for hill: Dictionary in info.hills_m:
+		rolling_height = maxf(rolling_height,Map.height_at(Map.point(hill.center_m)*Map.METRES_PER_UNIT))
+	check(peak.y < neutral.y and World.terrain_at(peak) == "Mountain" and Map.height_at(peak*Map.METRES_PER_UNIT) > rolling_height+50.0,"Northern mountain rises prominently above rolling terrain")
+	check(info.ridges_m.size() >= 2,"Mountain has multiple connected ridge branches")
+	for ridge: Array in info.ridges_m:
+		check(Map.point(ridge[0]).distance_to(peak)*Map.METRES_PER_UNIT < 1.0,"Each ridge joins the northern mountain")
+		var connected := true
+		for index in range(1,ridge.size()):
+			var a := Map.point(ridge[index-1])
+			var b := Map.point(ridge[index])
+			for sample in 5:
+				connected = connected and Map.height_at(a.lerp(b,float(sample)/4.0)*Map.METRES_PER_UNIT) > pad_height+10.0
+		check(connected,"Ridge branch stays elevated from mountain to its outer end")
+	var field := Field.new()
+	var flank_distances: Array[float] = []
+	for side: String in ["blue","red"]:
+		var outpost := Map.site_anchor(side+"_north")
+		var hub := Map.hub_anchor(side)
+		var distance := 0.0
+		for leg: Array in [[hub,outpost],[outpost,neutral]]:
+			var route := World.route(leg[0],leg[1],"technical",field)
+			check(ridge_route_legal(leg[0],leg[1],route,"technical"),"Legal vehicle route on "+side+" hub/outpost/objective chain")
+			var previous: Vector2 = leg[0]
+			for at: Vector2 in route:
+				distance += previous.distance_to(at)*Map.METRES_PER_UNIT
+				previous = at
+		flank_distances.append(distance)
+		var flat := true
+		for offset: Vector2 in [Vector2.ZERO,Vector2(200,0),Vector2(-200,0),Vector2(0,200),Vector2(0,-200)]:
+			var at := outpost+offset/Map.METRES_PER_UNIT
+			flat = flat and absf(Map.height_at(at*Map.METRES_PER_UNIT)-pad_height) < 0.05 and World.terrain_at(at) == "Open"
+		check(flat,"Flat usable construction pad at "+side+" outpost")
+	check(absf(flank_distances[0]-flank_distances[1]) < 1.0,"Both flanks have equal hub-to-objective travel distances")
+	check(info.outpost_hills.size() == 2,"Both outposts have a northern hill")
+	for hill: Dictionary in info.outpost_hills:
+		var side: String = str(hill.role).get_slice("_",0)
+		var outpost := Map.site_anchor(side+"_north")
+		var crest := Map.point(hill.center_m)
+		check(crest.y < outpost.y and Map.height_at(crest*Map.METRES_PER_UNIT) > pad_height+20.0 and World.on_hill(crest),"Northern outpost crest provides usable high ground for "+side)
+		check(ridge_route_legal(outpost,crest,World.route(outpost,crest,"rifle",field),"rifle"),"Infantry can reach "+side+" northern hill crest")
+	Map.configure(true,true)
+	check(not Map.ridge_pass and Map.fronts and Map.definition() == original_definition and Map.fronts_terrain() == original_grid,"Default Fronts selection restores its identity, definition and grid metadata")
+	check(is_equal_approx(Map.height_at(Map.point([1415,100])*Map.METRES_PER_UNIT),original_height),"Returning to Fronts restores the original height grid")
+	Map.configure(false)
+	check(not Map.enabled and not Map.ridge_pass and World.BOUNDS == Rect2(0,-540,960,1620) and Field.BOUNDS.size == Vector2(960,540),"Disabling Ridge Pass restores legacy map bounds and identity")
+	check(Landforms.hill_strength(Vector2(210,170)) > 0.9,"Disabling Ridge Pass restores legacy hills")
+
+func ridge_route_legal(start: Vector2, target: Vector2, route: PackedVector2Array, kind: String) -> bool:
+	if route.is_empty() or route[route.size()-1].distance_to(target)*Map.METRES_PER_UNIT > 0.1: return false
+	var previous := start
+	for at: Vector2 in route:
+		var steps := maxi(1,ceili(previous.distance_to(at)*Map.METRES_PER_UNIT/10.0))
+		for sample in steps+1:
+			if not World.passable(previous.lerp(at,float(sample)/steps),kind): return false
+		previous = at
 	return true
 
 func sight_height_cache_case() -> void:

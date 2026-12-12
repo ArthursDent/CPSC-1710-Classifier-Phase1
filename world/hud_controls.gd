@@ -45,6 +45,7 @@ static func install(world, armored_button: Button) -> void:
 	_button(world.fog_button,Vector2(100,34))
 	_button(world.save_button,Vector2(86,30))
 	_button(world.load_button,Vector2(86,30))
+	_button(world.hud.get_node("NewMap"),Vector2(110,30))
 	_button(world.smoke_button,Vector2(110,30))
 	_button(world.commander_focus,Vector2(102,30))
 	_button(world.commander_style,Vector2(110,30))

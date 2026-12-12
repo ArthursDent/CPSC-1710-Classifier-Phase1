@@ -201,7 +201,8 @@ func _seed_scenario() -> void:
 			"position":Map.point(node.position_m),"owner":"","capture":0.0,"resource":node.kind}
 		if node.kind == "rare_earth": deposit["open_approach"] = Map.point(node.open_approach_m)
 		deposits.append(deposit)
-	for site: String in ["blue_north","blue_south","red_north","red_south"]:
+	for location: Dictionary in definition.layout.sites:
+		var site: String = location.id
 		var side := site.get_slice("_",0)
 		var letter := side.substr(0,1).to_upper()
 		var rare_index := 0
@@ -212,7 +213,9 @@ func _seed_scenario() -> void:
 			var deposit := {"id":site+":"+source.id,"source_id":source.id,"home_site_id":site,"credited_site_id":site,"district":"central",
 				"position":position,"owner":source.owner,"capture":0.0,"resource":source.resource}
 			if source.resource == "rare_earth":
-				var edge: Dictionary = placement.starting_rare_earth_relocation_option.edge_outcrops_by_site[site][rare_index]
+				var edges: Array = placement.starting_rare_earth_relocation_option.edge_outcrops_by_site.get(site,[])
+				if rare_index >= edges.size(): continue
+				var edge: Dictionary = edges[rare_index]
 				deposit.position = Map.point(edge.position_m)
 				deposit["open_approach"] = Map.point(edge.open_approach_m)
 				rare_index += 1

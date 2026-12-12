@@ -76,7 +76,7 @@ def source_hashes(root=ROOT):
         'Modern Drone RTS.sln', 'export_presets.cfg', 'balance/RTS Buildout.xlsx')]
     for folder in ('campaign', 'world', 'shared', 'simulation', 'csharp', 'prototype3d', 'addons'):
         paths.extend(p for p in (root/folder).rglob('*') if p.suffix in
-            ('.gd', '.cs', '.gdshader', '.tscn', '.tres', '.cfg'))
+            ('.gd', '.cs', '.gdshader', '.tscn', '.tres', '.cfg', '.json', '.bin'))
     return {str(p.relative_to(root)):digest(p) for p in sorted(paths)}
 
 

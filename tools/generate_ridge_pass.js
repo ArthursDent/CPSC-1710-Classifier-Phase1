@@ -1,0 +1,109 @@
+// Deterministic, dependency-free Ridge Pass map bake. Run: node tools/generate_ridge_pass.js
+// Only Ridge Pass files are written. Original Fronts sources remain unchanged.
+const fs = require('fs');
+const path = require('path');
+const root = path.resolve(__dirname, '..');
+const read = name => JSON.parse(fs.readFileSync(path.join(root, 'shared', name), 'utf8'));
+const write = (name, value) => fs.writeFileSync(path.join(root, 'shared', name), JSON.stringify(value, null, 1) + '\n');
+const map = read('two_site_map.json');
+map.revision = 'ridge_pass_v1';
+map.provenance = {
+ generator: 'tools/generate_ridge_pass.js',
+ design: 'planning/ridge-pass-map.md',
+ inherited_rear_economy: 'shared/two_site_map.json',
+ inherited_source_audit: map.provenance.source_audit,
+};
+map.layout.status = 'implemented_ridge_pass';
+map.layout.notes = ['Ridge Pass: one rear hub and forward outpost per faction; central economic objective; destroy enemy bases to win.'];
+map.layout.sites = map.layout.sites.filter(s => s.id.endsWith('_north'));
+for (const site of map.layout.sites) site.center[1] = 1750;
+map.layout.capture_points = [[1415, 1750]];
+map.layout.capture_sites = [{id:'ridge_center',center:[1415,1750],rules:'capture_rules',terrain:'ridge_pass'}];
+map.layout.capture_rules.scope = 'ridge_center';
+map.layout.capture_area_terrain = [];
+map.layout.neutral_resource_areas = [];
+const edit = map.placement.map_edit_20261126;
+edit.mountains = [{proposed_mountain_extent_m: [925, -460, 1905, 660]}];
+edit.woods_m = [];
+edit.export_hubs = edit.export_hubs.filter(s => s.site.endsWith('_north'));
+for (const hub of edit.export_hubs) { hub.extent_m[1] += 1750; hub.extent_m[3] += 1750; }
+for (const id of Object.keys(edit.added_base_oil_m)) if (id.endsWith('_south')) delete edit.added_base_oil_m[id];
+map.placement.neutral_nodes = [];
+map.placement.starting_rare_earth_relocation_option.edge_outcrops_by_site = {};
+const hubs = map.placement.map_edit_20261127;
+hubs.roads_m = hubs.roads_m.filter(r => r.site.endsWith('_north'));
+hubs.rail_corridors_m = hubs.rail_corridors_m.filter(r => r.site.endsWith('_north'));
+for (const road of hubs.roads_m) road.line_m = road.side === 'blue' ? [[-2731,1750],[-300,1750]] : [[5561,1750],[3130,1750]];
+for (const rail of hubs.rail_corridors_m) rail.line_m = rail.side === 'blue' ? [[-2731,1810],[-300,1810]] : [[5561,1810],[3130,1810]];
+hubs.clear_lines = [...hubs.roads_m.map(r => ({side:r.side,line_m:r.line_m,clear_m:55})), ...hubs.rail_corridors_m.map(r => ({side:r.side,line_m:r.line_m,clear_m:25}))];
+// Keep the established rear hub resources and rear woodland, independent in the new definition.
+write('ridge_pass_map.json', map);
+
+const clamp = x => Math.max(0, Math.min(1, x));
+const smooth = (a,b,x) => { const t=clamp((x-a)/(b-a)); return t*t*(3-2*t); };
+function segment(x,y,a,b) {
+ const dx=b[0]-a[0],dy=b[1]-a[1],t=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy));
+ return [Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy),t];
+}
+const branches = [
+ [[1415,100],[1100,520],[770,880],[400,1200]],
+ [[1415,100],[1730,520],[2060,880],[2430,1200]],
+ [[1415,100],[1415,-450],[1250,-1000]],
+];
+const hills = [
+ {center_m:[-80,1360],radii_m:[280,280],height_m:42,role:'blue_outpost_north'},
+ {center_m:[2910,1360],radii_m:[280,280],height_m:42,role:'red_outpost_north'},
+ {center_m:[520,2620],radii_m:[620,480],height_m:30},
+ {center_m:[2310,2620],radii_m:[620,480],height_m:30},
+ {center_m:[1415,3300],radii_m:[730,520],height_m:36},
+ {center_m:[-900,350],radii_m:[600,420],height_m:24},
+ {center_m:[3730,350],radii_m:[600,420],height_m:24},
+ {center_m:[-950,3150],radii_m:[650,540],height_m:27},
+ {center_m:[3780,3150],radii_m:[650,540],height_m:27},
+];
+const roads = [...hubs.roads_m.map(r=>r.line_m), [[0,1750],[1415,1750]], [[1415,1750],[2830,1750]], [[300,1850],[650,2250]], [[650,2250],[2180,2250]], [[2180,2250],[2530,1850]]];
+const pads = [...hubs.hubs.map(h=>[...h.center,300]), ...map.layout.sites.map(s=>[...s.center,300])];
+const woods = [
+ [[-390,490],[-160,440],[130,510],[220,720],[120,1000],[-220,1100],[-420,920]],
+ [[3220,490],[2990,440],[2700,510],[2610,720],[2710,1000],[3050,1100],[3250,920]],
+ [[600,2700],[850,2580],[1080,2730],[1120,2960],[870,3070],[590,2960]],
+ [[2230,2700],[1980,2580],[1750,2730],[1710,2960],[1960,3070],[2240,2960]],
+ [[560,390],[730,290],[950,480],[920,730],[750,860],[540,690]],
+ [[2270,390],[2100,290],[1880,480],[1910,730],[2080,860],[2290,690]],
+];
+const width=1000,height=600,cell=10,cells=width*height;
+const bytes=Buffer.alloc(cells*5);
+for(let iy=0;iy<height;iy++) for(let ix=0;ix<width;ix++) {
+ const x=(ix+.5)*cell-3585,y=(iy+.5)*cell-1250;
+ const symmetricX=Math.abs(x-1415);
+ let relief=3+2*Math.cos(symmetricX/290)*Math.sin(y/330)+1.5*Math.cos(symmetricX/135+y/200);
+ const mountainR=Math.hypot((x-1415)/570,(y-100)/660);
+ let mountain=230*Math.pow(Math.max(0,1-mountainR),1.15)*(1+.08*Math.sin(symmetricX/47));
+ relief=Math.max(relief,mountain);
+ for(const branch of branches) for(let j=0;j<branch.length-1;j++) {
+  const [d,t]=segment(x,y,branch[j],branch[j+1]);
+  const along=(j+t)/(branch.length-1),crest=190*(1-along)+24*along;
+  relief=Math.max(relief,crest*Math.exp(-d/(100+30*along))*(1-smooth(240,420,d)));
+ }
+ for(const hill of hills) {
+  const r=Math.hypot((x-hill.center_m[0])/hill.radii_m[0],(y-hill.center_m[1])/hill.radii_m[1]);
+  relief += hill.height_m*Math.pow(Math.max(0,1-r*r),2);
+ }
+ let preserve=1;
+ for(const [px,py,r] of pads) preserve=Math.min(preserve,smooth(r,r+70,Math.max(Math.abs(x-px),Math.abs(y-py))));
+ preserve=Math.min(preserve,smooth(115,230,Math.hypot(x-1415,y-1750)));
+ for(const road of roads) preserve=Math.min(preserve,smooth(55,110,segment(x,y,...road)[0]));
+ for(const resource of hubs.resources) preserve=Math.min(preserve,smooth(105,155,Math.hypot(x-resource.position_m[0],y-resource.position_m[1])));
+ relief=6+(relief-6)*preserve;
+ const index=iy*width+ix;
+ bytes.writeFloatLE(relief,index*4);
+ bytes[cells*4+index]=Math.round(clamp((relief-6)/65)*254);
+}
+fs.writeFileSync(path.join(root,'shared/ridge_pass_terrain.bin'),bytes);
+write('ridge_pass_terrain.json',{
+ option:'ridge_pass',cell_m:cell,size:[width,height],capture_pad_height_m:6,
+ mountain_peak_m:[1415,100],ridges_m:branches,outpost_hills:hills.slice(0,2),
+ hills_m:hills,micro_blue_m:[],woods_m:woods,
+ notes:'Height, rendered relief, movement and LOS use this one grid. Central mountain footprint is impassable; connected ridges and outpost hills have legal foot approaches. Open central and southern vehicle lanes are baked flat.'
+});
+console.log('Wrote independent Ridge Pass definition, height/kind grid and terrain metadata.');

@@ -153,6 +153,12 @@ func outposts() -> Dictionary:
 # Outposts the enemy holds (a lost own one included), the current target first: nearest an outpost `side` holds,
 # ties in that side's order (ORDER for Red, BLUE_ORDER for Blue).
 func targets(side := "red") -> Array:
+	if Map.ridge_pass:
+		var out: Array = []
+		for point: Dictionary in game.capture_points.points:
+			if point.owner != side: out.append("ridge_center")
+		out.append("enemy_hub")
+		return out
 	var all := outposts()
 	var order: Array = ORDER if side == "red" else BLUE_ORDER
 	var held := order.filter(func(s): return all.has(s) and all[s].owner == side)
@@ -167,6 +173,9 @@ func targets(side := "red") -> Array:
 # Just behind the outpost `side` holds nearest its current target; its hub when it holds none.
 # Combined Arms stages forward in the North open lane so forces engage there instead of pulling back.
 func staging(side := "red") -> Vector2:
+	if Map.ridge_pass:
+		var own: String = side+"_north"
+		return outposts()[own].position if outposts().get(own,{}).get("owner","") == side else Map.hub_anchor(side)
 	var all := outposts()
 	var list := targets(side)
 	var hub := Map.hub_anchor(side)
@@ -200,7 +209,14 @@ func _observe(part: String, view: Dictionary, side: String, faction_knowledge = 
 # Outposts, waypoints, breaches and defensive sites: read after the units and economy parts.
 func _observe_fronts(view: Dictionary, side: String) -> void:
 	var all := outposts()
-	view.objectives = targets(side).map(func(s): return {"id":"outpost:"+s,"kind":"outpost","position":all[s].position,"works":_works_near(all[s].position)})
+	if Map.ridge_pass:
+		view.objectives = []
+		for point: Dictionary in game.capture_points.points:
+			if point.owner != side:
+				view.objectives.append({"id":"capture:"+point.id,"kind":"capture","position":point.position,"works":[]})
+		view.objectives.append({"id":"enemy_hub","kind":"base","position":Map.hub_anchor(OutpostCapture.other(side)),"works":[]})
+	else:
+		view.objectives = targets(side).map(func(s): return {"id":"outpost:"+s,"kind":"outpost","position":all[s].position,"works":_works_near(all[s].position)})
 	# Ownership is public; only the observing side's capture timer is exposed.
 	view["outposts"] = []
 	for id: String in all:
@@ -418,6 +434,7 @@ func _red_rally(rally: Vector2, id: String) -> Vector2:
 	return game.rally_slot(rally,id,forces._enemies,true)
 
 func _end_result() -> String:
+	if Map.ridge_pass: return super()
 	return "" # The world's outpost rule (fronts_result) ends the fronts game.
 
 # Bulldozer sites: a free deposit near the side's hub for a mine, otherwise open ground behind the hub.

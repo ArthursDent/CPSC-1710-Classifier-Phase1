@@ -20,24 +20,26 @@ const TRADE_EDGE_M := {"blue":-1585.0,"red":4415.0} # The map's x edges before t
 static func error(site: String, template: String) -> String:
 	if site not in ["blue_north","blue_south","red_north","red_south"]:
 		return "Unknown development site: "+site
-	if template not in ["normal","prepared","prepared_pair","fronts"] or (site.begins_with("red") and template in ["normal","fronts"]):
+	if template not in ["normal","prepared","prepared_pair","fronts","ridge_pass"] or (site.begins_with("red") and template in ["normal","fronts","ridge_pass"]):
 		return "Supported starts: normal Blue, prepared Blue or Red, a prepared same-team pair, or the Blue fronts start"
+	if template == "ridge_pass" and site != "blue_north": return "Ridge Pass starts at blue_north"
 	return ""
 
 # Both of a side's sites in one game, switched with Tab.
 static func paired(template: String) -> bool:
-	return template in ["prepared_pair","fronts"]
+	return template in ["prepared_pair","fronts","ridge_pass"]
 
 static func setup(game, site: String, template: String) -> void:
+	if template == "ridge_pass": Map.configure(true,true,"ridge_pass")
 	if paired(template):
-		_setup_pair(game,site)
+		_setup_pair(game,site,template)
 	else:
 		_setup_site(game,site,template)
-	if template == "fronts":
-		Map.configure(true,true) # Before roads and works, which read the ground.
+	if template in ["fronts","ridge_pass"]:
+		Map.configure(true,true,"ridge_pass" if template == "ridge_pass" else "") # Before roads and works, which read the ground.
 		Field.terrain_at(Vector2.ZERO) # Reset the road caches now, or the next read would drop the roads laid below.
 	lay_hub_roads(game.forces,template)
-	if template == "fronts":
+	if template in ["fronts","ridge_pass"]:
 		game.map_template = template
 		_make_outposts(game,site.get_slice("_",0))
 		_add_rear_hub(game,site.get_slice("_",0))
@@ -108,6 +110,9 @@ static func outpost_zone(site: String) -> Vector2:
 
 # The trench runs north-south, centred on a coarse cell boundary so each end bunker has its own cell.
 static func _dig_outpost(forces: Forces, front: Vector2, side: String) -> void:
+	if Map.ridge_pass:
+		_dig_ridge_outpost(forces,front,side)
+		return
 	var field = forces.field
 	var boundary := front.y
 	var half := 25.0/World.METRES_PER_UNIT
@@ -126,6 +131,31 @@ static func _dig_outpost(forces: Forces, front: Vector2, side: String) -> void:
 		var cell := Field.work_key("bunker",at)
 		field.structures[cell] = "bunker"
 		field.structure_positions[cell] = at
+	forces.replan_vehicles()
+
+# Ridge Pass only: 100 m face plus two connected 25 m returns; open at the rear.
+static func _dig_ridge_outpost(forces: Forces, front: Vector2, side: String) -> void:
+	var toward := -1 if side == "red" else 1
+	var top := Field.fine_key(front-Vector2(0,50.0/World.METRES_PER_UNIT)+Vector2(0,Field.FINE*0.5))
+	var bottom := top+Vector2i(0,19)
+	var cells: Array[Vector2i] = []
+	for i in range(5,0,-1): cells.append(top-Vector2i(toward*i,0))
+	cells.append_array(Forces.wall_cells(top,bottom))
+	for i in range(1,6): cells.append(bottom-Vector2i(toward*i,0))
+	for i in cells.size():
+		var cell: Vector2i = cells[i]
+		var error := forces.work_error("trench",Field.key_center(cell),side,false)
+		if error != "": push_error("Ridge Pass trench: "+error)
+		forces.field.structures[cell] = "trench"
+		forces.wall_axes[cell] = Vector2i.DOWN if i >= 5 and i < 25 else Vector2i.RIGHT
+	forces.piece_poses.merge(Forces.line_poses(cells))
+	for end in [-1.0,1.0]:
+		var at := forces.work_position("bunker",front+Vector2(0,end*65.0/World.METRES_PER_UNIT))
+		var error := forces.work_error("bunker",at,side,false)
+		if error != "": push_error("Ridge Pass bunker: "+error)
+		var cell := Field.work_key("bunker",at)
+		forces.field.structures[cell] = "bunker"
+		forces.field.structure_positions[cell] = at
 	forces.replan_vehicles()
 
 # Project 1 slice 2 rear base (three-projects.md): Barracks, Logistics Center, Construction Center with 1 Bulldozer,
@@ -215,7 +245,7 @@ static func _park_trucks_at_export_hub(game, side: String, production: Productio
 # Project 1 (2026-11-27): finished roads from each side's hub to both of its forward sites, in a V.
 # Drawn turned along the true line, like a dragged road.
 static func lay_hub_roads(forces: Forces, template := "") -> void:
-	if template == "fronts":
+	if template in ["fronts","ridge_pass"]:
 		register_main_roads()
 		for cell: Vector2i in Field.paved_cells: Field.road_cells[cell] = true
 		return
@@ -268,12 +298,12 @@ static func _place_front_armies(game, side: String) -> void:
 
 # Both same-team prepared starts at once, each built by the single-site constructor, then merged into
 # one movement simulation with separate site records. `viewed` is the site shown first.
-static func _setup_pair(game, viewed: String) -> void:
+static func _setup_pair(game, viewed: String, template := "prepared_pair") -> void:
 	var registry := Registry.new()
 	var forces = null
 	var oil = null
 	for site: String in Registry.site_ids(viewed.get_slice("_",0)):
-		_setup_site(game,site,"prepared",oil)
+		_setup_site(game,site,"prepared",oil,"ridge_pass" if template == "ridge_pass" else "")
 		oil = game.production_view.production.oil
 		registry.add(site,game.economy,game.production_view.production,game.diplomacy,game.fuel)
 		if forces == null:
@@ -293,7 +323,7 @@ static func _setup_pair(game, viewed: String) -> void:
 	game.focus = World.to_metres(Map.site_anchor(viewed))
 	forces.set_world_buildings(registry.buildings)
 
-static func _setup_site(game, site: String, template: String, oil = null) -> void:
+static func _setup_site(game, site: String, template: String, oil = null, variant := "") -> void:
 	# First take a pristine source-constructor snapshot in its native frame.
 	# No terrain, fog or visual nodes have been initialized at this point.
 	Map.configure(false)
@@ -349,7 +379,7 @@ static func _setup_site(game, site: String, template: String, oil = null) -> voi
 		"units":(game.forces._enemies if red else game.forces._units).duplicate(true),
 		"gold":game.economy.gold,"stocks":game.economy.stockpiles.duplicate(true),
 		"population":game.economy.population,"working_age":game.economy.working_age,"anchor":source_anchor}
-	Map.configure(true)
+	Map.configure(true,variant == "ridge_pass",variant)
 	var anchor: Vector2 = Map.site_anchor(site)
 	var offset := anchor-source_anchor
 	production.home_site_id = site

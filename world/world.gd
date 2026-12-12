@@ -302,6 +302,7 @@ func switch_site() -> void:
 func _map_launch() -> Dictionary:
 	if not map_options.is_empty(): return map_options.duplicate()
 	var args := OS.get_cmdline_user_args()
+	if "--ridge-pass" in args: return {"site":"blue_north","template":"ridge_pass","red":"balanced"}
 	if "--two-site-map-dev" not in args:
 		return {"site":"blue_north","template":"fronts","red":"balanced"} if OS.has_feature("commercial") else {}
 	var options := {"site":"","template":""}
@@ -341,7 +342,7 @@ func _ready() -> void:
 			return
 		map_options = options
 		MapStart.setup(self,options.site,options.template)
-		if not options.get("duel",false) and (str(options.get("red","")) != "" or str(options.get("blue","")) != ""):
+		if not options.get("duel",false) and (options.template == "ridge_pass" or str(options.get("red","")) != "" or str(options.get("blue","")) != ""):
 			start_fronts_commander(str(options.get("red","balanced")),str(options.get("blue","")))
 	else:
 		if previous_map:
@@ -540,7 +541,7 @@ func start_commander_test(settings: Dictionary = {}, record := true) -> void:
 # Project 1 slice 3b: a scripted Red commander for the fronts start (FrontsCommander.names()); without one Red stands.
 # A `blue` personality (version 1 step 1, --blue=) also hands Blue to a scripted commander: commander against commander.
 func start_fronts_commander(personality: String, blue := "") -> void:
-	if map_template != "fronts" or registry == null or personality not in FrontsCommander.names() or (blue != "" and blue not in FrontsCommander.names()):
+	if map_template not in ["fronts","ridge_pass"] or registry == null or personality not in FrontsCommander.names() or (blue != "" and blue not in FrontsCommander.names()):
 		push_error("Unknown fronts commander %s (choose %s)" % [personality if blue == "" or blue in FrontsCommander.names() else blue,", ".join(FrontsCommander.names())])
 		return
 	if commander != null: commander.close()
@@ -583,6 +584,15 @@ func _exit_tree() -> void:
 	if commander != null:
 		commander.close()
 	if registry != null: registry.release()
+
+# Select a new single-player game through the same entry point as normal launch.
+func new_skirmish(template: String) -> void:
+	if template not in ["fronts","ridge_pass"]: return
+	var next = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	next.map_options = {"site":"blue_north","template":template,"red":"balanced"}
+	get_tree().root.add_child(next)
+	get_tree().current_scene = next
+	queue_free()
 
 # ---------------------------------------------------------------- scene
 
@@ -997,6 +1007,17 @@ func _build_hud() -> void:
 	load_button.size = Vector2(86,30)
 	load_button.pressed.connect(load_game)
 	hud.add_child(load_button)
+	var new_map := MenuButton.new()
+	new_map.name = "NewMap"
+	new_map.text = "New map"
+	new_map.flat = false
+	new_map.tooltip_text = "Start a new single-player game: Fronts or Ridge Pass"
+	new_map.position = Vector2(620,86)
+	new_map.custom_minimum_size = Vector2(110,30)
+	new_map.get_popup().add_item("Fronts",0)
+	new_map.get_popup().add_item("Ridge Pass",1)
+	new_map.get_popup().id_pressed.connect(func(id): new_skirmish.call_deferred("fronts" if id == 0 else "ridge_pass"))
+	hud.add_child(new_map)
 	smoke_button.text = "Fire smoke"
 	smoke_button.position = Vector2(192,48)
 	smoke_button.size = Vector2(110,30)
@@ -1117,6 +1138,7 @@ func _build_stock_panel(Minimap) -> void:
 		count.text = "0"
 		count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.add_child(count)
+		count.size = Vector2(cell.size.x-26,19) # Refit after the inherited font resolves.
 		stock_labels[items[i][0]] = count
 	# Above the minimap: one button that cycles the selection through the player's Bulldozers.
 	dozer_button.name = "BulldozerCycle"
@@ -3023,7 +3045,7 @@ func restore_scenario(value: Dictionary) -> void:
 		# Leaving a pair: keep one site's objects as the single economy the load then overwrites.
 		Registry.detach(self)
 		registry = null
-	Map.configure(value.id == "two_site_map_dev",map_template == "fronts")
+	Map.configure(value.id == "two_site_map_dev",map_template in ["fronts","ridge_pass"],"ridge_pass" if map_template == "ridge_pass" else "")
 	Field.terrain_at(Vector2.ZERO) # Reset definition-dependent road caches before restoring saved roads.
 	forces.controlled_side = player_side()
 	forces.home_site_id = map_site_id
@@ -3032,7 +3054,7 @@ func restore_scenario(value: Dictionary) -> void:
 	forces.red_drone_economy = economy if player_side() == "red" else null
 	if MapStart.paired(map_template):
 		registry = Registry.blank(self,player_side(),map_template)
-	if map_template == "fronts":
+	if map_template in ["fronts","ridge_pass"]:
 		MapStart.register_main_roads()
 	else:
 		Field.main_roads.clear()
@@ -3106,7 +3128,7 @@ func _refresh() -> void:
 	commander_label.text = "Map development scenario: one active site · %s / %s" % [map_site_id.replace("_"," ").capitalize(),map_template] if Map.enabled else ""
 	if registry != null:
 		commander_label.text = "Map development scenario: two prepared sites · Stock and orders: %s · Tab switches site" % registry.active.replace("_"," ").capitalize()
-		if not registry.outposts.is_empty(): commander_label.text = "Fronts · viewing %s · Tab switches location\n%s" % [registry.active.replace("_"," ").capitalize(),_fronts_status()]
+		if not registry.outposts.is_empty(): commander_label.text = "%s · viewing %s · Tab switches location\n%s" % ["Ridge Pass" if map_template == "ridge_pass" else "Fronts",registry.active.replace("_"," ").capitalize(),_fronts_status()]
 	if hud.has_node("ArmoredRaid"): hud.get_node("ArmoredRaid").disabled = Map.enabled
 	if commander != null:
 		var description: Dictionary = commander.provider.describe()
@@ -3361,6 +3383,9 @@ func _step_capture_points(delta: float) -> void:
 	elif map_site_id != "":
 		economies[map_site_id] = economy
 		productions[map_site_id] = production_view.production
+	if map_template == "ridge_pass" and commander != null:
+		economies["red_hub"] = commander.red_economy
+		productions["red_hub"] = commander.red_production
 	capture_points.step(delta,forces,economies,productions,map_site_id)
 	for event: Dictionary in capture_points.captured_events:
 		var taker: String = event.site.replace("_"," ").capitalize() if event.site != "" else event.owner.capitalize()
@@ -3377,7 +3402,7 @@ func _step_outposts(delta: float) -> void:
 		else:
 			var left: Array = _own_outposts().filter(func(id): return registry.outposts[id].owner == player_side())
 			_notify("%s outpost lost: enemy infantry held it %ds with none of yours there%s" % [name,int(OutpostCapture.CAPTURE_SECONDS),
-				" · lose %s too and you are defeated" % _outpost_name(left[0]) if left.size() == 1 else ""])
+				" · lose %s too and you are defeated" % _outpost_name(left[0]) if left.size() == 1 and map_template != "ridge_pass" else ""])
 	var result := fronts_result()
 	if result != "": _notify(_result_text(result))
 
@@ -3389,17 +3414,24 @@ func _outpost_name(id: String) -> String:
 
 # Why the match ended (user playtest, 2026-12-09): which outposts changed hands, when, and how an outpost falls.
 func _result_text(result: String) -> String:
+	if map_template == "ridge_pass":
+		return "VICTORY: enemy Construction Center destroyed" if result == "victory" else "DEFEAT: your Construction Center was destroyed"
 	var ids: Array = registry.outposts.keys().filter(func(id): return not id.begins_with(player_side()+"_")) if result == "victory" else _own_outposts()
 	var when: Array = ids.map(func(id): return "%s %s" % [_outpost_name(id),registry.outposts[id].get("taken_on","")])
 	if result == "victory": return "VICTORY: both enemy outposts are yours (%s)" % ", ".join(when)
 	return "DEFEAT: the enemy took both your outposts (%s).\nAn outpost falls after %ds of enemy infantry inside it with none of your infantry or combat vehicles there." % [", ".join(when),int(OutpostCapture.CAPTURE_SECONDS)]
 
 func fronts_result() -> String:
+	if map_template == "ridge_pass" and registry != null:
+		var alive: bool = registry.records["blue_hub"].production.buildings.values().any(func(b): return b.kind == "construction_center" and b.hp > 0.0)
+		var enemy_alive: bool = forces._enemies.values().any(func(b): return b.get("structure",false) and b.kind == "construction_center" and b.hp > 0.0)
+		return "defeat" if not alive else ("victory" if not enemy_alive else "")
 	return OutpostCapture.result(registry.outposts,player_side()) if registry != null and not registry.outposts.is_empty() else ""
 
 func _fronts_status() -> String:
 	var result := fronts_result()
 	if result != "": return _result_text(result)
+	if map_template == "ridge_pass": return "Ridge Pass · Hold the central objective for Gold and Population · Destroy enemy Construction Center to win"
 	var side := player_side()
 	var parts := []
 	for site: String in registry.outposts:

@@ -63,7 +63,8 @@ func _seed_scenario() -> void:
 		if node.kind == "oil":
 			reservoirs.append({"id":node.id,"bundle_id":node.area,"home_site_id":"","credited_site_id":"","position":Map.point(node.position_m),"known":false})
 	var edit: Dictionary = definition.placement.map_edit_20261126
-	for site: String in ["blue_north","blue_south","red_north","red_south"]:
+	for location: Dictionary in definition.layout.sites:
+		var site: String = location.id
 		var side := site.get_slice("_",0)
 		var ids: Array = ["OIL-1","OIL-6","OIL-7"] if side == "blue" else ["OIL-2","OIL-8","OIL-9"]
 		for source: Dictionary in definition.source_audit.oil:
@@ -71,7 +72,7 @@ func _seed_scenario() -> void:
 			reservoirs.append({"id":site+":"+source.id,"source_id":source.id,"home_site_id":site,"credited_site_id":site,
 				"position":Map.site_anchor(site)+Map.base_relative(source.id,site)/World.METRES_PER_UNIT,"known":false})
 		var number := 0
-		for relative: Array in edit.added_base_oil_m[site]: # The farther wells.
+		for relative: Array in edit.added_base_oil_m.get(site,[]): # The farther wells, when this map defines them.
 			number += 1
 			reservoirs.append({"id":"%s:OIL-N%d" % [site,number],"source_id":"OIL-N%d" % number,"home_site_id":site,"credited_site_id":site,
 				"position":Map.site_anchor(site)+Vector2(relative[0],relative[1])/World.METRES_PER_UNIT,"known":false})

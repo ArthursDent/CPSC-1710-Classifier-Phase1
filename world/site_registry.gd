@@ -9,6 +9,7 @@ const Fuel = preload("res://campaign/fuel.gd")
 const Diplomacy = preload("res://campaign/diplomacy.gd")
 const Production = preload("res://campaign/production.gd")
 const OutpostCapture = preload("res://campaign/outpost_capture.gd")
+const Map = preload("res://shared/two_site_map.gd")
 
 var records := {} # site id -> {"economy","production","diplomacy","fuel"}, in fixed step order.
 var active := ""
@@ -22,6 +23,8 @@ var outposts := {}
 
 # The fronts start adds the side's rear hub, first: Tab goes hub, north, south, then any enemy outpost taken.
 static func site_ids(faction: String, template := "") -> Array:
+	if template == "ridge_pass": return [faction+"_hub",faction+"_north",OutpostCapture.other(faction)+"_north"]
+	if template == "" and Map.ridge_pass: return [faction+"_north"]
 	if template == "fronts":
 		var enemy := OutpostCapture.other(faction)
 		return [faction+"_hub",faction+"_north",faction+"_south",enemy+"_north",enemy+"_south"]
@@ -135,7 +138,7 @@ static func error(value: Variant, faction: String, template := "") -> String:
 static func blank(game, faction: String, template := ""):
 	var registry = load("res://world/site_registry.gd").new()
 	var oil := Production.OilNetwork.new()
-	registry.shared_economy = template == "fronts"
+	registry.shared_economy = template in ["fronts","ridge_pass"]
 	var shared := Economy.new()
 	for id: String in site_ids(faction,template):
 		var production := Production.new()

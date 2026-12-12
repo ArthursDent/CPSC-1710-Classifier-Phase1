@@ -319,12 +319,12 @@ func ammo_world() -> void:
 	view.drone_buttons.auto_resupply.pressed.emit()
 	check(f._units[squad_id].auto_resupply == false,"Auto-resupply button toggles state")
 	var saved_ammo := WorldSave.snapshot(game)
-	check(int(saved_ammo.version) == 150,"Save version bumped to 150")
+	check(int(saved_ammo.version) == WorldSave.VERSION,"Ammunition save uses current development version")
 	f._units[squad_id].basic_ammo.ammo_bullets = 0
 	f._units[squad_id].auto_resupply = true
 	view.production.set_ammo_slider(bmf,"ammo_bullets",20)
 	view.production.buildings[cache_id].stores.ammo_bullets = 0
-	check(WorldSave.restore(game,saved_ammo) == "","World save v150 restores ammunition state")
+	check(WorldSave.restore(game,saved_ammo) == "","Current world save restores ammunition state")
 	check(int(f._units[squad_id].basic_ammo.ammo_bullets) == 10 and f._units[squad_id].auto_resupply == false,"Unit bullet count and auto-resupply toggle survive save/load")
 	check(int(view.production.ammo_allocation(bmf).ammo_bullets) == 60 and int(view.production.buildings[cache_id].stores.ammo_bullets) == cached,"Facility slider allocation and Ammo Cache stored rounds survive save/load")
 	f._units.erase(squad_id)

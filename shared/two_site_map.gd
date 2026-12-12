@@ -7,8 +7,10 @@ const TRANSLATION := Vector2(3585,1250)
 const REVISION := "two_site_fronts_ridgeback_v3" # v3: tactical micro-relief (knolls, ridgelets, berms, sunken draws).
 static var enabled := false
 static var fronts := false # The fronts start: no deposits or rock outcrops round the forward outposts.
+static var ridge_pass := false # Independent single-outpost scenario; shares the authoritative grid kernel.
 static var generation := 0
 static var _definition: Dictionary = {}
+static var _ridge_definition: Dictionary = {}
 static var _mountains: Array = []
 static var _hills: Array = []
 static var _woods: Array = []
@@ -34,9 +36,15 @@ static var _grid_kind := PackedByteArray()
 static var _kernel = preload("res://csharp/TerrainKernel.cs").new() # Heights and sight rays.
 const RAVINE := 255
 
-static func configure(value: bool, fronts_start := false) -> void:
+static func configure(value: bool, fronts_start := false, variant := "") -> void:
 	enabled = value
-	fronts = fronts_start
+	var next_ridge := value and variant == "ridge_pass"
+	if next_ridge != ridge_pass:
+		_fronts_terrain.clear()
+		_grid_height.clear()
+		_grid_kind.clear()
+	ridge_pass = next_ridge
+	fronts = fronts_start or ridge_pass
 	generation += 1
 	_mountains.clear()
 	_hills.clear()
@@ -53,14 +61,19 @@ static func configure(value: bool, fronts_start := false) -> void:
 	_terrain_cache.clear()
 
 static func definition() -> Dictionary:
+	if ridge_pass:
+		if _ridge_definition.is_empty():
+			_ridge_definition = JSON.parse_string(FileAccess.get_file_as_string("res://shared/ridge_pass_map.json"))
+		return _ridge_definition
 	if _definition.is_empty():
 		_definition = JSON.parse_string(FileAccess.get_file_as_string("res://shared/two_site_map.json"))
 	return _definition
 
 static func fronts_terrain() -> Dictionary:
 	if _fronts_terrain.is_empty():
-		_fronts_terrain = JSON.parse_string(FileAccess.get_file_as_string("res://shared/fronts_terrain.json"))
-		var bytes := FileAccess.get_file_as_bytes("res://shared/fronts_terrain.bin")
+		var stem := "ridge_pass_terrain" if ridge_pass else "fronts_terrain"
+		_fronts_terrain = JSON.parse_string(FileAccess.get_file_as_string("res://shared/"+stem+".json"))
+		var bytes := FileAccess.get_file_as_bytes("res://shared/"+stem+".bin")
 		var cells: int = int(_fronts_terrain.size[0])*int(_fronts_terrain.size[1])
 		assert(bytes.size() == cells*5,"fronts_terrain.bin does not match its header")
 		_grid_height = bytes.slice(0,cells*4).to_float32_array()
@@ -247,6 +260,7 @@ static func _prepare_drawn_woods(placement: Dictionary) -> void:
 	var centres := {}
 	for site: Dictionary in layout.sites: centres[site.id] = site.center
 	for faction: String in ["blue","red"]:
+		if not centres.has(faction+"_south"): continue
 		var north: Array = centres[faction+"_north"]
 		var south: Array = centres[faction+"_south"]
 		_clear_rects.append(_rect([north[0]-lane,north[1],south[0]+lane,south[1]]))

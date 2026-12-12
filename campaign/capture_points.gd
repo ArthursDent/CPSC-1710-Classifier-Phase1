@@ -153,6 +153,7 @@ func step(delta: float, forces, economies: Dictionary, productions: Dictionary, 
 			if chosen_site == "":
 				var first_home: String = active_capturers[0].get("home_site_id","")
 				chosen_site = first_home if first_home != "" else fallback_site_id
+			if Map.ridge_pass: chosen_site = active_side+"_hub"
 			point.capturing_side = active_side
 			point.capturing_site_id = chosen_site
 			point.progress += delta

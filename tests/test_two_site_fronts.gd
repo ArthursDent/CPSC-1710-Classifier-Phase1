@@ -27,6 +27,7 @@ func _run() -> void:
 	await rear_base_case()
 	await outposts_case()
 	await terrain_case()
+	await ridge_pass_case()
 	if failures == 0:
 		print("PASS: ridgeback terrain (ridges, saddles, flat pads, ravines, woods, trees, mirror); wider map, rear hubs 3.5 km from both fronts, V roads, woods, starting armies; rear base at the hub, Tab through three locations, one shared economy; forward outposts (trench, two bunkers, Logistics Center), defensive works only, trade at the hub; save")
 	quit(1 if failures > 0 else 0)
@@ -48,6 +49,64 @@ func close_game() -> void:
 	game = null
 	current_scene = null
 	await process_frame
+
+# Separate map, normal world constructor, existing capture economy and development save path.
+func ridge_pass_case() -> void:
+	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	game.map_options = {"site":"blue_north","template":"ridge_pass"}
+	root.add_child(game)
+	current_scene = game
+	game.set_physics_process(false)
+	game.set_process(false)
+	await process_frame
+	check(Map.ridge_pass and Map.fronts,"Ridge Pass selects its independent terrain")
+	check(game.registry.records.keys() == ["blue_hub","blue_north","red_north"],"Ridge Pass has one forward outpost per side and one player hub")
+	check(game.registry.outposts.size() == 2 and game.capture_points.points.size() == 1,"Two forward outposts and one central neutral objective")
+	check(game.player_side() == "blue" and game.commander != null,"Normal Ridge Pass launch has player control and active enemy commander")
+	check(game.hud.get_node("NewMap").get_popup().get_item_text(1) == "Ridge Pass","New map menu exposes Ridge Pass")
+	check(not game.hud.get_node("NewMap").get_global_rect().intersects(game.fog_button.get_global_rect()),"New map selector remains clear of Fog controls")
+	for side: String in ["blue","red"]:
+		var at: Vector2 = game.MapStart.outpost_zone(side+"_north")
+		var trench: Array = game.forces.field.structures.keys().filter(func(c): return game.forces.field.structures[c] == "trench" and Field.key_center(c).distance_to(at) < 30.0)
+		check(trench.size() == 30,"Each Ridge Pass outpost has exactly 150 m / 30 trench pieces")
+		var reached: Array = [trench[0]] if not trench.is_empty() else []
+		for _i in 30:
+			for cell in trench:
+				if not reached.has(cell) and reached.any(func(other): return absi(cell.x-other.x)+absi(cell.y-other.y) == 1): reached.append(cell)
+		check(reached.size() == 30,"Ridge Pass trench face and returns form one connected U")
+		var seen: Dictionary = game.commander.observation(side)
+		check(seen.objectives.size() == 2 and seen.objectives[0].id == "capture:ridge_center" and seen.objectives[1].id == "enemy_hub","Commander contests central economy then attacks enemy base")
+	var point: Dictionary = game.capture_points.points[0]
+	var blue: String = game.forces.add_product("infantry",point.position)
+	game.forces._units[blue].home_site_id = "blue_north"
+	game._step_capture_points(30.0)
+	check(point.owner == "blue" and point.credited_site_id == "blue_hub","Neutral capture credits Blue's economic hub")
+	var gold: float = game.economy.gold
+	game._step_capture_points(1.0)
+	check(game.economy.gold > gold,"Holding neutral objective pays existing Gold reward")
+	var red: String = game.forces.add_enemy_product("infantry",point.position)
+	game.forces._enemies[red].home_site_id = "red_north"
+	game._step_capture_points(30.0)
+	check(point.owner == "blue" and point.contested,"Opposing infantry contests the central objective")
+	game.forces._units.erase(blue)
+	game._step_capture_points(30.0)
+	check(point.owner == "red" and point.credited_site_id == "red_hub","Red can capture and credit its hub")
+	gold = game.commander.red_economy.gold
+	game._step_capture_points(1.0)
+	check(game.commander.red_economy.gold > gold,"Red receives the same economic objective reward")
+	var saved: Dictionary = Save.snapshot(game)
+	Map.configure(true,true)
+	check(Save.restore(game,saved) == "" and Map.ridge_pass,"Normal save restore reinstalls Ridge Pass terrain before records")
+	check(game.capture_points.points[0].owner == "red" and game.registry.outposts.size() == 2,"Save restores objective ownership and scenario records")
+	check(game.fronts_result() == "","Capturing economic objectives does not win Ridge Pass")
+	for building: Dictionary in game.registry.records.blue_hub.production.buildings.values():
+		if building.kind == "construction_center": building.hp = 0.0
+	check(game.fronts_result() == "defeat","Losing player Construction Center ends Ridge Pass")
+	check(Save.restore(game,saved) == "","Restore resets victory fixture")
+	for unit: Dictionary in game.forces._enemies.values():
+		if unit.get("structure",false) and unit.kind == "construction_center": unit.hp = 0.0
+	check(game.fronts_result() == "victory","Destroying enemy Construction Center wins Ridge Pass")
+	await close_game()
 
 func metres(a: Vector2, b: Vector2) -> float:
 	return a.distance_to(b)*World.METRES_PER_UNIT
