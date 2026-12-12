@@ -978,7 +978,7 @@ func press_unload() -> void:
 	refresh()
 
 func _paradrop(lead: Dictionary) -> bool:
-	return Data.PRODUCTS.get(lead.get("variant",""),{}).get("paradrop",false)
+	return Data.PRODUCTS.get(lead.get("variant",""),{}).get("paradrop",false) and world.forces.technology(lead,"paratroopers") # Unresearched: the button unloads a landed C-130.
 
 # A card for every carried company: strength, type and a click to unload just that company.
 func _sync_cargo_cards(lead: Dictionary) -> void:

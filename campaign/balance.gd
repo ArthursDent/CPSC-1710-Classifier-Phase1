@@ -59,6 +59,8 @@ static var setting_rows := {} # setting id -> "Tab!A<row>" where the last load r
 const SETTING_LABELS := {
 	"mobileradarresearchrp":"research_mobile_radar_cost", "mobileradarsightmultiplier":"mobile_radar_sight_multiplier", "mobileradarreportdurations":"mobile_radar_report_seconds",
 	"littlebirdresearchrp":"research_little_bird_cost","helicopterewresearchrp":"research_helicopter_ew_cost","napoftheearthflightresearchrp":"research_nap_of_the_earth_cost","jetpayloadresearchrp":"research_jet_payload_cost","jetsurvivabilityresearchrp":"research_jet_survivability_cost",
+	"artilleryrangeextensionresearchrp":"research_artillery_range_cost","gpsguidedmunitionresearchrp":"research_gps_munition_cost",
+	"airstripresearchrp":"research_airstrip_cost","c130transportresearchrp":"research_c130_cost","paratroopersresearchrp":"research_paratroopers_cost",
 	"woodlandmobilityresearchrp":"research_woodland_mobility_cost",
 	"vehiclescoutdroneresearchrp":"research_vehicle_scout_cost",
 	"chinookvehicletransportresearchrp":"research_vehicle_airlift_cost",

@@ -31,7 +31,12 @@ const NODES := {
 	"little_bird":{"name":"Little Bird","branch":"Aircraft","tier":1,"requires":"","cost":60,"effect":"Unlocks the fast Little Bird light helicopter at Helo Factory: carries 6 personnel."},
 	"helicopter_ew":{"name":"Helicopter EW","branch":"Aircraft","tier":2,"requires":"little_bird","cost":90,"effect":"Airborne helicopters automatically jam hostile small drones within 120 m every 2 seconds (50% hit chance)."},
 	"nap_of_the_earth":{"name":"Nap-of-the-Earth Flight","branch":"Aircraft","tier":2,"requires":"little_bird","cost":90,"effect":"Airborne helicopters cut enemy radar and sight detection distance in half."},
+	"airstrip":{"name":"Airstrip","branch":"Aircraft","tier":1,"requires":"","cost":60,"effect":"Bulldozers can build an Airstrip: forward landing and refuelling for jets and transports."},
+	"c130":{"name":"C-130 Transport","branch":"Aircraft","tier":2,"requires":"airstrip","cost":90,"effect":"Unlocks the unarmed C-130 transport at the Air Factory: carries 48 personnel."},
+	"paratroopers":{"name":"Paratroopers","branch":"Aircraft","tier":3,"requires":"c130","cost":120,"effect":"A loaded C-130 can paradrop its companies. Jumpers are exposed and on enemy radar under canopy."},
 	"jet_payload":{"name":"Jet Payload","branch":"Aircraft","tier":1,"requires":"","cost":60,"effect":"F/A-18 jets carry 2 additional bombs on underwing pylons."},
+	"artillery_range":{"name":"Artillery Range Extension","branch":"Artillery","tier":1,"requires":"","cost":60,"effect":"105 mm and 155 mm artillery fire 15% farther. Mortars are unchanged."},
+	"gps_munition":{"name":"GPS-Guided Munition","branch":"Artillery","tier":2,"requires":"artillery_range","cost":90,"effect":"105 mm and 155 mm HE fired at a moving unit lands with half the normal spread. Fire missions on a ground point are unchanged."},
 	"jet_survivability":{"name":"Jet Survivability","branch":"Aircraft","tier":2,"requires":"jet_payload","cost":90,"effect":"F/A-18 jets carry ECM pods with a 50% chance to evade each surface-to-air shot."},
 }
 const GATES := [0,0,500,1500,3000]

@@ -339,7 +339,63 @@ func mortar_120(data) -> void:
 		f.step(8.0)
 		check(f.artillery_ready(gun),"Unloaded 120 mm team is ready after eight seconds")
 
+func research_branch() -> void:
+	var f := Forces.new()
+	f.theatre = true
+	var p := Production.new()
+	var lab := p.add_building("research_facility",BASE+Vector2(20,-40),true)
+	f.set_world_buildings(p.buildings)
+	var gun: Dictionary = f._units[f.add_product("artillery_105",BASE)]
+	var mortar: Dictionary = f._units[f.add_product("mortar_60",BASE)]
+	var red_gun: Dictionary = f._enemies[f.add_enemy_product("artillery_155",BASE+Vector2(400,0))]
+	var base_105: float = gun.fire_range
+	var base_mortar: float = mortar.fire_range
+	var base_155: float = red_gun.fire_range
+	check(f.select_research("blue","gps_munition") == "Needs Artillery Range Extension","GPS-Guided Munition needs Range Extension")
+	check(f.select_research("blue","artillery_range") == "","Range Extension starts at Tier 1 without combat score")
+	f.step(61)
+	check(f.research.blue.has("artillery_range"),"Range Extension completes in 60 RP")
+	check(is_equal_approx(gun.fire_range,base_105*1.15),"Existing 105 mm gun gains 15% range on completion")
+	check(is_equal_approx(mortar.fire_range,base_mortar),"Mortars keep their range")
+	check(is_equal_approx(red_gun.fire_range,base_155),"Research is faction isolated")
+	var fresh: Dictionary = f._units[f.add_product("artillery_155",BASE)]
+	check(is_equal_approx(fresh.fire_range,base_155*1.15),"New 155 mm gun spawns extended")
+	var red_fresh: Dictionary = f._enemies[f.add_enemy_product("artillery_105",BASE+Vector2(400,0))]
+	check(is_equal_approx(red_fresh.fire_range,base_105),"Red gun built through the shared spawn is not extended by blue research")
+	f._set_range_extension(gun,true)
+	check(is_equal_approx(gun.fire_range,base_105*1.15),"Extension applies once")
+	# GPS: half spread only against a moving target, only for 105/155 mm, only after research.
+	f.research.blue.completed["gps_munition"] = true
+	var widths := []
+	for guided: bool in [false,true]:
+		var worst := 0.0
+		f.combat_rng.seed = 991
+		for sample in 2000:
+			var offset := f.artillery_impact(gun,BASE,guided)-BASE
+			worst = maxf(worst,maxf(absf(offset.x),absf(offset.y)))
+		widths.append(worst)
+	check(widths[1] < widths[0]*0.51 and widths[1] > widths[0]*0.45,"Guided spread is half the outer square")
+	f.combat_rng.seed = 5
+	var expect := f.artillery_impact(gun,BASE+Vector2(80,0),true)
+	f.combat_rng.seed = 5
+	f._he_salvo(gun,BASE+Vector2(80,0),{},{},{},true)
+	check(f.rounds.back().impact == expect,"Auto-fire at a moving unit uses guided spread")
+	f.combat_rng.seed = 5
+	var mortar_expect := f.artillery_impact(mortar,BASE+Vector2(80,0))
+	f.combat_rng.seed = 5
+	f._he_salvo(mortar,BASE+Vector2(80,0),{},{},{},true)
+	check(f.rounds.back().impact == mortar_expect,"Mortars are not guided")
+	f.combat_rng.seed = 5
+	var red_expect := f.artillery_impact(red_gun,BASE+Vector2(80,0))
+	f.combat_rng.seed = 5
+	f._he_salvo(red_gun,BASE+Vector2(80,0),{},{},{},true)
+	check(f.rounds.back().impact == red_expect,"Unresearched faction is not guided")
+	var saved: Dictionary = gun.duplicate(true)
+	check(saved.range_extended and f.research.blue.export_state().completed.has("gps_munition"),"Range flag and research round-trip with unit and research state")
+	p.buildings.erase(lab)
+
 func run() -> void:
+	research_branch()
 	mortars()
 	dispersion()
 	rules()

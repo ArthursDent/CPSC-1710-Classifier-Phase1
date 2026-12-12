@@ -324,6 +324,8 @@ func _run() -> void:
 	check(Data.PRODUCTS.c130.capacity == 48 and Data.PRODUCTS.c130.paradrop and Data.BUILDINGS.air_factory.products.has("c130"),"C-130: Air Factory, 48 members, paradrop")
 	check(Data.BUILDINGS.airstrip.cost == 250.0 and Data.BUILDINGS.airstrip.seconds == 60.0 and Data.BUILDINGS.airstrip.size == Vector3(70,4,120),"Airstrip: 250g/60s, 70 x 120 m")
 	var production = game.production_view.production
+	check(production.requirement_error("airstrip") == "Research Airstrip","Airstrip needs research")
+	for tech: String in ["airstrip","c130","paratroopers"]: f.research.blue.completed[tech] = true
 	var strip_at := Vector2.INF
 	for ring in 40:
 		for k in 16:

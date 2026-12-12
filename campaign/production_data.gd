@@ -32,7 +32,7 @@ const DEFAULT_BUILDINGS := {
 	# Forward airstrip (V2 proposal, user 2026-12-06; planning/version-2-technology-tree.md): a Bulldozer builds it on flat open
 	# ground anywhere, with no outpost radius. Jets and the C-130 land, repair and rearm on its stand. 70 x 120 m footprint:
 	# the Training Complex's width at twice its length. Health is a placeholder.
-	"airstrip": {"name":"Airstrip", "cost":250.0, "seconds":60.0, "health":800.0, "size":Vector3(70,4,120),
+	"airstrip": {"name":"Airstrip", "research":"airstrip", "cost":250.0, "seconds":60.0, "health":800.0, "size":Vector3(70,4,120),
 		"color":Color("#5a5d55"), "inputs":["Gold"], "products":[], "anywhere":true, "flat":true, "placeholder":true},
 	"antiair_battery": {"name":"Anti-Air Battery", "cost":150.0, "seconds":40.0, "health":500.0, "size":Vector3(22,8,22),
 		"color":Color("#657165"), "inputs":["Gold","Advanced Munitions"], "products":[]},
@@ -135,7 +135,7 @@ const DEFAULT_PRODUCTS := {
 	# C-130 (V2 proposal, user 2026-12-06): unarmed, the F-18's health and speed, 300g/45s at the Air Factory. "4 units" is read
 	# as four 12-member infantry companies (48 members). It parks in an Air Factory slot or on an Airstrip stand, boards and
 	# unloads only while parked, and drops its riders by parachute in flight ("paradrop"). Fuel burn is a placeholder.
-	"c130": {"name":"C-130 Transport Aircraft", "cost":300.0, "seconds":45.0, "building":"air_factory", "requires":[], "placeholder":true,
+	"c130": {"name":"C-130 Transport Aircraft", "cost":300.0, "seconds":45.0, "building":"air_factory", "requires":[], "research":"c130", "placeholder":true,
 		"capacity":48, "paradrop":true, "landing":"air_factory", "fuel_scale":10.0, "ammo":{},
 		"sim":{"kind":"large_drone","aircraft":true}, "members":1, "health":200.0, "personnel":4,
 		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"unarmored","range":0,"observation":1000,"targets":"None","armor_pen":0,"movement":[210,210,210],"firing":"None"}},

@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 147 # Red commander site-step time (red_site_delta); no migration.
+const VERSION := 149 # Airstrip, C-130 and Paratroopers research; no migration.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces

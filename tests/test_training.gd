@@ -287,7 +287,7 @@ func research_rules() -> void:
 	f._step_infantry_equipment(30)
 	check(f._units[rifle].grenades_ammo == Forces.Combat.alive_members(f._units[rifle]),"One grenade per soldier")
 	p.research = f.research.blue
-	check(p.queue_error(barracks,"sniper_team",e.gold) == "Research Sniper Equipment","Standalone Sniper Team recruitment is research gated")
+	check(p.queue_error(barracks,"sniper_team",e.gold) == "Research Sniper Teams","Standalone Sniper Team recruitment is research gated")
 	f.research.blue.completed.sniper = true
 	check(p.queue(barracks,"sniper_team",e),"Unlocked Barracks recruits a standalone Sniper Team")
 	var recruits: Array = p.step(30,null,e)

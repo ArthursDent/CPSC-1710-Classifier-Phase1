@@ -4,6 +4,7 @@ extends RefCounted
 # Gold is charged when a building is placed or a unit is queued and refunded in
 # full on cancel (provisional). Imported building inputs are charged per order.
 const Data = preload("res://campaign/production_data.gd")
+const Research = preload("res://campaign/research.gd")
 const Training = preload("res://campaign/training.gd")
 const World = preload("res://shared/world.gd")
 const Diplomacy = preload("res://campaign/diplomacy.gd")
@@ -556,6 +557,8 @@ func requirement_error(kind: String) -> String:
 		for site in [self]+neighbours:
 			if site.side == side and site.buildings.values().any(func(b): return b.kind == kind):
 				return "One Research Facility per faction"
+	if Data.BUILDINGS[kind].has("research") and (research == null or not research.has(Data.BUILDINGS[kind].research)):
+		return "Research "+Research.NODES[Data.BUILDINGS[kind].research].name
 	var missing := missing_requirements(kind)
 	if not missing.is_empty():
 		return "Needs %s" % ", ".join(missing)
@@ -576,7 +579,7 @@ func queue_error(id: String, product: String, gold: float, stockpiles: Dictionar
 	var building: Dictionary = buildings[id]
 	var spec: Dictionary = Data.PRODUCTS[product]
 	if spec.has("research") and (research == null or not research.has(spec.research)):
-		return "Research Mobile Radar" if spec.research == "mobile_radar" else "Research Sniper Equipment"
+		return "Research "+Research.NODES[spec.research].name
 	if building.build_remaining > EPSILON:
 		return "Under construction"
 	if building.kind not in spec.get("buildings",[spec.building]):

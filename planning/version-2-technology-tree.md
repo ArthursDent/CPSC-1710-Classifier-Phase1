@@ -86,26 +86,26 @@ Except Woodland Mobility, Active Drone Defense, Bradley/Abrams Scout Drone, Chin
 
 | Technology / equipment | Unlock or effect | Status |
 | --- | --- | --- |
-| Little Bird | Unlocks a small, fast Blackhawk helicopter that can carry 6 personnel at a time. Split Infantry or Special Forces must be one of the accepted passenger groups; exact rules for selecting, mixing or switching them remain open. | Proposed |
-| Helicopter EW | Adds electronic-warfare capability to a helicopter. It blocks small drones; radius, vulnerable drone types, effect duration and whether the EW aircraft remains detectable remain open. | Proposed |
-| Nap-of-the-Earth Flight | Helicopters can fly low enough to avoid radar detection at 50% of the normal detection distance. It also needs a normal sight or radar threshold, radar types covered, speed penalty and low-altitude terrain restrictions. | Proposed |
+| Little Bird | Unlocks a small, fast Blackhawk helicopter that can carry 6 personnel at a time. Split Infantry or Special Forces must be one of the accepted passenger groups; exact rules for selecting, mixing or switching them remain open. | Implemented (Aircraft tab; see campaign/research.gd) |
+| Helicopter EW | Adds electronic-warfare capability to a helicopter. It blocks small drones; radius, vulnerable drone types, effect duration and whether the EW aircraft remains detectable remain open. | Implemented (Aircraft tab; see campaign/research.gd) |
+| Nap-of-the-Earth Flight | Helicopters can fly low enough to avoid radar detection at 50% of the normal detection distance. It also needs a normal sight or radar threshold, radar types covered, speed penalty and low-altitude terrain restrictions. | Implemented (Aircraft tab; see campaign/research.gd) |
 
 ### Artillery
 
 | Technology / equipment | Unlock or effect | Status |
 | --- | --- | --- |
-| GPS-Guided Munition | A guided munition follows a moving unit 50% better. Define the improvement numerically against existing terminal dispersion and the units or ammunition classes eligible. | Proposed |
-| Artillery Range Extension | Extends artillery range by 15%. Calibre-specific range should be multiplied by 1.15 without changing the existing base 105 mm/155 mm relationship. | Proposed |
+| GPS-Guided Munition | A guided munition follows a moving unit 50% better. | Implemented 2026-12-12, provisional Tier 2 / 90 RP after Range Extension: 105/155 mm HE auto-fired at a moving unit (it has a destination) uses half the inner/outer dispersion squares. Ground-point fire missions, smoke and mortars unchanged. |
+| Artillery Range Extension | Extends artillery range by 15%. | Implemented 2026-12-12, provisional Tier 1 / 60 RP, no gate: existing and new 105/155 mm guns get fire range x1.15 (mortars unchanged). Research Facility Artillery tab; Global Settings rows 130–131; save v148; armor-focused scripted commander includes both nodes. |
 
 ### Aircraft
 
 | Technology / equipment | Unlock or effect | Status |
 | --- | --- | --- |
-| Airstrip | Engineers and Bulldozers can construct an airstrip. Same width and twice the length of the Military Training Complex; cost 250 Gold, build time 60 seconds, flat ground only. Allows forward landing and refueling. | Proposed |
-| C-130 Transport Aircraft | Unlocks a C-130 in the aircraft branch. Cost 300 Gold, production time 45 seconds, and the same health and speed as the F-18. Unarmed. Carries 4 units or 4 railcars of equipment. | Proposed |
-| Paratroopers | Unlocks airborne infantry drops. Soldiers must drop out of an aircraft and are detectable by radar. Requires the 3-person Infantry unlock, C-130 transport availability and infantry training. | Proposed |
-| Jet Payload | A jet carries 2 more bombs. Confirm whether this is a fixed upgrade or a purchasable munitions choice. | Proposed |
-| Jet Survivability | A jet has a 50% chance to evade or be missed by each surface-to-air shot. Determine whether the roll replaces hit resolution or acts as armor, and whether the probability changes by missile type. | Proposed |
+| Airstrip | Engineers and Bulldozers can construct an airstrip. Same width and twice the length of the Military Training Complex; cost 250 Gold, build time 60 seconds, flat ground only. Allows forward landing and refueling. | Built; research-gated 2026-12-12 (see Aircraft research below) |
+| C-130 Transport Aircraft | Unlocks a C-130 in the aircraft branch. Cost 300 Gold, production time 45 seconds, and the same health and speed as the F-18. Unarmed. Carries 4 units or 4 railcars of equipment. | Built; research-gated 2026-12-12 (see Aircraft research below) |
+| Paratroopers | Unlocks airborne infantry drops. Soldiers must drop out of an aircraft and are detectable by radar. Requires the 3-person Infantry unlock, C-130 transport availability and infantry training. | Built; research-gated 2026-12-12 (see Aircraft research below) |
+| Jet Payload | A jet carries 2 more bombs. Confirm whether this is a fixed upgrade or a purchasable munitions choice. | Implemented (Aircraft tab; see campaign/research.gd) |
+| Jet Survivability | A jet has a 50% chance to evade or be missed by each surface-to-air shot. Determine whether the roll replaces hit resolution or acts as armor, and whether the probability changes by missile type. | Implemented (Aircraft tab; see campaign/research.gd) |
 
 Timing from the start of research, excluding facility construction, equipment delivery, purchase and first-use training:
 
@@ -150,6 +150,10 @@ Proposed gate behavior: a project's tier threshold and prerequisite technologies
 - Each hostile mortar/105/155 mm HE or smoke salvo within radar range creates or refreshes a 30 s report at the exact firing position. Reports do not reveal a ground-unit contact, follow a moved gun, or automatically target it. The player can use normal ground bombardment on the marked position. Purple world rings and minimap markers show only the player faction's reports; the world label identifies radar and counts down. Reports persist after a radar is lost until expiry. No false reports, detection delay or radar countermeasures in this provisional slice.
 - Workbook: Vehicle Information Sheet rows 92–94 hold the new vehicle; Global Settings rows 122–124 hold RP cost, sight multiplier and report lifetime. All existing cells/styles are preserved. World saves are v131, development-only, no migration; research progress, queued/deployed radars and both factions' report positions/lifetimes are saved.
 - All other vehicle proposals remain draft; their prerequisites, costs and open mechanics still need decisions. Scripted commanders do not select research yet.
+
+## Aircraft transport research (2026-12-12, user decision: gate for now)
+
+Provisional chain in the Aircraft tab: **Airstrip** (Tier 1, 60 RP) → **C-130 Transport** (Tier 2, 90 RP) → **Paratroopers** (Tier 3, 120 RP). Airstrip research is required to build an Airstrip, C-130 research to queue a C-130, and Paratroopers to order a paradrop: forces rule, commander observation (`paradrop` is false until researched) and the transport button (which unloads a landed C-130 instead). The combined-arms start grants all research, so its pre-loaded C-130s still drop. Global Settings rows 132–134; save v149. Tiers and costs are placeholders.
 
 ## Open design decisions
 

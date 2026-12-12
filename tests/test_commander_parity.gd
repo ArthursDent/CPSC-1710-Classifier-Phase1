@@ -115,6 +115,8 @@ func run_side(side: String) -> Dictionary:
 		roster[company].position = open_near(roster[hercules].position+Vector2(6,6))
 		f.submit_board(company,hercules)
 	for i in 300: f.step(1.0/30)
+	out["paradrop_gated"] = not m.observation(side,null,orders).own.units.filter(func(u): return u.id == hercules)[0].paradrop and f.paradrop_error(hercules,home) == "Research Paratroopers"
+	f.research[side].completed["paratroopers"] = true
 	obs = m.observation(side,null,orders)
 	var plane_view: Dictionary = obs.own.units.filter(func(u): return u.id == hercules)[0]
 	out["observed_paradrop"] = plane_view.paradrop and plane_view.cargo_load == 24
@@ -198,7 +200,7 @@ func _run() -> void:
 	var blue: Dictionary = run_side("blue")
 	for key: String in blue:
 		check(red[key] == blue[key],"Red and blue agree on %s: red %s, blue %s" % [key,red[key],blue.get(key)])
-	for key in ["catalogue_return_to_base","catalogue_land","catalogue_board","catalogue_unload","observed_aircraft","land","land_rejects_infantry","board","unload","unload_empty_rejected","return","repaired","observed_paradrop","catalogue_paradrop","paradrop","paradrop_on_radar","paradrop_empty_rejected","export_offered","export","export_minimum","dozer_work_accepted","cancel_offered","cancel_export","cancel_again_rejected"]:
+	for key in ["catalogue_return_to_base","catalogue_land","catalogue_board","catalogue_unload","observed_aircraft","land","land_rejects_infantry","board","unload","unload_empty_rejected","return","repaired","paradrop_gated","observed_paradrop","catalogue_paradrop","paradrop","paradrop_on_radar","paradrop_empty_rejected","export_offered","export","export_minimum","dozer_work_accepted","cancel_offered","cancel_export","cancel_again_rejected"]:
 		check(red.get(key,false) == true and blue.get(key,false) == true,"%s works for both sides (%s / %s)" % [key,red.get(key),blue.get(key)])
 	check(red.observed_capacity == 24 and red.observed_load == 24 and red.dozer_role == "builder","Observation shows capacity 24, load 24 and the Bulldozer as a builder")
 	check(red.hellfire_damage > 40.0 and red.hellfire_ammo == 7,"Hellfire did its damage for both sides: %s" % red.hellfire_damage)

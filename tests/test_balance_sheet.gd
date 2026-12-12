@@ -237,6 +237,7 @@ func _real_workbook() -> void:
 	check_strategy_balance("Real workbook")
 	for id: String in ["research_output","research_machine_gun_cost","research_shock_cost","research_raider_cost","research_grenades_cost","research_specialist_cost","research_cqb_cost","research_fast_rope_cost","research_airborne_drones_cost","research_capacity_cost","research_sniper_cost","research_tier_1_score","research_tier_2_score","research_tier_3_score","research_tier_4_score","equipment_machine_gun_cost","equipment_body_armour_cost","equipment_grenades_cost","equipment_javelin_cost","equipment_stinger_cost","equipment_sniper_cost"]:
 		check(Balance.setting_rows.has(id),"Real workbook contains research setting "+id)
+	check(Data.SETTINGS.get("research_artillery_range_cost") == 60 and Data.SETTINGS.get("research_gps_munition_cost") == 90 and Balance.setting_rows.has("research_gps_munition_cost"),"Artillery research costs load from the workbook")
 	check(Balance.setting_rows.has("research_woodland_mobility_cost") and Data.SETTINGS.research_woodland_mobility_cost == 60,"Vehicle research workbook cost loads")
 	check(Balance.setting_rows.has("research_vehicle_scout_cost") and Data.SETTINGS.research_vehicle_scout_cost == 90,"Vehicle scout research workbook cost loads")
 	check(Balance.setting_rows.has("research_vehicle_airlift_cost") and Data.SETTINGS.research_vehicle_airlift_cost == 120,"Chinook vehicle transport workbook cost loads")

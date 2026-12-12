@@ -25,6 +25,15 @@ var research := {"blue":Research.new(),"red":Research.new()}
 func technology(unit: Dictionary, id: String) -> bool:
 	return research["red" if _enemies.has(unit.get("id","")) else "blue"].has(id)
 
+const RANGE_EXTENDED_GUNS := ["artillery_105","artillery_155"]
+const ARTILLERY_RANGE_FACTOR := 1.15
+
+# Range Extension scales a gun's fire_range once; the flag keeps spawn, faction transfer and completion idempotent.
+func _set_range_extension(unit: Dictionary, on: bool) -> void:
+	if not RANGE_EXTENDED_GUNS.has(unit.get("variant","")) or bool(unit.get("range_extended",false)) == on: return
+	unit.fire_range *= ARTILLERY_RANGE_FACTOR if on else 1.0/ARTILLERY_RANGE_FACTOR
+	unit["range_extended"] = on
+
 func research_buildings(side: String) -> Array:
 	return _world_buildings.values() if side == "blue" else _enemies.values().filter(func(u): return u.get("structure",false))
 
@@ -655,6 +664,7 @@ func add_product(product: String, at: Vector2, crew_only := false) -> String:
 	# Sheet range and observation use ~4 sheet units per map unit.
 	unit["fire_range"] = float(spec.sheet.range)/ProductionData.SHEET_UNITS_PER_MAP_UNIT 		* (1.0 if sim.get("artillery",false) or sim.get("drone",false) else range_scale()) # Drone squads: range is the flight leash.
 	unit.fire_range *= weapon_range_scale
+	_set_range_extension(unit,research["blue"].has("artillery_range"))
 	# Sheet attack is per member: damage per second = members x attack x shots per second.
 	unit["dps"] = spec.members*float(spec.sheet.attack)*float(spec.sheet.shots_per_second)*weapon_damage_scale
 	unit["sight"] = float(spec.sheet.observation)/ProductionData.SHEET_UNITS_PER_MAP_UNIT*range_scale()
@@ -1325,6 +1335,8 @@ func paradrop_error(id: String, target: Vector2) -> String:
 	var unit: Dictionary = _roster_of(id).get(id,{})
 	if unit.is_empty() or not ProductionData.PRODUCTS.get(unit.get("variant",""),{}).get("paradrop",false):
 		return "Only a C-130 can drop paratroopers"
+	if not technology(unit,"paratroopers"):
+		return "Research Paratroopers"
 	if unit.get("cargo",[]).is_empty():
 		return "No troops aboard"
 	if not target.is_finite() or not _in_bounds(target):
@@ -1442,6 +1454,7 @@ func add_enemy_product(product: String, at: Vector2) -> String:
 	_next_number += 1
 	unit.id = id
 	_enemies[id] = unit
+	_set_range_extension(unit,research["red"].has("artillery_range"))
 	if product == "f18":
 		var base_bombs := int(ProductionData.PRODUCTS.f18.ammo.bombs)
 		var total_bombs := base_bombs+(2 if research["red"].has("jet_payload") else 0)
@@ -4083,7 +4096,10 @@ func _step_once(delta: float) -> void:
 			if (faction == "blue" or building.get("structure",false)) and building.kind == "research_facility" and building.hp > 0.0 and float(building.build_remaining) <= 0.0:
 				output = clampf(float(building.get("workers",20))/20.0,0.0,1.0)*float(ProductionData.SETTINGS.get("research_output",1.0))
 				break
+		var had_range: bool = research[faction].has("artillery_range")
 		research[faction].step(delta,output)
+		if not had_range and research[faction].has("artillery_range"):
+			for unit: Dictionary in (_units if faction == "blue" else _enemies).values(): _set_range_extension(unit,true)
 	for i in range(shell_effects.size()-1,-1,-1):
 		shell_effects[i].remaining -= delta
 		if shell_effects[i].remaining <= 0:
@@ -4878,10 +4894,11 @@ func terrain_accuracy(shooter: Dictionary, target: Dictionary) -> float:
 	return Combat.HILL_ACCURACY if high and low and shooter.kind != "large_drone" and target.get("kind","") != "large_drone" else 1.0
 
 
-func artillery_impact(battery: Dictionary, aim: Vector2) -> Vector2:
+func artillery_impact(battery: Dictionary, aim: Vector2, guided := false) -> Vector2:
 	# Full square widths in metres; the outer draw excludes the inner square.
 	var widths := Vector2(30.0,90.0) if battery.kind == "M777" else Vector2(20.0,60.0)
 	widths = battery.artillery.get("dispersion_m",widths)
+	if guided: widths *= 0.5 # GPS-Guided Munition against a moving unit.
 	var inner: float = widths.x*0.5/World.METRES_PER_UNIT
 	var outer: float = widths.y*0.5/World.METRES_PER_UNIT
 	if outer <= 0.0: return aim
@@ -4895,9 +4912,9 @@ func artillery_impact(battery: Dictionary, aim: Vector2) -> Vector2:
 
 # Fires one HE shell: the impact point is drawn now, and the shell joins `rounds` until it lands (flight time from the
 # distance and the workbook shell speed). Damage then hits whoever is in the blast, friend or foe.
-func _he_salvo(battery: Dictionary, target: Vector2, _damage: Dictionary = {}, _credit: Dictionary = {}, _blue_credit: Dictionary = {}) -> void:
+func _he_salvo(battery: Dictionary, target: Vector2, _damage: Dictionary = {}, _credit: Dictionary = {}, _blue_credit: Dictionary = {}, moving := false) -> void:
 	var aim := target
-	target = artillery_impact(battery,aim)
+	target = artillery_impact(battery,aim,moving and RANGE_EXTENDED_GUNS.has(battery.get("variant","")) and technology(battery,"gps_munition"))
 	var blast: float = battery.artillery.blast
 	_shell(battery, target, "HE", blast, SHELL_LIFE, false)
 	battery["aim"] = aim # Orders retain the intended point; effects use the actual impact.
@@ -5516,7 +5533,7 @@ func _theatre_combat(delta: float) -> void:
 			elif artillery_ready(enemy) and enemy.reload <= 0.000001 and not enemy.get("disengage",false):
 				var aim := _red_artillery_target(enemy)
 				if not aim.is_empty():
-					_he_salvo(enemy, aim.position, damage, credit, blue_credit)
+					_he_salvo(enemy, aim.position, damage, credit, blue_credit, aim.get("destination") != null)
 			continue
 		# A commander's scout or withdraw order: keep moving and hold fire.
 		# Red sheet formations (enemy commander) use their own range; unarmed ones and red
@@ -5611,7 +5628,7 @@ func _theatre_combat(delta: float) -> void:
 		elif artillery_ready(unit) and unit.reload <= 0.000001 and not unit.get("disengage",false):
 			var aim := _artillery_target(unit)
 			if not aim.is_empty():
-				_he_salvo(unit, aim.position, damage, credit, blue_credit)
+				_he_salvo(unit, aim.position, damage, credit, blue_credit, aim.get("destination") != null)
 	_clear_target_grids()
 	_end_pass_footprints()
 	for id: String in damage:

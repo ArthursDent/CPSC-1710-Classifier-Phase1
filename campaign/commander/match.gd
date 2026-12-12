@@ -514,7 +514,7 @@ func _observe(part: String, view: Dictionary, side: String, faction_knowledge = 
 			"carried_launch":unit.get("helicopter",false) and not unit.get("landed",false) and unit.destination == null and forces.technology(unit,"airborne_drones") \
 				and unit.get("cargo",[]).any(func(p): return p.get("has_drone",false) and p.get("drone_size","small") == "small"),
 			"drops":["jammer","marsupial"].filter(func(what): return DroneTech.drop_error(forces,unit.id,what) == "") if unit.get("drone_role","") == "isr" else [],
-			"paradrop":bool(forces.ProductionData.PRODUCTS.get(unit.get("variant",""),{}).get("paradrop",false)),"descending":forces.descending(unit),"ammo":unit.get("ammo",{}).duplicate(),
+			"paradrop":bool(forces.ProductionData.PRODUCTS.get(unit.get("variant",""),{}).get("paradrop",false)) and forces.technology(unit,"paratroopers"),"descending":forces.descending(unit),"ammo":unit.get("ammo",{}).duplicate(),
 			"carrying_goods":unit.get("cargo_truck",false) and not forces.Rail.clean_freight(unit.get("freight",{})).is_empty(),
 			"hp":unit.hp,"max_hp":unit.max_hp,"moving":unit.destination != null,"suppression":float(unit.get("suppression",0.0)),
 			"order":issued.order_of(unit.id),"destination":unit.destination,"load":float(unit.get("mining",{}).get("load",0.0))})

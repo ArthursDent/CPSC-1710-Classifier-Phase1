@@ -491,9 +491,9 @@ func _research(observation: Dictionary, budget: Array, notes: Array, planned: Ar
 			if focus == "drones":
 				pref = ["yoyo","eyes","gps_hardened","thermals","radio_relay","thermobaric","ground_control","fiber_fpv","air_jammer","marsupial"]
 			elif focus == "armor" or personality.name == "turtle":
-				pref = ["woodland_mobility","drone_defense","vehicle_scout","mobile_radar","vehicle_airlift","machine_gun","shock","specialist","capacity"]
+				pref = ["woodland_mobility","drone_defense","artillery_range","vehicle_scout","mobile_radar","gps_munition","vehicle_airlift","machine_gun","shock","specialist","capacity"]
 			elif personality.get("air",false) or personality.get("transport",false):
-				pref = ["little_bird","jet_payload","helicopter_ew","nap_of_the_earth","jet_survivability","machine_gun","raider","fast_rope","airborne_drones","sniper","woodland_mobility","vehicle_scout","vehicle_airlift"]
+				pref = ["little_bird","jet_payload","airstrip","helicopter_ew","c130","nap_of_the_earth","jet_survivability","paratroopers","machine_gun","raider","fast_rope","airborne_drones","sniper","woodland_mobility","vehicle_scout","vehicle_airlift"]
 			else:
 				pref = ["machine_gun","shock","raider","grenades","cqb","specialist","capacity","sniper","woodland_mobility","drone_defense"]
 			var pick := ""
