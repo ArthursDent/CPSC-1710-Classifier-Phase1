@@ -1,0 +1,68 @@
+﻿Modern Drone RTS - Third-party asset and component notices
+
+Terrain3D (v1.1.0-stable)
+https://github.com/TokisanGames/Terrain3D
+MIT License
+
+Copyright (c) 2023-2026 Cory Petkovsek, Roope Palmroos, and Contributors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Open RTS fog subset (revision a628ad3bb6a9a903587a181a7ee3300dbf735e81)
+https://github.com/lampe-games/godot-open-rts
+
+MIT License
+
+Copyright (c) 2023 Lampe Games
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Additional asset acknowledgements (credit optional under CC0):
+- Toolbench Low-poly Squad Kit 1.0: toolbenchdev.com
+- ambientCG terrain, foliage and UI source materials: ambientcg.com
+- Poly Haven terrain, rocks and trees: polyhaven.com
+- Kenney City Kit Suburban and Particle Pack: kenney.nl
+- Technical Pickup and Quadcopter Camera: 3dassets.dev
+- Unity Labs Paris VFX image sequences: unity.com
+CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+
+Rifle Run animation: Adobe Mixamo. Integrated game use only; not CC0.
+Military_pack vehicles and UNIGAME STUDIO US Soldier: licensed assets,
+not CC0. Their inclusion grants no standalone asset redistribution rights.
+
+This file covers project-vendored asset/component notices. The distribution
+must also retain the Godot engine and its third-party notices, and licenses
+for the .NET/native runtime components actually bundled with that build.

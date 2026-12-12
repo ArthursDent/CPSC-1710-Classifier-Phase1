@@ -93,27 +93,27 @@ const DEFAULT_PRODUCTS := {
 			"armor":"unarmored","range":800,"observation":800,"targets":"UAVs","armor_pen":0,"movement":[200,180,10],"firing":"Fire while moving"}},
 	"technical": {"name":"Technical", "cost":100.0, "seconds":30.0, "building":"vehicle_factory", "requires":[],
 		"sim":{"kind":"technical"}, "members":4, "health":200.0, "personnel":4,
-		"sheet":{"weapon":"Machine gun","damage":"Non-armor-piercing","attack":5,"rate":"1.25 per second","shots_per_second":1.25,"armor":"unarmored","range":600,"observation":500,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":60,"suppression":1}},
+		"sheet":{"movement":[80.0,70.0,10.0],"weapon":"Machine gun","damage":"Non-armor-piercing","attack":5,"rate":"1.25 per second","shots_per_second":1.25,"armor":"unarmored","range":600,"observation":500,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":60,"suppression":1}},
 	"anti_armor": {"name":"Anti-Armor Technical", "cost":150.0, "seconds":40.0, "building":"vehicle_factory", "requires":[],
 		"sim":{"kind":"technical","anti_armor":true}, "members":4, "health":200.0, "personnel":4,
-		"sheet":{"weapon":"Machine gun","damage":"Armor-piercing","attack":25,"rate":"1 per second","shots_per_second":1.0,"armor":"light armor","range":800,"observation":500,"targets":"Armored vehicles","armor_pen":50,"accuracy":60,"suppression":2}},
+		"sheet":{"movement":[70.0,70.0,10.0],"weapon":"Machine gun","damage":"Armor-piercing","attack":25,"rate":"1 per second","shots_per_second":1.0,"armor":"light armor","range":800,"observation":500,"targets":"Armored vehicles","armor_pen":50,"accuracy":60,"suppression":2}},
 	# Engineer Technical Vehicle sheet (2026-11-13): builds engineer works. Cut-off cells:
 	# movement units ("200 units p..."), firing condition ("Fire while...") and the
 	# "Builds Eng..." column, read as engineer works.
 	"engineer_technical": {"name":"Engineer Technical", "cost":100.0, "seconds":30.0, "building":"vehicle_factory", "requires":[],
 		"sim":{"kind":"technical","engineer":true}, "members":4, "health":200.0, "personnel":4,
-		"sheet":{"weapon":"Machine gun","damage":"Non-armor-piercing","attack":4,"rate":"1 per second","shots_per_second":1.0,"armor":"unarmored","range":600,"observation":500,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":60,"suppression":1,"movement":[200,180,10],"firing":"Fire while moving","builds":"Engineer works"}},
+		"sheet":{"weapon":"Machine gun","damage":"Non-armor-piercing","attack":4,"rate":"1 per second","shots_per_second":1.0,"armor":"unarmored","range":600,"observation":500,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":60,"suppression":1,"movement":[80.0,70.0,10.0],"firing":"Fire while moving","builds":"Engineer works"}},
 	# Armored vehicles and artillery (sheets of 2026-11-13). Cut-off cells: movement units
 	# ("180 units ..."), the BMP-2 target list ("Armored V..."), artillery firing condition
 	# ("Must position"/"Must esta...") and area of effect. Target types are recorded, not enforced.
 	"bmp2": {"name":"BMP-2", "cost":200.0, "seconds":40.0, "building":"vehicle_factory", "vehicle_level":2, "requires":[], "fuel_scale":1.5,
 		"sim":{"kind":"armored_car"}, "members":4, "health":250.0, "personnel":8,
-		"sheet":{"weapon":"Machine cannon","damage":"Armor-piercing","attack":20,"rate":"1 per second","shots_per_second":1.0,"armor":"light armor","range":800,"observation":800,"targets":"Armored vehicles","armor_pen":50,"accuracy":60,"suppression":2,"movement":[180,180,10],"firing":"Fire while moving"}},
+		"sheet":{"weapon":"Machine cannon","damage":"Armor-piercing","attack":20,"rate":"1 per second","shots_per_second":1.0,"armor":"light armor","range":800,"observation":500.0,"targets":"Armored vehicles","armor_pen":50,"accuracy":60,"suppression":2,"movement":[70.0,70.0,10.0],"firing":"Fire while moving"}},
 	# Armored Personnel Carrier (user, 2026-11-18): BMP-2 hull, health, movement and sight with heavy armor and
 	# the Technical's machine gun; carries 12 infantry members. Cost and time are PLACEHOLDERS (no workbook row yet).
 	"apc": {"name":"Armored Personnel Carrier", "cost":250.0, "seconds":45.0, "building":"vehicle_factory", "vehicle_level":2, "requires":[], "placeholder":true, "capacity":12, "fuel_scale":1.5,
 		"sim":{"kind":"armored_car"}, "members":4, "health":250.0, "personnel":8,
-		"sheet":{"weapon":"Machine gun","damage":"Non-armor-piercing","attack":5,"rate":"1.25 per second","shots_per_second":1.25,"armor":"heavy armor","range":600,"observation":800,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":60,"suppression":1,"movement":[180,180,10],"firing":"Fire while moving"}},
+		"sheet":{"weapon":"Machine gun","damage":"Non-armor-piercing","attack":5,"rate":"1.25 per second","shots_per_second":1.25,"armor":"heavy armor","range":600,"observation":500.0,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":60,"suppression":1,"movement":[70.0,70.0,10.0],"firing":"Fire while moving"}},
 	# Aircraft (kind "large_drone" keeps them above ground rules: no terrain, walls or ground fire). Weapons arrive in a
 	# later slice, so they are flagged unarmed for now; "ammo" is stored and restored on landing. Speeds are 1x / 1.5x / 3x a
 	# Technical (70 open). "fuel_scale" multiplies vehicle Fuel burn; "landing" is the factory kind they rearm and repair at.
@@ -148,17 +148,17 @@ const DEFAULT_PRODUCTS := {
 			"secondary":{"attack":8,"shots_per_second":4.0,"targets":"All types","range":600}}},
 	"bradley": {"name":"Bradley Fighting Vehicle", "cost":225.0, "seconds":40.0, "building":"vehicle_factory", "vehicle_level":2, "requires":[], "fuel_scale":1.5,
 		"sim":{"kind":"armored_car"}, "members":4, "health":300.0, "personnel":8,
-		"sheet":{"weapon":"Rocket","damage":"Armor-piercing","attack":25,"rate":"1 per second","shots_per_second":1.0,"armor":"medium armor","range":800,"observation":800,"targets":"Infantry, armored","armor_pen":50,"accuracy":60,"suppression":2,"movement":[180,180,10],"firing":"Fire while moving"}},
+		"sheet":{"weapon":"Rocket","damage":"Armor-piercing","attack":25,"rate":"1 per second","shots_per_second":1.0,"armor":"medium armor","range":800,"observation":500.0,"targets":"Infantry, armored","armor_pen":50,"accuracy":60,"suppression":2,"movement":[70.0,70.0,10.0],"firing":"Fire while moving"}},
 	"abrams": {"name":"Abrams Tank", "cost":350.0, "seconds":40.0, "building":"vehicle_factory", "vehicle_level":3, "requires":[], "fuel_scale":2.0,
 		"sim":{"kind":"armored_car"}, "members":4, "health":500.0, "personnel":8,
-		"sheet":{"weapon":"Rocket + machine gun","damage":"Armor-piercing","attack":50,"rate":"1 per second","shots_per_second":1.0,"armor":"heavy armor","range":1000,"observation":1000,"targets":"Infantry, armored","armor_pen":50,"accuracy":60,"suppression":3,"movement":[180,140,10],"firing":"Fire while moving",
+		"sheet":{"weapon":"Rocket + machine gun","damage":"Armor-piercing","attack":50,"rate":"1 per second","shots_per_second":1.0,"armor":"heavy armor","range":1000,"observation":500.0,"targets":"Infantry, armored","armor_pen":50,"accuracy":60,"suppression":3,"movement":[70.0,60.0,10.0],"firing":"Fire while moving",
 			"secondary":{"attack":25,"shots_per_second":1.0,"targets":"Infantry","range":600}}},
 	"artillery_105": {"name":"105 mm Artillery", "cost":100.0, "seconds":30.0, "building":"artillery_factory", "requires":[],
 		"sim":{"kind":"105mm","artillery":true,"blast_m":25.0}, "members":4, "health":200.0, "personnel":4,
-		"sheet":{"weapon":"105 mm cannon","damage":"Non-armor-piercing","attack":50,"rate":"0.15 per second","shots_per_second":0.15,"armor":"unarmored","range":800,"observation":500,"targets":"Infantry, soft","armor_pen":0,"movement":[100,100,10],"firing":"Must be stationary","second_weapon":"Smoke (terrain), range 800"}},
+		"sheet":{"weapon":"105 mm cannon","damage":"Non-armor-piercing","attack":50,"rate":"0.15 per second","shots_per_second":0.15,"armor":"unarmored","range":800,"observation":500,"targets":"Infantry, soft","armor_pen":0,"movement":[40.0,40.0,10.0],"firing":"Must be stationary","second_weapon":"Smoke (terrain), range 800"}},
 	"artillery_155": {"name":"155 mm Artillery", "cost":150.0, "seconds":45.0, "building":"artillery_factory", "requires":[],
 		"sim":{"kind":"M777","artillery":true,"blast_m":35.0}, "inputs":["Advanced Munitions"], "members":4, "health":300.0, "personnel":8,
-		"sheet":{"weapon":"155 mm cannon","damage":"Explosive","attack":75,"rate":"0.2 per second","shots_per_second":0.2,"armor":"unarmored","range":1000,"observation":500,"targets":"Infantry, soft","armor_pen":20,"movement":[100,100,10],"firing":"Must be stationary","second_weapon":"Smoke (terrain), range 1000"}},
+		"sheet":{"weapon":"155 mm cannon","damage":"Explosive","attack":75,"rate":"0.2 per second","shots_per_second":0.2,"armor":"unarmored","range":1000,"observation":500,"targets":"Infantry, soft","armor_pen":20,"movement":[40.0,40.0,10.0],"firing":"Must be stationary","second_weapon":"Smoke (terrain), range 1000"}},
 	"ew_vehicle": {"name":"Electronic Warfare Vehicle", "cost":100.0, "seconds":30.0, "building":"vehicle_factory", "vehicle_level":2, "requires":[],
 		"sim":{"kind":"technical","electronic_warfare":true}, "members":4, "health":200.0, "personnel":4,
 		"sheet":{"weapon":"None","damage":"Non-armor-piercing","attack":500,"rate":"Constant Emission","shots_per_second":1.0,
@@ -172,13 +172,13 @@ const DEFAULT_PRODUCTS := {
 	# product whose live sheet attack, times attack_multiplier, gives the raw damage of one shell.
 	"mortar_60": {"name":"60 mm Mortar Team", "cost":75.0, "seconds":20.0, "building":"barracks", "requires":[], "damage_ref":"drone_infantry",
 		"sim":{"kind":"mortar","artillery":true,"blast_m":8.0}, "members":3, "health":150.0, "personnel":3,
-		"sheet":{"weapon":"60 mm mortar","damage":"Explosive","attack":62.5,"rate":"1 per 6 seconds","shots_per_second":0.16666666666666666,
+		"sheet":{"movement":[25.0,25.0,25.0],"weapon":"60 mm mortar","damage":"Explosive","attack":62.5,"rate":"1 per 6 seconds","shots_per_second":0.16666666666666666,
 			"armor":"unarmored","range":2000,"observation":600,"targets":"All types","armor_pen":0,
 			"range_multiplier":2.0,"attack_multiplier":0.5,"blast_m":8.0,"dispersion_inner_m":30.0,"dispersion_outer_m":90.0,
 			"lay_seconds":8.0,"recover_seconds":5.0,"firing":"Deploy before firing; pack before moving"}},
 	"mortar_81": {"name":"81 mm Mortar Team", "cost":125.0, "seconds":30.0, "building":"barracks", "requires":[], "training_level":2, "damage_ref":"uas_team_medium",
 		"sim":{"kind":"mortar","artillery":true,"blast_m":12.0}, "members":6, "health":300.0, "personnel":6,
-		"sheet":{"weapon":"81 mm mortar","damage":"Explosive","attack":62.5,"rate":"1 per 8 seconds","shots_per_second":0.125,
+		"sheet":{"movement":[25.0,25.0,25.0],"weapon":"81 mm mortar","damage":"Explosive","attack":62.5,"rate":"1 per 8 seconds","shots_per_second":0.125,
 			"armor":"unarmored","range":2500,"observation":600,"targets":"All types","armor_pen":0,
 			"range_multiplier":2.5,"attack_multiplier":0.5,"blast_m":12.0,"dispersion_inner_m":45.0,"dispersion_outer_m":135.0,
 			"lay_seconds":8.0,"recover_seconds":5.0,"firing":"Deploy before firing; pack before moving"}},
@@ -187,45 +187,45 @@ const DEFAULT_PRODUCTS := {
 	"mortar_120": {"name":"120 mm Mortar Teams", "cost":300.0, "seconds":50.0, "building":"barracks", "requires":[], "training_level":3, "damage_ref":"uas_team_large",
 		"carrier":"technical", "teams":2,
 		"sim":{"kind":"mortar","artillery":true,"blast_m":18.0}, "members":6, "health":300.0, "personnel":12,
-		"sheet":{"weapon":"120 mm mortar","damage":"Explosive","attack":100.0,"rate":"1 per 12 seconds","shots_per_second":0.08333333333333333,
+		"sheet":{"movement":[25.0,25.0,25.0],"weapon":"120 mm mortar","damage":"Explosive","attack":100.0,"rate":"1 per 12 seconds","shots_per_second":0.08333333333333333,
 			"armor":"unarmored","range":3000,"observation":600,"targets":"All types","armor_pen":0,
 			"range_multiplier":3.0,"attack_multiplier":0.5,"blast_m":18.0,"dispersion_inner_m":60.0,"dispersion_outer_m":180.0,
 			"lay_seconds":8.0,"recover_seconds":5.0,"firing":"Unload, then deploy before firing; pack before moving"}},
 	"infantry": {"name":"Infantry", "cost":50.0, "seconds":20.0, "building":"barracks", "requires":[],
 		"sim":{"kind":"rifle"}, "members":12, "health":300.0, "personnel":12,
-		"sheet":{"weapon":"Rifle","damage":"Non-armor-piercing","attack":4,"rate":"1.25 per second","shots_per_second":1.25,"armor":"unarmored","range":400,"observation":600,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50,"suppression":1}},
+		"sheet":{"movement":[25.0,25.0,25.0],"weapon":"Rifle","damage":"Non-armor-piercing","attack":4,"rate":"1.25 per second","shots_per_second":1.25,"armor":"unarmored","range":400,"observation":500.0,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50,"suppression":1}},
 	"sniper_team": {"name":"Sniper Team", "cost":100.0, "seconds":30.0, "building":"barracks", "requires":[], "research":"sniper", "placeholder":true,
 		"sim":{"kind":"rifle"}, "members":3, "health":75.0, "personnel":3,
-		"sheet":{"weapon":"Sniper rifle","damage":"Non-armor-piercing","attack":4,"shots_per_second":1.25,"armor":"unarmored","range":400,"observation":600,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50,"suppression":1}},
+		"sheet":{"movement":[25.0,25.0,25.0],"weapon":"Sniper rifle","damage":"Non-armor-piercing","attack":4,"shots_per_second":1.25,"armor":"unarmored","range":400,"observation":500.0,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50,"suppression":1}},
 	"drone_infantry": {"name":"Drone Infantry", "cost":75.0, "seconds":40.0, "building":"barracks", "requires":["uav_factory"],
 		"sim":{"kind":"rifle","drone":true}, "members":4, "health":160.0, "personnel":8,
-		"sheet":{"weapon":"FPV drone","damage":"Armor-piercing","attack":125,"rate":"1 in air at a time","shots_per_second":1.0,"armor":"unarmored","range":1200,"observation":1500,"targets":"All types","armor_pen":50}},
+		"sheet":{"movement":[25.0,25.0,25.0],"weapon":"FPV drone","damage":"Armor-piercing","attack":125,"rate":"1 in air at a time","shots_per_second":1.0,"armor":"unarmored","range":1200,"observation":1000.0,"targets":"All types","armor_pen":50}},
 	# Commander (user, 2026-11-22): one unarmed officer, recruited at once from any Barracks. Embeds in a unit
 	# (Ctrl+G / Ctrl+1-9) and earns experience as that group kills. Stats are editable in the Infantry workbook tab.
 	"commander": {"name":"Commander", "cost":150.0, "seconds":10.0, "building":"barracks", "requires":[],
 		"sim":{"kind":"rifle","commander":true}, "members":1, "health":200.0, "personnel":1,
-		"sheet":{"weapon":"None","damage":"Non-armor-piercing","attack":0,"rate":"None","shots_per_second":1.0,"armor":"unarmored","range":400,"observation":600,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50}},
+		"sheet":{"movement":[25.0,25.0,25.0],"weapon":"None","damage":"Non-armor-piercing","attack":0,"rate":"None","shots_per_second":1.0,"armor":"unarmored","range":400,"observation":600,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50}},
 	"engineer": {"name":"Engineer Infantry", "cost":50.0, "seconds":20.0, "building":"barracks", "requires":[],
 		"sim":{"kind":"rifle","engineer":true}, "members":6, "health":200.0, "personnel":12,
-		"sheet":{"weapon":"Rifle","damage":"Non-armor-piercing","attack":3,"rate":"1.25 per second","shots_per_second":1.25,"armor":"unarmored","range":400,"observation":600,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50,"suppression":1}},
+		"sheet":{"movement":[25.0,25.0,25.0],"weapon":"Rifle","damage":"Non-armor-piercing","attack":3,"rate":"1.25 per second","shots_per_second":1.25,"armor":"unarmored","range":400,"observation":500.0,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50,"suppression":1}},
 	# Awaiting stats from the design sheet: listed in the UAV Factory menu but not orderable.
 	# Unarmed heavy-armor support vehicles. The sheet's "required building" is the Vehicle Factory,
 	# so each is made at its own facility but needs an operational Vehicle Factory. Sheet movement
 	# Movement and armor feed simulation; Gold/ore loading rates come from SETTINGS.
 	"bulldozer": {"name":"Construction Bulldozer", "cost":150.0, "seconds":30.0, "building":"construction_center", "requires":[],
 		"sim":{"kind":"technical","builder":true}, "members":1, "health":500.0, "personnel":2,
-		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"heavy armor","range":0,"observation":600,"targets":"None (builds)","armor_pen":0,"movement":[150,150,10]}},
+		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"heavy armor","range":0,"observation":500.0,"targets":"None (builds)","armor_pen":0,"movement":[65.0,65.0,10.0]}},
 	# Breaching Vehicle (user, 2026-11-26): one vehicle with the Bulldozer's stats, price and build time, copied from the
 	# Bulldozer after the workbook loads. It bridges rivers and trenches and clears minefields (campaign/breaching.gd).
 	"breacher": {"name":"Breaching Vehicle", "cost":150.0, "seconds":30.0, "building":"vehicle_factory", "requires":[], "stats_of":"bulldozer",
 		"sim":{"kind":"technical","breacher":true}, "members":1, "health":500.0, "personnel":2,
-		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"heavy armor","range":0,"observation":600,"targets":"None (breaches)","armor_pen":0,"movement":[150,150,10]}},
+		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"heavy armor","range":0,"observation":500.0,"targets":"None (breaches)","armor_pen":0,"movement":[65.0,65.0,10.0]}},
 	"cargo_truck": {"name":"Cargo Truck", "cost":100.0, "seconds":30.0, "building":"logistics_center", "requires":[], "steel":2,
 		"sim":{"kind":"technical","cargo_truck":true}, "capacity":12, "members":1, "health":200.0, "personnel":2,
-		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"unarmored","range":0,"observation":500,"suppression":0,"targets":"None","armor_pen":0,"movement":[150,150,10],"firing":"None"}},
+		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"unarmored","range":0,"observation":500,"suppression":0,"targets":"None","armor_pen":0,"movement":[65.0,65.0,10.0],"firing":"None"}},
 	"miner": {"name":"Miner Vehicle", "cost":100.0, "seconds":30.0, "building":"gold_mine", "buildings":["gold_mine","iron_mine","rare_earth_mine"], "requires":[],
 		"sim":{"kind":"technical","miner":true}, "members":1, "health":300.0, "personnel":2,
-		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"heavy armor","range":0,"observation":600,"targets":"None (mines)","armor_pen":0,"movement":[150,150,10],"mining":"2.5 per second"}},
+		"sheet":{"weapon":"None","damage":"None","attack":0,"rate":"none","shots_per_second":0.0,"armor":"heavy armor","range":0,"observation":500.0,"targets":"None (mines)","armor_pen":0,"movement":[65.0,65.0,10.0],"mining":"2.5 per second"}},
 	# Medium and Long Range UAS Teams (user, 2026-11-15; Drone Factory tab). One combined team per size: the
 	# sheet's Recon and Attack rows merged (cost = recon + attack in "cost_parts"; health, range, movement,
 	# sight and time from Recon; attack, armor penetration and area of effect from Attack). A vehicle team made

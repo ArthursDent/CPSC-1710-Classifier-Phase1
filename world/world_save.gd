@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 145 # Site economy time not yet stepped (10 Hz).
+const VERSION := 147 # Red commander site-step time (red_site_delta); no migration.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces
@@ -67,6 +67,10 @@ static func restore(game, data: Variant) -> String:
 		return "Not a world save"
 	if data.get("version",-1) != VERSION:
 		return "Save version %s is not supported" % data.get("version","?")
+	var saved_commander: Variant = data.get("commander",{})
+	if not saved_commander is Dictionary: return "Save has invalid commander state"
+	if OS.has_feature("commercial") and (saved_commander.get("external",false) or saved_commander.has("duel")):
+		return "Research commander saves require a development build"
 	if not data.get("research") is Dictionary or not data.research.has_all(["blue","red"]):
 		return "Save is missing faction research"
 	for faction: String in ["blue","red"]:

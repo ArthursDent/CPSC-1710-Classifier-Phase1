@@ -105,7 +105,7 @@ func world() -> void:
 	Data.SETTINGS.vehicle_move_scale = 0.8
 	game._physics_process(0.1)
 	var moved: float = f._units[id].position.distance_to(at)
-	check(old > 0.0 and is_equal_approx(moved,old*0.8),"Normal world physics applies exactly one 20% slowdown")
+	check(old > 0.0 and absf(moved-old*0.8) < 0.00005,"Normal world physics applies exactly one 20% slowdown (float32 position tolerance)")
 	var mid := Save.snapshot(game)
 	game._physics_process(0.1)
 	var expected: Vector2 = f._units[id].position

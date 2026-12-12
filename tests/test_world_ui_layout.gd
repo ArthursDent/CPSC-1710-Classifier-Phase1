@@ -115,6 +115,8 @@ func _run() -> void:
 	inside(game.hud.get_node("CommanderReadout"),game.commander_label,"Spectator status fits backing")
 	check(game.commander_cards.cards.blue.panel.size == Vector2(130,130) and game.commander_cards.cards.red.panel.size == Vector2(130,130),"Commander squares are 130x130")
 	check(not game.hud.get_node("PopulationReadout").visible,"Spectator hides inactive population backing")
+	check(not game.save_button.visible and not game.commander_focus.visible and not game.raid_button.visible and not game.hud.get_node("StockPanel").visible \
+		and game.commander_button.visible,"Spectator hides player and development controls but keeps restart")
 	await snapshot("world-hud-final-spectator.png")
 	game.queue_free()
 	await process_frame

@@ -8,7 +8,7 @@ const World = preload("res://shared/world.gd")
 static func receivers(forces, drone: Dictionary) -> Array:
 	var result := []
 	for unit: Dictionary in forces._units.values():
-		if unit.get("electronic_warfare",false) and float(unit.get("hp",0)) > 0 and unit.get("destination") == null and unit.position.distance_to(drone.position) <= float(unit.fire_range):
+		if unit.get("electronic_warfare",false) and unit.get("ew_active",true) and float(unit.get("hp",0)) > 0 and unit.get("destination") == null and unit.position.distance_to(drone.position) <= float(unit.fire_range):
 			result.append(unit)
 	return result
 

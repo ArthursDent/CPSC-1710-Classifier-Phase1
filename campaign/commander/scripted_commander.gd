@@ -208,6 +208,7 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 			orders.append({"type":"upgrade_vehicle_factory","factory":factory.id})
 			budget[0] -= float(factory.upgrade_cost)
 			break
+		_save_upgrade(factory,observation.own.economy.get("stockpiles",{}),budget)
 	orders.append_array(_builds(observation,actions,budget,notes))
 	orders.append_array(_active_abilities(observation,budget,notes,orders))
 	gold_left = budget[0]
@@ -627,6 +628,9 @@ func _expand(observation: Dictionary, by_id: Dictionary, garrisoned: Dictionary,
 	_expander = candidates[0].id
 	notes.append("%s holds the %s site." % [_expander,best.id])
 	return [{"type":"defend_position","units":[_expander],"target":target}]
+
+func _save_upgrade(_factory: Dictionary, _stock: Dictionary, _budget: Array) -> void:
+	pass # Difficulty strategies may hold gold for a factory level here.
 
 # Meet the supplier once, then keep a batch in stock or on the road.
 func _trade(observation: Dictionary, budget: Array, notes: Array) -> Array:

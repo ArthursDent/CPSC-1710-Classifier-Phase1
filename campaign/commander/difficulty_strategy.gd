@@ -259,6 +259,13 @@ func _structures(seen: Dictionary, budget: Array, notes: Array) -> Array:
 	counters.mine_orders += 1
 	return [{"type":"build_structure","units":[dozers[0].id],"kind":mine_project.kind,"site":mine_project.site}]
 
+# Medium ring-fences gold for a Vehicle Factory level its mix needs, once gold is the only thing missing.
+func _save_upgrade(factory: Dictionary, stock: Dictionary, budget: Array) -> void:
+	if difficulty != "medium" or not str(factory.upgrade_error).begins_with("Needs ") or not str(factory.upgrade_error).ends_with("g"): return
+	var materials: Dictionary = factory.get("materials",{})
+	if int(stock.get("steel",0)) < int(materials.get("steel",0)) or int(stock.get("semiconductor_chips",0)) < int(materials.get("semiconductor_chips",0)): return
+	_save_investment("vehicle_factory_upgrade",float(factory.upgrade_cost),budget)
+
 func _save_investment(key: String, cost: float, budget: Array) -> void:
 	if construction_kind != key: construction_fund = 0.0
 	construction_kind = key
@@ -304,7 +311,13 @@ func _trade(seen: Dictionary, budget: Array, notes: Array) -> Array:
 				budget[0] -= float(supplier.meeting_fee)
 				return [{"type":"trade","action":"negotiate","supplier":"uas"}]
 	var before: float = budget[0]
+	# Medium: an operating Steel Mill replaces Steel imports, so it neither imports nor saves for them.
+	var plan: Dictionary = personality.get("trade",{})
+	var milled: bool = difficulty == "medium" and plan.get("supplier","") == "steel" \
+		and seen.own.economy.buildings.any(func(b): return b.kind == "steel_mill" and float(b.build_remaining) <= 0.0)
+	if milled: personality.trade = {"supplier":"","batch":0} # Hidden for this call; non-empty so no other plan replaces it.
 	var out := super(seen,budget,notes)
+	if milled: personality.trade = plan
 	# The base saves for the next supplier fee/import by zeroing the budget.
 	if _stalled(float(seen.time)) and out.is_empty() and budget[0] == 0.0: budget[0] = before
 	if difficulty != "hard" or not out.is_empty() or not posture.secure: return out
@@ -849,8 +862,9 @@ func _waves(seen: Dictionary, actions: Dictionary, context: Dictionary) -> Dicti
 	if _flag("relaxed_gates") and phase == "massing" and ready and attack_wait >= 0.0 and base_odds > 0.0:
 		var waited: float = float(seen.time)-attack_wait
 		# Medium relaxes its odds gate sooner so a full wave does not idle while Easy strikes first.
-		# Medium: on CC maps waiting only hands the enemy the first strike; at fortified outposts it keeps Easy's odds gate.
-		if difficulty == "medium": waited = INF if _cc_map else 0.0
+		# Medium: on CC maps waiting only hands the enemy the first strike. On Fronts it relaxes like Hard: a never-relaxed
+		# gate parked Medium Armor's 4.5k HP wave at home all match (observed 2026-12-11).
+		if difficulty == "medium" and _cc_map: waited = INF
 		if waited >= ODDS_BYPASS_TIME:
 			personality.odds = 0.0
 			counters.odds_bypassed += 1

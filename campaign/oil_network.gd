@@ -103,14 +103,18 @@ func import_state(state: Dictionary) -> void:
 
 func discover(revealers: Dictionary) -> void:
 	# Read the revealers once; most syncs have no unknown reservoir left, or test ~100 revealers against each.
+	if reservoirs.all(func(r): return r.known): return
 	var at := PackedVector2Array()
 	var sight := PackedFloat64Array()
+	for revealer: Dictionary in revealers.values():
+		at.append(revealer.at)
+		sight.append(float(revealer.sight))
+	discover_points(at,sight)
+
+# The same from revealer positions and sight radii in metres (world.revealer_points).
+func discover_points(at: PackedVector2Array, sight: PackedFloat64Array) -> void:
 	for reservoir: Dictionary in reservoirs:
 		if reservoir.known: continue
-		if at.is_empty() and not revealers.is_empty():
-			for revealer: Dictionary in revealers.values():
-				at.append(revealer.at)
-				sight.append(float(revealer.sight))
 		var point := World.to_metres(reservoir.position)
 		for i in at.size():
 			if point.distance_to(at[i]) <= sight[i]:

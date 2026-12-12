@@ -42,7 +42,7 @@ const FRONTS := {
 	"infantry_rush": {"name":"infantry_rush","hold_works":true,"odds":2.0,"fill_while_waiting":true,"rush":true,"weak_lane":true,
 		"builds":3,"miners":1,"attack_at":600.0,"push_after":30.0,"withdraw_at":0.35,"mix":{"infantry":6,"technical":1}},
 	"helicopter_flank": {"name":"helicopter_flank","hold_works":true,"odds":2.0,"fill_while_waiting":true,"air":true,"transport":true,
-		"builds":3,"miners":2,"attack_at":600.0,"push_after":90.0,"withdraw_at":0.4,"mix":{"infantry":6,"technical":1,"chinook":1}},
+		"builds":3,"miners":2,"attack_at":900.0,"push_after":90.0,"withdraw_at":0.4,"mix":{"infantry":6,"technical":1,"chinook":1,"apache":1}},
 	"drone_raid": {"name":"drone_raid","hold_works":true,"odds":2.0,"fill_while_waiting":true,"focus":"drones","raid":true,
 		"builds":3,"miners":2,"attack_at":900.0,"push_after":120.0,"withdraw_at":0.5,"mix":{"drone_infantry":2,"infantry":3,"technical":1}},
 }

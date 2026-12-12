@@ -16,6 +16,13 @@ func sync() -> void:
 	for id: String in own:
 		if own[id].get("jamming",false):
 			reports["jam:"+id] = {"position":own[id].position,"radius":world.forces.jam_radius()}
+	# Compact pulses belong only to known vehicles; hidden emitters never leak.
+	for roster: Dictionary in [world.forces._units,world.forces._enemies]:
+		for id: String in roster:
+			var unit: Dictionary = roster[id]
+			var known: bool = own.has(id) or world.spectator_mode or (world.forces._visible.has(id) if world.player_side() == "blue" else world.forces.red_sees(unit))
+			if known and unit.get("electronic_warfare",false) and unit.get("ew_active",true) and float(unit.get("hp",0.0)) > 0.0:
+				reports["emit:"+id] = {"position":unit.position,"radius":2.5,"emission":true}
 	for id: String in nodes.keys():
 		if not reports.has(id):
 			nodes[id].root.queue_free()
@@ -30,11 +37,16 @@ func sync() -> void:
 			var ring := MeshInstance3D.new()
 			ring.mesh = ImmediateMesh.new()
 			ring.material_override = world._flat(COLOR)
+			if report.get("emission",false):
+				ring.material_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(ring)
 			var label: Label3D = world._label("",Vector3.ZERO,24,COLOR)
 			nodes[id] = {"root":root,"ring":ring,"label":label}
 		var view: Dictionary = nodes[id]
+		if report.get("emission",false):
+			view.label.visible = false
+			view.ring.material_override.albedo_color = Color(COLOR,0.2+0.25*(0.5+0.5*sin(world.forces.combat_clock*TAU/2.0)))
 		var shape := [report.position,report.radius]
 		if view.get("shape") != shape:
 			view.shape = shape

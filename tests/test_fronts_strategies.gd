@@ -77,7 +77,9 @@ func production_choices() -> void:
 		if name == "armor": check(scripted.personality.mix.has("breacher"),"Armor purchases a Breacher")
 		if name == "air": check(scripted.personality.mix.has("apache") and scripted.personality.mix.has("f18") and not scripted.personality.mix.has("chinook"),"Air purchases Apache and F18 without Chinook")
 		if name == "helicopter_flank":
-			check(scripted._gap({"chinook":1},{"chinook":225.0},{}) != "chinook","An existing Chinook suppresses further transport purchases")
+			check(scripted.personality.mix.has("apache") and scripted.personality.attack_at == 900.0,"Helicopter flank fields Apaches and masses a larger first wave")
+			check(scripted._gap({"chinook":1,"infantry":12,"technical":2,"apache":2},{"chinook":225.0},{}) == "chinook","A second Chinook may be bought")
+			check(scripted._gap({"chinook":2,"infantry":12,"technical":2,"apache":2},{"chinook":225.0},{}) != "chinook","Two Chinooks suppress further transport purchases")
 		# A current air sighting permits a limited AA response; stale or hidden reports do not.
 		var view := {"own":{"units":[],"economy":{"buildings":[]}},"reports":[],"contacts":[]}
 		var legal := {"orders":[{"type":"build_unit","products":[{"product":"s300","cost":{"gold":100.0}}]}],"unavailable":[]}
@@ -150,6 +152,43 @@ func medium_saving() -> void:
 	var budget := [100.0]
 	Fronts.provider_for("helicopter_flank","medium")._structures(view,budget,[])
 	check(budget[0] == 0.0,"Medium saves for its next planned building instead of recruiting with the gold")
+
+func medium_fronts_economy() -> void:
+	var medium = Fronts.provider_for("armor","medium")
+	# A missing level the mix needs: hold gold once gold is the only shortfall.
+	var factory := {"id":"vf","level":1,"upgrade_error":"Needs 150g","upgrade_cost":150.0,"materials":{"steel":2,"semiconductor_chips":0}}
+	var budget := [100.0]
+	medium._save_upgrade(factory,{"steel":5},budget)
+	check(budget[0] < 100.0,"Medium holds gold for a Vehicle Factory level")
+	budget[0] = 100.0
+	medium._save_upgrade(factory,{"steel":0},budget)
+	check(budget[0] == 100.0,"...but not while its Steel is missing")
+	budget[0] = 100.0
+	Fronts.provider_for("armor")._save_upgrade(factory,{"steel":5},budget)
+	check(budget[0] == 100.0,"Easy does not save for upgrades")
+	# An operating Steel Mill replaces Steel imports.
+	var supplier := {"supplier":"steel","resource":"Steel","agreed":true,"meeting_fee":100.0,"in_transit":0,"minimum_order":10,"unit_price":10.0}
+	var view := {"time":500.0,"own":{"units":[],"economy":{"gold":50.0,"buildings":[{"kind":"steel_mill","build_remaining":0.0}],"structures":[],"catalogue":[],
+		"stockpiles":{"steel":0},"trade":{"embassy":true,"idle_trucks":1,"suppliers":[supplier]}}}}
+	medium.personality.trade = {"supplier":"steel","batch":4}
+	budget[0] = 50.0
+	check(medium._trade(view,budget,[]).is_empty() and budget[0] == 50.0 and medium.personality.trade.supplier == "steel","Medium with a Steel Mill neither imports nor saves for Steel")
+	view.own.economy.buildings[0].build_remaining = 30.0
+	budget[0] = 150.0
+	check(medium._trade(view,budget,[]).any(func(o): return o.action == "import"),"...and still imports before the mill operates")
+
+func medium_odds_relax() -> void:
+	await start("armor","armor")
+	var view := seen("red").duplicate(true)
+	var scratch = Fronts.provider_for("armor","medium")
+	scratch.phase = "massing"
+	scratch.personality.attack_at = 1.0
+	scratch.personality.breach = false
+	view.time = 400.0
+	scratch.attack_wait = 200.0 # A full wave has waited past the bypass time.
+	for i in 40: view.reports.append({"id":"odds-%d" % i,"type":"unit","kind":"tank","position":view.objectives[0].position,"age":0.0,"hp_fraction":1.0})
+	scratch._waves(view,Orders.available(view),{"events":[]})
+	check(scratch.counters.odds_bypassed == 1 and scratch.personality.odds == 2.0,"Medium on Fronts bypasses a long-unmet odds gate for one decision")
 
 func lift_rally() -> void:
 	await start("helicopter_flank","helicopter_flank")
@@ -389,6 +428,8 @@ func _run() -> void:
 	lift_capacity()
 	supplier_saving()
 	medium_saving()
+	medium_fronts_economy()
+	await medium_odds_relax()
 	await lift_rally()
 	await natural_start()
 	await armor_breaches()

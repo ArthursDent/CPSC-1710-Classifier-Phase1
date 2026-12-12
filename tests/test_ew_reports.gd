@@ -65,6 +65,58 @@ func rules() -> void:
 	check(f.player_kills == 1,"EW interception counts one global player kill")
 	check(not f._enemies[small.pilot].drones.has("isr"),"Shootdown releases operator slot")
 
+func emission_rules() -> void:
+	Data.reset()
+	var f := Forces.new()
+	f.theatre = true
+	f._units.clear()
+	f._enemies.clear()
+	var at := Vector2(300,333)
+	var receiver: String = f.add_product("ew_vehicle",at)
+	var emitter: String = f.add_product("ew_vehicle",at+Vector2(79,0))
+	f._enemies[emitter] = f._units[emitter]
+	f._units.erase(emitter)
+	f._units[receiver].sight = 40.0
+	f._enemies[emitter].sight = 40.0
+	f._update_observations()
+	check(f._visible.has(emitter) and f.red_sees(f._units[receiver]),"Both factions locate emissions beyond ordinary sight through the normal observation grid")
+	f._enemies[emitter].position = at+Vector2(80.01,0)
+	f._update_observations()
+	check(not f._visible.has(emitter),"Emission detection stops beyond twice receiver sight")
+	f._enemies[emitter].position = at+Vector2(80,0)
+	f._update_observations()
+	check(f._visible.has(emitter),"Emission detection includes the exact range boundary")
+	f.shell_effects.append({"type":"smoke","position":at+Vector2(40,0),"radius":10.0})
+	var ordinary: Dictionary = f._units[receiver].duplicate(true)
+	ordinary.erase("electronic_warfare")
+	ordinary.sight = 100.0
+	check(f._screened(at,f._enemies[emitter].position) and not f._can_see(ordinary,f._enemies[emitter]) and f._can_see(f._units[receiver],f._enemies[emitter]),"EW signal detection crosses smoke that blocks ordinary sight")
+	f.shell_effects.clear()
+	f._enemies[emitter].ew_active = false
+	f._update_observations()
+	check(not f._visible.has(emitter) and f.red_sees(f._units[receiver]),"Silent vehicles remain hidden but can passively detect enemy emissions")
+	check(f.toggle_ew_vehicle(receiver) and not f._units[receiver].ew_active and not f.red_sees(f._units[receiver]),"Switching off immediately removes the enemy emission contact")
+	check(not f.toggle_ew_vehicle(emitter),"Player cannot switch an enemy vehicle")
+	f.controlled_side = "red"
+	check(f.toggle_ew_vehicle(emitter) and f._visible.has(emitter),"Red player can enable its own emitter and refresh blue contacts")
+	check(f.toggle_ew_vehicle(emitter) and not f._visible.has(emitter),"Red player can silence its own emitter")
+	f.controlled_side = "blue"
+	# Off vehicles cannot intercept or join a launch-report pair.
+	var launched := hostile_launch(f,"small")
+	f._step_electronic_warfare(2.0)
+	check(f._enemies.has(launched.drone),"Emission OFF leaves an observed small drone alive")
+	check(f.ElectronicWarfare.receivers(f,f._enemies[launched.drone]).is_empty(),"Emission OFF cannot provide an active launch report")
+	check(f.toggle_ew_vehicle(receiver),"Emission can be switched back on")
+	f._step_electronic_warfare(2.0)
+	check(not f._enemies.has(launched.drone),"Emission ON restores existing small-drone shootdown")
+
+func capture_emission(name: String) -> void:
+	if not "render" in OS.get_cmdline_user_args(): return
+	for i in 8: await process_frame
+	await RenderingServer.frame_post_draw
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://outputs/ew-emission-20261211"))
+	check(root.get_texture().get_image().save_png("res://outputs/ew-emission-20261211/"+name+".png") == OK,"EW screenshot saved")
+
 func world() -> void:
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(game)
@@ -104,7 +156,34 @@ func world() -> void:
 	f._units[vehicles[1].id].position = Vector2(800,333)
 	f._units[vehicles[1].id].destination = null
 	game._physics_process(31)
-	check(f.ew_reports.is_empty() and game.ew_view.nodes.is_empty(),"World removes expired report")
+	check(f.ew_reports.is_empty() and not game.ew_view.nodes.has(launched.drone),"World removes expired report")
+	var id: String = vehicles[0].id
+	game.select_unit(id)
+	game._sync_units(0)
+	var panel = game.production_view
+	check(panel.jammer_button.is_visible_in_tree() and panel.jammer_button.text == "EW ON","Selecting an EW vehicle exposes its normal On/Off button")
+	check(game.range_rings.root.visible and game.range_rings.nodes.has(id+":air"),"Selected EW range is visible without Shift")
+	check(game.ew_view.nodes.has("emit:"+id),"Active own vehicle has an emission pulse")
+	game.focus = World.to_metres(f._units[id].position)
+	game.altitude = 650
+	game._update_camera()
+	await capture_emission("on")
+	game.altitude = 180
+	game._update_camera()
+	await capture_emission("on-close")
+	game.altitude = 650
+	game._update_camera()
+	panel.jammer_button.pressed.emit()
+	check(not f._units[id].ew_active and panel.jammer_button.text == "EW OFF","Normal HUD button switches emission off")
+	check(not game.ew_view.nodes.has("emit:"+id),"Switching off removes the pulse immediately")
+	var off_state := Save.snapshot(game)
+	panel.jammer_button.pressed.emit()
+	check(f._units[id].ew_active and game.ew_view.nodes.has("emit:"+id),"Normal HUD button switches emission back on")
+	var on_state := Save.snapshot(game)
+	check(Save.restore(game,off_state) == "" and not f._units[id].ew_active,"Save restores OFF emission state")
+	game._sync_units(0)
+	await capture_emission("off")
+	check(Save.restore(game,on_state) == "" and f._units[id].ew_active,"Save restores ON emission state")
 	if "render" in OS.get_cmdline_user_args():
 		f._units[vehicles[1].id].position = Vector2(330,333)
 		f._units[vehicles[1].id].destination = null
@@ -121,13 +200,14 @@ func world() -> void:
 		game._sync_units(0)
 		for i in 8: await process_frame
 		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png("res://planning/media/world-ew-reports.png")
+		root.get_texture().get_image().save_png("res://outputs/ew-emission-20261211/reports.png")
 	game.free()
 	current_scene = null
 	await process_frame
 
 func run() -> void:
 	rules()
+	emission_rules()
 	await world()
 	if failures == 0: print("PASS: EW receiver pair, approximate reports, fog, expiry, interception, production and save")
 	quit(0 if failures == 0 else 1)

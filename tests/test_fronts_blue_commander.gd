@@ -105,6 +105,22 @@ func _run() -> void:
 	duel.live_classifier.sides.blue.confidence = 0.8
 	game._refresh()
 	check("gpt-oss-20b" in game.commander_cards.cards.blue.text.text and game.commander_cards.cards.blue.prediction.visible,"Fronts duel uses inferred identity and live prediction card")
+	check(not game.save_button.visible and not game.fog_button.visible and not game.duel_button.visible and not game.hud.get_node("StockPanel").visible \
+		and game.duel_pause.visible and game.title_label.text == "SPECTATOR","Fronts spectator hides player and development controls")
+	game.altitude = game.MODEL_CUTOFF+500.0
+	game._sync_units(0.0)
+	game._update_camera()
+	var red_view: Dictionary = game.enemy_nodes.values()[0]
+	var blue_view: Dictionary = game.unit_nodes.values()[0]
+	check(red_view.symbol.visible and red_view.symbol.text == "▮" and blue_view.symbol.visible and blue_view.symbol.text == "▮",
+		"Above the model cutoff each spectated unit keeps a compact marker")
+	game.altitude = game.MODEL_CUTOFF-500.0
+	game._update_camera()
+	var rifle: String = game.unit_nodes.keys().filter(func(id): return game.forces._units.get(id,{}).get("kind","") == "rifle")[0]
+	check(red_view.symbol.visible and game.unit_nodes[rifle].symbol.text == "✕","Between GLYPH_MIN and the cutoff each spectated unit shows its role glyph")
+	game.altitude = game.GLYPH_MIN-50.0
+	game._update_camera()
+	check(not red_view.symbol.visible and not blue_view.symbol.visible,"Close in, spectated models carry no labels")
 	check(Save.save(game,path),"Fronts model duel saves")
 	game.spectator_mode = false
 	error = Save.load_into(game,path)

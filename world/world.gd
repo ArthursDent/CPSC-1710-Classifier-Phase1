@@ -52,6 +52,7 @@ const ZOOM_STEP := 1.18
 # Unit models fade out and map symbols fade in across this altitude band.
 const SYMBOL_FADE := Vector2(450.0,1100.0)
 const MODEL_CUTOFF := 1400.0
+const GLYPH_MIN := 250.0 # Fronts spectator: role glyphs from here up to MODEL_CUTOFF; plain models below.
 const FAR_MEMBERS := 4 # Figures drawn per rifle company from FAR_ALTITUDE up; the rest are hidden and not posed.
 const FAR_ALTITUDE := 340.0 # Camera height of the far view (a rifleman is ~6 px tall).
 const HUD_PERIOD := 0.1 # Seconds between refreshes of the treasury/oil/HUD text while the game runs.
@@ -157,7 +158,6 @@ var enemy_nodes := {} # same shape; shown only while observed
 var neutral_nodes := {} # delivery trucks, visible and targetable while observed
 var target_marks := {} # enemy id -> Label3D "TARGET" over an observed enemy a selected unit was ordered to attack
 var stale_symbols := {} # id -> Label3D at the last observed position
-var group_banners := {} # "blue"/"red" -> large Label3D commander/model ID above each army in Fronts spectator mode
 const EWReports = preload("res://world/ew_reports.gd")
 const ContactAlert = preload("res://world/contact_alert.gd")
 var contact_alert := ContactAlert.new()
@@ -301,7 +301,8 @@ func switch_site() -> void:
 func _map_launch() -> Dictionary:
 	if not map_options.is_empty(): return map_options.duplicate()
 	var args := OS.get_cmdline_user_args()
-	if "--two-site-map-dev" not in args: return {}
+	if "--two-site-map-dev" not in args:
+		return {"site":"blue_north","template":"fronts","red":"balanced"} if OS.has_feature("commercial") else {}
 	var options := {"site":"","template":""}
 	for arg: String in args:
 		if arg.begins_with("--site="): options.site = arg.get_slice("=",1)
@@ -401,6 +402,7 @@ func _ready() -> void:
 	_refresh()
 	if map_site_id != "":
 		DisplayServer.window_set_title("Modern Drone RTS - Fronts Model Duel" if options.get("duel",false) else "Modern Drone RTS - Map development")
+		if OS.has_feature("commercial"): DisplayServer.window_set_title("Modern Drone RTS - Skirmish")
 		raid_button.disabled = true
 		commander_button.disabled = true
 		duel_button.disabled = true
@@ -431,6 +433,7 @@ func _ready() -> void:
 		start_commander_test({"provider":"external"} if "--external-commander" in OS.get_cmdline_user_args() else {})
 
 func start_commander_test(settings: Dictionary = {}, record := true) -> void:
+	if OS.has_feature("commercial") and settings.get("provider","") == "external": return
 	if map_site_id != "":
 		_notify("Restart the normal scene to use Commander test")
 		return
@@ -541,9 +544,11 @@ func start_fronts_commander(personality: String, blue := "") -> void:
 	_notify("Red commander: %s" % personality.replace("_"," + ").capitalize()+("; Blue commander: %s" % blue.replace("_"," + ").capitalize() if blue != "" else ""))
 
 func start_model_duel(settings: Dictionary = {}, record := true) -> void:
+	if OS.has_feature("commercial"): return
 	start_commander_test(settings.merged({"duel":true,"provider":"external"},true),record)
 
 func start_fronts_duel(options: Dictionary = {}) -> void:
+	if OS.has_feature("commercial"): return
 	if map_template != "fronts" or registry == null: return
 	if commander != null: commander.close()
 	var brief := str(options.get("brief",""))
@@ -573,6 +578,7 @@ func start_fronts_duel(options: Dictionary = {}) -> void:
 func _exit_tree() -> void:
 	if commander != null:
 		commander.close()
+	if registry != null: registry.release()
 
 # ---------------------------------------------------------------- scene
 
@@ -956,6 +962,7 @@ func _build_hud() -> void:
 	hud.add_child(commander_button)
 	duel_button.position = Vector2(365,86)
 	duel_button.text = "Model duel"
+	duel_button.visible = not OS.has_feature("commercial")
 	duel_button.pressed.connect(func(): start_model_duel())
 	hud.add_child(duel_button)
 	duel_pause.position = Vector2(480,86)
@@ -1349,7 +1356,11 @@ func _apply_detail() -> void:
 		if label.visible != map_visible: label.visible = map_visible
 		_set_label_alpha(label,lerpf(0.35,1.0,symbol_alpha))
 	var show_models := altitude < MODEL_CUTOFF
-	var hide_unit_labels: bool = spectator_mode and map_template == "fronts"
+	# Fronts spectator: plain models below GLYPH_MIN, a role glyph over each model up to the cutoff, and a compact
+	# side-coloured marker above it.
+	var compact: bool = spectator_mode and map_template == "fronts"
+	var glyphs: bool = compact and show_models and altitude >= GLYPH_MIN
+	var hide_unit_labels: bool = compact and show_models and not glyphs
 	var mine := player_units()
 	var picked := _selected_set()
 	for id: String in unit_nodes:
@@ -1363,9 +1374,9 @@ func _apply_detail() -> void:
 		if not unit.is_empty():
 			var tag := _player_symbol_text(unit,chosen,show_models)
 			if view.symbol.text != tag: view.symbol.text = tag
-		var size := 30 if show_models or chosen else 22
+		var size := 44 if glyphs else (30 if show_models or chosen else 22)
 		if view.symbol.font_size != size: view.symbol.font_size = size
-		_set_label_alpha(view.symbol,lerpf(0.0,1.0,symbol_alpha) if not chosen else maxf(0.8,symbol_alpha))
+		_set_label_alpha(view.symbol,0.9 if compact else (lerpf(0.0,1.0,symbol_alpha) if not chosen else maxf(0.8,symbol_alpha)))
 	for id: String in enemy_nodes:
 		var view: Dictionary = enemy_nodes[id]
 		var seen: bool = spectator_mode or forces._visible.has(id)
@@ -1374,11 +1385,11 @@ func _apply_detail() -> void:
 			if not unit.is_empty(): _pose(view,unit,0.0)
 		if view.group.visible != (show_models and seen): view.group.visible = show_models and seen
 		if view.symbol.visible != (seen and not hide_unit_labels): view.symbol.visible = seen and not hide_unit_labels
-		var tag := "✕ "+(_symbol_id(id) if not show_models else id)
+		var tag := (_role_glyph(forces._enemies.get(id,{})) if glyphs else "▮") if compact else "✕ "+(_symbol_id(id) if not show_models else id)
 		if view.symbol.text != tag: view.symbol.text = tag
-		var size := 30 if show_models else 22
+		var size := 44 if glyphs else (30 if show_models else 22)
 		if view.symbol.font_size != size: view.symbol.font_size = size
-		_set_label_alpha(view.symbol,lerpf(0.25,1.0,symbol_alpha))
+		_set_label_alpha(view.symbol,0.9 if compact else lerpf(0.25,1.0,symbol_alpha))
 	for id: String in neutral_nodes:
 		var view: Dictionary = neutral_nodes[id]
 		var seen: bool = spectator_mode or forces._visible.has(id)
@@ -1399,7 +1410,6 @@ func _apply_detail() -> void:
 		if label.text != tag: label.text = tag
 		var size := 26 if show_models else 20
 		if label.font_size != size: label.font_size = size
-	_update_group_banners(hide_unit_labels)
 
 func _update_commander_cards() -> void:
 	commander_cards.visible = spectator_mode and commander != null
@@ -1429,34 +1439,6 @@ func _commander_banner_text(side: String) -> String:
 	var name: String = str(commander.fronts_name if side == "red" else commander.blue_name)
 	return "%s · %s" % [side.to_upper(), name.replace("_"," ").to_upper() if name != "" else "SCRIPTED"]
 
-func _update_group_banners(enabled: bool) -> void:
-	if not enabled or commander == null:
-		for banner: Label3D in group_banners.values():
-			if banner.visible: banner.visible = false
-		return
-	for side: String in ["blue","red"]:
-		if not group_banners.has(side):
-			var banner := _label("",Vector3.ZERO,64,BLUE if side == "blue" else RED)
-			banner.outline_size = 14
-			banner.pixel_size = 0.0010
-			group_banners[side] = banner
-		var banner: Label3D = group_banners[side]
-		var roster: Dictionary = forces._enemies if side == "red" else forces._units
-		var sum := Vector2.ZERO
-		var count := 0
-		for u: Dictionary in roster.values():
-			if u.get("structure",false) or u.get("builder",false) or u.get("miner",false) or u.get("cargo_truck",false) or u.kind == "delivery_truck" or u.get("drone_role","") != "":
-				continue
-			sum += u.position
-			count += 1
-		if count == 0:
-			if banner.visible: banner.visible = false
-			continue
-		var tag := _commander_banner_text(side)
-		if banner.text != tag: banner.text = tag
-		banner.position = ground(sum/float(count),65.0)
-		if not banner.visible: banner.visible = true
-
 static func _symbol_id(id: String) -> String:
 	var s := id.trim_prefix("E_")
 	for prefix: String in ["blue_north_","blue_south_","blue_hub_","red_north_","red_south_","red_hub_"]:
@@ -1464,12 +1446,26 @@ static func _symbol_id(id: String) -> String:
 	return s
 
 func _player_symbol_text(unit: Dictionary, chosen: bool, show_models: bool) -> String:
+	if spectator_mode and map_template == "fronts": return _role_glyph(unit) if show_models and altitude >= GLYPH_MIN else "▮"
 	var led: bool = unit.has("commander") # A Commander rides inside: gold-shifted symbol and a CDR tag.
 	var label_id: String = unit.id if (show_models or chosen) else _symbol_id(unit.id)
 	var cdr := ""
 	if led:
 		cdr = " ◆CDR %d%s" % [int(unit.commander.kills)," ▸"+Formations.TAGS[unit.commander.script] if Formations.TAGS.has(unit.commander.get("script","")) else ""] if (show_models or chosen) else " ◆CDR"
 	return "▮ %s%s" % [label_id,cdr]
+
+# A unit's role as one glyph, from the selection categories (first match). Cached: a unit never changes role.
+const ROLE_GLYPHS := [["aviation","✈"],["artillery","●"],["drones","◆"],["infantry","✕"],["armor","⬭"],["dozers","▬"]]
+var role_glyphs := {}
+func _role_glyph(unit: Dictionary) -> String:
+	if unit.is_empty(): return "▮"
+	if not role_glyphs.has(unit.id):
+		role_glyphs[unit.id] = "■"
+		for pair: Array in ROLE_GLYPHS:
+			if unit_in_category(unit,pair[0]):
+				role_glyphs[unit.id] = pair[1]
+				break
+	return role_glyphs[unit.id]
 
 # Label3D rebuilds its mesh on any property write, so alpha changes are written only when they differ.
 func _set_label_alpha(label: Label3D, alpha: float) -> void:
@@ -1826,6 +1822,9 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		facing = (unit.aim-unit.position).normalized()
 	var yaw := atan2(facing.x,facing.y)+PI
 	if view.has("underlay"):
+		# No disc under a unit in or on a bunker or trench: the works read clean under a garrison.
+		var on_works: bool = inside or forces.field.structures.get(Field.cell_at(unit.position),"") in ["bunker","trench"]
+		if view.underlay.visible == on_works: view.underlay.visible = not on_works
 		var ul_rad := _unit_visual_radius(unit)
 		if view.get("ul_at") != at or view.get("ul_rad") != ul_rad:
 			UnitUnderlay.sync(view.underlay,at,ul_rad,base,func(point: Vector2): return height_at(point))
@@ -2174,6 +2173,26 @@ func revealers() -> Dictionary:
 			result[id] = {"at":World.to_metres(building.position),
 				"sight":maxf(forces.building_sight(),Forces.AntiAir.sight(building) if production_view.production.operational(id) else 0.0)*World.METRES_PER_UNIT}
 	return result
+
+# revealers() as [positions, sight radii] in metres, for the per-tick oil discovery without its ~100 dictionaries.
+# Keep in step with revealers() (test_revealers compares them).
+func revealer_points() -> Array:
+	var at := PackedVector2Array()
+	var sight := PackedFloat64Array()
+	for unit: Dictionary in player_units().values():
+		var reach: float = unit.get("sight",forces.base_sight(unit.kind))
+		if unit.get("drone_active",false):
+			reach = maxf(reach,forces.attached_sight())
+		if unit.get("drone_role","") != "":
+			reach = unit.sight
+		at.append(World.to_metres(unit.position))
+		sight.append(reach*World.METRES_PER_UNIT)
+	for id: String in production_view.production.buildings:
+		var building: Dictionary = production_view.production.buildings[id]
+		if building.hp > 0.0:
+			at.append(World.to_metres(building.position))
+			sight.append(maxf(forces.building_sight(),Forces.AntiAir.sight(building) if production_view.production.operational(id) else 0.0)*World.METRES_PER_UNIT)
+	return [at,sight]
 
 # Experience, cover and suppression for the status line, e.g. "Lv1 0 XP · Woods cover · suppressed 24%".
 func combat_status(unit: Dictionary) -> String:
@@ -2643,7 +2662,9 @@ func _physics_process(delta: float) -> void:
 		# Discovery is authoritative state and advances even when no cosmetic frame
 		# is drawn between physics ticks (headless runs or a rendering backlog).
 		var oil = production_view.production.oil
-		if oil.reservoirs.any(func(r): return not r.known): oil.discover(revealers()) # Building revealers costs ~0.3 ms.
+		if oil.reservoirs.any(func(r): return not r.known):
+			var points := revealer_points()
+			oil.discover_points(points[0],points[1])
 		if site_step:
 			_step_capture_points(site_elapsed)
 			_step_outposts(site_elapsed)
@@ -3315,7 +3336,7 @@ func _capture_rates() -> Dictionary:
 	return capture_points.site_rates(registry.active if registry != null else map_site_id,production_view.production)
 
 func _update_population() -> void:
-	title_label.text = "MAP DEVELOPMENT" if Map.enabled else "THEATRE  ·  %s" % diplomacy.date_text()
+	title_label.text = "SPECTATOR" if spectator_mode else "SKIRMISH" if OS.has_feature("commercial") else "MAP DEVELOPMENT" if Map.enabled else "THEATRE  ·  %s" % diplomacy.date_text()
 	title_label.tooltip_text = "Game clock: one minute is one month. Standing imports and exports place one shipment a month."
 	title_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	hud.get_node("PopulationReadout").visible = not spectator_mode

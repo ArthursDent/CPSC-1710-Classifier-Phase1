@@ -53,6 +53,11 @@ func _rules() -> void:
 	check(initial_truck.route.size() > 0 and initial_truck.route[0] == Diplomacy.ROAD_ENTRY,
 		"Outbound routes enter the theatre from the west-edge primary road")
 	diplomacy.step(1.0,forces,economy,production)
+	# Workbook-paced trucks may still be outside the playable edge after 1 s.
+	# Wait for the actual entry before exercising normal attack targeting.
+	for i in 200:
+		if World.BOUNDS.has_point(forces._neutrals[diplomacy.orders[0].truck].position): break
+		diplomacy.step(0.1,forces,economy,production)
 	forces._update_observations()
 	var truck_id: String = diplomacy.orders[0].truck
 	check(truck_id != "" and forces._visible.has(truck_id) and forces.submit_attack(observer,truck_id) == "",

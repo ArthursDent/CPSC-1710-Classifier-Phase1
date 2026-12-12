@@ -110,6 +110,12 @@ func _standing_order() -> void:
 		forces.step(0.1)
 	check(is_equal_approx(gold-economy.gold,600.0),"Three minutes' orders paid: %.0fg" % (gold-economy.gold))
 	check(notices.filter(func(n): return n.begins_with("Standing Fuel order: 20")).size() == 3,"Three standing orders placed: %s" % [notices])
+	# Schedule assertions above cover exactly 130 s. Let the actual slower
+	# workbook-paced truck complete its route before checking delivery.
+	for i in 3000:
+		if economy.stockpiles.fuel >= 20: break
+		diplomacy.step(0.1,forces,economy,production)
+		forces.step(0.1)
 	check(economy.stockpiles.fuel >= 20,"The trucks deliver the Fuel (%d)" % economy.stockpiles.fuel)
 	check(diplomacy.change_fuel_subscription(-1) == "" and diplomacy.fuel_subscription == 10,"Lower by one step")
 	economy.gold = 0.0
@@ -134,15 +140,20 @@ func _driving() -> void:
 	var truck_full: float = forces._units[truck].position.x-200.0
 	var squad_full: float = forces._units[squad].position.x-200.0
 	check(is_equal_approx(forces.vehicle_fuel_seconds,1.0),"Only one moving vehicle formation-second is counted")
-	forces.vehicle_fuel_seconds = 0.0
-	forces.fuel_empty = true
-	forces.empty_fuel_speed = 0.5
-	var at_truck: float = forces._units[truck].position.x
-	var at_squad: float = forces._units[squad].position.x
-	forces.step(1.0)
-	check(is_equal_approx(forces._units[truck].position.x-at_truck,truck_full*0.5),"An empty fleet drives at half speed")
-	check(is_equal_approx(forces._units[squad].position.x-at_squad,squad_full),"Infantry walk at full speed without Fuel")
-	check(is_equal_approx(forces.vehicle_fuel_seconds,1.0),"Slower driving burns the same Fuel per second")
+	# Compare identical starting terrain, not consecutive cells whose road/open
+	# speeds now differ with the shared workbook movement values.
+	var empty := Forces.new()
+	empty.theatre = true
+	var empty_truck := empty.add_product("technical",Vector2(200,200))
+	var empty_squad := empty.add_product("infantry",Vector2(200,230))
+	empty.submit_move(empty_truck,Vector2(260,200))
+	empty.submit_move(empty_squad,Vector2(260,230))
+	empty.fuel_empty = true
+	empty.empty_fuel_speed = 0.5
+	empty.step(1.0)
+	check(absf((empty._units[empty_truck].position.x-200.0)-truck_full*0.5) < 0.0001,"An empty fleet drives at half speed (float32 position tolerance)")
+	check(is_equal_approx(empty._units[empty_squad].position.x-200.0,squad_full),"Infantry walk at full speed without Fuel")
+	check(is_equal_approx(empty.vehicle_fuel_seconds,1.0),"Slower driving burns the same Fuel per second")
 	forces.submit_move(truck,forces._units[truck].position)
 	forces.vehicle_fuel_seconds = 0.0
 	for i in 60:

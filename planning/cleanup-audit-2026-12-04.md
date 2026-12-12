@@ -1,5 +1,13 @@
 # Cleanup audit, 2026-12-04 (read-only; nothing fixed yet)
 
+**2026-12-12 Phase 0 follow-up:** the heading and findings below are the historical
+snapshot. S-300 damage, Drone Infantry strike damage and suppression rates were
+already aligned in the current workbook/defaults. The commercial transition now
+aligns built-in unit speeds and observation ranges with current workbook play;
+spawn-path parity checks are in `test_balance_sheet`. See
+[Phase 0 implementation and verification](commercial-phase0.md). Other findings
+below are not claimed fixed by this follow-up.
+
 Four audits: regression suite, campaign rules, world view, combat damage with the workbook. **V** = I read the code at both ends. **A** = reported by an agent, not re-checked by me. **P** = the code is as described but the effect was not seen in play. All of these were found on `cleanup` with the uncommitted refund and work_cost diff in place (see the M1.md handoff).
 
 ## Fix first (small, rule bugs)

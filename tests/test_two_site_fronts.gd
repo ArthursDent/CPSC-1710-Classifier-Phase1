@@ -41,7 +41,10 @@ func open_fronts() -> void:
 	await process_frame
 
 func close_game() -> void:
+	var producers: Array = game.registry.records.values().map(func(record): return record.production) if game.registry != null else []
 	game.free()
+	for producer in producers:
+		check(producer.neighbours.is_empty() and not producer.commander_check.is_valid(),"Normal scene teardown releases site production reference cycles")
 	game = null
 	current_scene = null
 	await process_frame

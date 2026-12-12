@@ -1,21 +1,40 @@
 Standard Unity Asset Store EULA — Military_pack
 ================================================
 
-Publisher (likely): Vladimir Chertoriiskii (Unity Asset Store)
-License: Standard Unity Asset Store EULA (Single Entity)
+Publisher: Vladimir Chertoriiskii (verified Unity Asset Store listing)
+Asset: Modern Military Vehicle Pack, listing #226865
+Listing: https://assetstore.unity.com/packages/3d/vehicles/modern-military-vehicle-pack-226865
+License: Standard Unity Asset Store EULA; listing shows Single Entity selector
+and Extension Asset type. Extension Asset seat requirements apply to developers.
 Official Terms: https://unity.com/legal/as-terms
 EULA FAQ: https://assetstore.unity.com/browse/eula-faq
 
 Store Listing License Notice:
-- Single Entity: License applies to a single entity. Contractors are required to
-  have their own, separate license.
-- Multi Entity: License applies to an entity as well as parent, child, and sister
-  entities. Contractors working on a project do not need a separate license.
+- Current listing presents a Single Entity selector and an Extension Asset type.
+  Apply the Extension Asset per-seat rules below; do not infer unlimited shared
+  developer access from the entity selector.
 
-Purchase Receipt (fill in from your Unity Asset Store account -> My Orders / email receipt):
-- Order / Invoice #: [TODO: paste your Unity Asset Store order/invoice number]
-- Purchase Date: [TODO: paste purchase date]
-- Store Listing URL: [TODO: paste exact Asset Store pack URL]
+Acquisition record:
+- Order / Invoice #: IN010004044304
+- Evidence: order/invoice number supplied by the user for this pack on 2026-12-11.
+  The account receipt itself has not been inspected or copied into this repository.
+- Purchase Date: unknown informational metadata; not a clearance prerequisite.
+- Store Listing URL: verified above; user explicitly confirmed this is the locally
+  supplied Military_pack on 2026-12-12. Invoice/listing mapping is resolved.
+- User-attested purchase and confirmed listing establish this acquisition record;
+  no additional private receipt inspection is required.
+
+Audit updated 2026-12-12: official listing and Standard EULA checked. Commercial
+use embedded in the compiled game is permitted, including Godot. This record is
+not a copy of the full EULA or a receipt. See planning/commercial-license-audit.md.
+
+Extension Asset developer/editor requirements (EULA 2.3.2 and 2.4): each person
+using the asset needs a seat; each seat permits installation/use on at most two
+computers and cannot be shared between users. Contractors need their own license
+as specified by the EULA. Build-only farm/VM instances have the stated exemption.
+These are development seat obligations, not a per-player license requirement for
+the embedded compiled game. The listing's Single Entity selector does not remove
+its Extension Asset seat rules.
 
 Key License Terms Summary (Standard Unity Asset Store EULA):
 1. Permitted Use: Grants a non-exclusive, worldwide license to use, modify, and

@@ -34,6 +34,7 @@ func _initialize() -> void:
 	var evaluation := Recorder.read_lines(folder.path_join("evaluation.jsonl"))
 	var inputs := Recorder.read_lines(folder.path_join("inputs.jsonl"))
 	var manifest: Variant = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join("manifest.json")))
+	check(manifest.get("schema_version",0) == Recorder.SCHEMA_VERSION,"Recordings declare the unit/order schema version")
 	check(first.result == "red_withdrew","The scripted commander withdraws: %s after %.0f s" % [first.result,first.time])
 
 	# The sequence: scout, then attack, then withdraw, each accepted and followed to an end.

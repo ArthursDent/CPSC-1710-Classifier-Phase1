@@ -53,7 +53,15 @@ func attach(forces) -> void:
 		forces.site_fuel[id] = {"seconds":0.0,"empty":false}
 		forces.linked_buildings.append(production.buildings)
 
+func release() -> void:
+	# Production neighbours form a reference cycle; break it before scene teardown
+	# or replacing a loaded scenario so the shared oil/research objects can free.
+	for record: Dictionary in records.values():
+		record.production.neighbours.clear()
+		record.production.commander_check = Callable()
+
 static func detach(game) -> void:
+	if game.registry != null: game.registry.release()
 	game.forces.site_economies = {}
 	game.forces.site_fuel = {}
 	game.forces.linked_buildings = []

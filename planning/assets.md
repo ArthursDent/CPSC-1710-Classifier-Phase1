@@ -1,4 +1,15 @@
-# External asset adoption
+﻿# External asset adoption
+
+## Commercial audit update · 2026-12-11
+
+Current inventory and release conditions: [commercial-license-audit.md](commercial-license-audit.md). The dated adoption log below is historical: its `$0 spent` / “no paid packs” statements do not describe the current checkout or reset any budget.
+
+- Military_pack vehicles: Unity order/invoice **IN010004044304**, user-attested; recorded in `assets/third_party/military_pack/LICENSE.txt`.
+- UNIGAME US Soldier infantry: Unity order/invoice **IN010004044127**, user-attested; recorded in `assets/third_party/unigame_us_soldier/SOURCE.md`. The two invoice mappings were corrected from the user's clarification; purchase dates and exact listings are not inferred.
+- Infantry's exact UNIGAME STUDIO Unity listing #295824 and Standard EULA / Single Entity were verified by the principal on 2026-12-12; user-attested order evidence supports commercial embedded-game use without another private receipt inspection. User confirmed Military_pack listing #226865 on 2026-12-12 (Vladimir Chertoriiskii, Standard Unity EULA): commercial embedded-game use is cleared, with Extension Asset developer/editor seat rules retained despite the Single Entity selector. Unknown purchase dates are informational.
+- Mixamo `rifle_run.res` may ship integrated inside the compiled game; it is not CC0. Raw Mixamo FBX and standalone animation redistribution must be excluded.
+- Runtime families now also include ambientCG UI/foliage, Poly Haven rocks/trees/terrain, Unity Labs CC0 flipbooks and project-authored models. See the audit for sources, notices, excluded candidates and evidence gaps.
+- Ship readable `THIRD_PARTY_NOTICES.txt` with the compiled game, and review engine/.NET/native dependency notices against the actual build. Export payload verification remains a separate Phase 0 check.
 
 ## Current status · 2026-11-13 cleanup
 

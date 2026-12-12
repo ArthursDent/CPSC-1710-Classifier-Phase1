@@ -102,6 +102,10 @@ func _run() -> void:
 			f._units[id].sight = 400.0
 			f._units[id].hp = 1.0e9
 			f._units[id].max_hp = 1.0e9
+			# Isolate flank choreography from workbook march-speed tuning, just as
+			# the sight/HP fixtures above isolate visibility and casualty timing.
+			f._units[id].speed = 48.0
+			f._units[id].erase("terrain_speed")
 	f._update_observations()
 	var enemy_reach: float = f.direct_reach(f._enemies[foe])
 	var closest := INF

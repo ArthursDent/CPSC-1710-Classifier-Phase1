@@ -28,7 +28,7 @@ func _run() -> void:
 		check(not p.personality.get("air",false) and not p.personality.mix.has("apache"),"Rush starts with its original core mix, "+side)
 		check(not p._plan().has("helo_factory"),"Rush does not save for opening helicopters, "+side)
 		var lift = Commander.provider_for("helicopter_flank","hard")
-		check(lift.personality.transport and lift.personality.mix.has("chinook") and not lift.personality.mix.has("apache"),"Hard retains transport strategy, "+side)
+		check(lift.personality.transport and lift.personality.mix.has("chinook") and lift.personality.mix.has("apache"),"Hard retains transport strategy with attack helicopters, "+side)
 		# Arrange a large reserve using the normal world's complete unit schema.
 		var rifle: Dictionary = seen.own.units.filter(func(u): return u.product == "infantry")[0]
 		var dozer: Dictionary = seen.own.units.filter(func(u): return u.role == "builder")[0].duplicate(true)

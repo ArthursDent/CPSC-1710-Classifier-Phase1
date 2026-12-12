@@ -110,13 +110,28 @@ func run() -> void:
 	for id: String in c.red_production.buildings:
 		check(is_same(c.red_production.buildings[id],game.forces._enemies[id]),"Restored red building damage remains shared with production")
 	if last_seen_drone != "": check(game.forces._enemies.has(last_seen_drone),"Live save preserves airborne attack UAV")
+	# Red's economy steps at the world's SITE_HZ with the summed time, on the step after the world's own site step.
+	var cadence := Save.snapshot(game) # Restored after, so the staged-decision checks below start as before.
+	var red_steps := 0
+	var off_phase := 0
+	for i in 15:
+		var world_stepped_last: bool = game.site_delta == 0.0
+		game._physics_process(1.0/30.0)
+		if c._red_site_delta == 0.0:
+			red_steps += 1
+			if not world_stepped_last or game.site_delta == 0.0: off_phase += 1
+	check(c.result != "" or (red_steps == 5 and off_phase == 0),"Red's economy steps every third tick, never with the world's site step (%d steps, %d off phase)" % [red_steps,off_phase])
+	check(Save.restore(game,cadence) == "","Live save restores after the cadence check")
+	c = game.commander
 	game._physics_process(0.5)
 	# The world spreads a scripted decision over steps, one part each (observation parts, list, choose, apply); a save between them keeps it.
-	for i in 12: if not c._staged.is_empty(): game._physics_process(0.5) # Finish a decision already in progress.
+	while not c._staged.is_empty(): c._step_staged() # Drain without scheduling a second decision in the same frame.
+	c.fixed_interval = true # Contacts must not schedule a new decision during this isolated staging check.
 	c._next_scheduled_tick = c.tick
 	var counted: int = c.decision
 	game._physics_process(0.5)
 	var parts: Array = c._staged.get("parts",[]).duplicate()
+	c._next_scheduled_tick = c.tick+100000 # Keep the next periodic slot outside the staged-decision check.
 	check(not c._staged.is_empty() and c.decision == counted and parts == c._observation_parts()+["actions","pick","apply"],
 		"A world decision starts with no part run (%d, %s)" % [c.decision-counted,parts])
 	game._physics_process(0.5)
@@ -138,6 +153,7 @@ func run() -> void:
 	check(seen.own.economy.catalogue[0].error != "","A spread decision rechecks the catalogue it saw (no Helo Factory: %s)" % seen.own.economy.catalogue[0].error)
 	# Review K1: a frame of 0.35 s is 21 ticks, which never lands on a multiple of DECISION_TICKS in step; every 10 s slot still decides.
 	c.fixed_interval = true
+	c._next_scheduled_tick = c.tick
 	var first: int = c.decision
 	for i in 172: game._physics_process(0.35)
 	check(c.decision-first >= 6,"Scheduled decisions survive tick jumps (%d in 60 s)" % (c.decision-first))

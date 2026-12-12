@@ -909,6 +909,12 @@ func _kit_open(lead: Dictionary, kit: String) -> bool:
 	return lead.get("variant","") == "infantry" and world.forces.other_kit(lead,kit) == ""
 
 func _update_jammer(lead: Dictionary) -> void:
+	if lead.get("electronic_warfare",false):
+		jammer_button.visible = true
+		jammer_button.disabled = false
+		jammer_button.text = "EW ON" if lead.get("ew_active",true) else "EW OFF"
+		jammer_button.tooltip_text = "Click to switch emission. While on, intercepts small drones and reveals this vehicle to enemy EW receivers within twice their sight range. GPS resistance and fiber-FPV immunity apply."
+		return
 	jammer_button.visible = _kit_open(lead,"jammer")
 	if not jammer_button.visible: return
 	var remaining := float(lead.get("jammer_training_remaining",0.0))
@@ -922,7 +928,11 @@ func press_jammer() -> void:
 	var lead := _lead()
 	if lead.is_empty():
 		return
-	if lead.get("ew",false):
+	if lead.get("electronic_warfare",false):
+		world.forces.toggle_ew_vehicle(lead.id)
+		world.notify("EW on" if lead.get("ew_active",true) else "EW off")
+		world._sync_units(0.0)
+	elif lead.get("ew",false):
 		world.forces.toggle_jammer(lead.id)
 		world.notify("Jammer on" if lead.jamming else "Jammer off")
 	else:
@@ -1030,7 +1040,7 @@ func _update_orders() -> void:
 	if lead.has("artillery") and lead.get("gun_action","") == "" and not world.forces.artillery_ready(lead): stance = "Guns packed"
 	detail.text = "Strength %d/%d · HP %d%%\n%s" % [strength,members,health,stance]
 	if lead.get("electronic_warfare",false):
-		detail.text = "Launch reports: %d" % world.forces.ew_reports.size()
+		detail.text += "\nEW %s · Launch reports: %d" % ["ON" if lead.get("ew_active",true) else "OFF",world.forces.ew_reports.size()]
 		detail.tooltip_text = "Pair: stopped, %d+ units apart. Both EW vehicles must be in range of the same observed UAV. Purple rings estimate its original launch area and do not reveal its pilot." % Data.SETTINGS.get("ew_pair_baseline",20)
 	elif lead.get("variant","") == "mobile_radar":
 		detail.text += "\nRadar: %d m / %d firing reports" % [roundi(world.forces.radar_range(lead)*world.World.METRES_PER_UNIT),world.forces.radar_reports[world.player_side()].size()]
@@ -1042,7 +1052,7 @@ func _update_orders() -> void:
 	_update_aircraft(lead)
 	javelin_button.visible = _kit_open(lead,"javelin")
 	_update_jammer(lead)
-	equip_box.visible = lead.get("variant","") == "infantry"
+	equip_box.visible = lead.get("variant","") == "infantry" or lead.get("electronic_warfare",false)
 	if not javelin_button.visible:
 		return
 	if lead.get("javelin",false):
@@ -1779,7 +1789,8 @@ func _sync_occupancy_tags() -> void:
 		label.visible = held.has(cell)
 		if not label.visible: continue
 		var hostile: bool = held[cell].hostile
-		var text: String = "✕ ENEMY IN BUNKER" if hostile else "▮ %s IN BUNKER" % held[cell].id
+		var text: String = ("✕ RED IN BUNKER" if hostile else "▮ BLUE IN BUNKER") if world.spectator_mode \
+			else ("✕ ENEMY IN BUNKER" if hostile else "▮ FRIENDLY IN BUNKER")
 		var color: Color = (world.RED if hostile or world.player_side() == "red" else world.BLUE).lightened(0.45)
 		if label.text != text: label.text = text
 		if label.font_size != 32: label.font_size = 32

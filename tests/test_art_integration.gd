@@ -127,14 +127,22 @@ func _run() -> void:
 	if not f._neutrals.is_empty():
 		var truck_id: String = f._neutrals.keys()[0]
 		f._neutrals[truck_id].position = Vector2(315,256)
+		game.focus = World.to_metres(f._neutrals[truck_id].position)
+		game._update_camera() # Off-camera rigs intentionally skip wheel updates.
 		f._update_observations()
 		game._sync_units(0.0)
 		var truck_tv = game.neutral_nodes[truck_id].members[0].get_child(0)
 		check(truck_tv.variant == "delivery_truck" and truck_tv.body.scene_file_path.ends_with("/delivery_truck.glb"),"World instantiates authored delivery truck")
 		var before_t: float = truck_tv.travelled
 		f._neutrals[truck_id].position += Vector2(3,0)
+		await process_frame # Visible rig updates are capped to one per rendered frame.
 		game._sync_units(0.1)
-		check(truck_tv.travelled > before_t,"Delivery truck wheels roll on travel")
+		if truck_tv.player != null:
+			check(truck_tv.travelled > before_t,"Animated delivery truck wheels roll on travel")
+		else:
+			# The approved PBR pack merges wheels into the hull to reduce draws.
+			game._sync_units(0.0)
+			check(is_equal_approx(game.neutral_nodes[truck_id].group.position.x,World.to_metres(f._neutrals[truck_id].position).x),"Merged delivery truck follows world movement")
 	# Infantry role gear and launchers (Package 4), for both factions.
 	var eng_vis = game.unit_nodes[eng_id].members[0].get_child(0)
 	check(eng_vis.loadout() == ["rifleman","rifle","engineer_pack"],"Engineer wears engineer_pack")

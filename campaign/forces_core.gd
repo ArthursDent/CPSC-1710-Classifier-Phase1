@@ -722,6 +722,7 @@ func add_product(product: String, at: Vector2, crew_only := false) -> String:
 		unit["unarmed"] = true
 	if sim.get("electronic_warfare",false):
 		unit["electronic_warfare"] = true
+		unit["ew_active"] = true
 		unit["unarmed"] = true
 	if sim.get("anti_air",false):
 		unit["unarmed"] = true # Its missile is handled separately from ground gunfire.
@@ -1152,9 +1153,13 @@ func _aircraft_fire(unit: Dictionary, delta: float) -> void:
 			damage_rail_in_blast(at,weapon.blast,weapon.attack*strength)
 
 # The buildings an aircraft may land at: blue's world buildings, or red's own structures.
+var _red_structures_memo = null # Red's structures while _step_aircraft runs (it adds and removes none); ~27 us a scan.
 func _own_buildings(unit: Dictionary) -> Dictionary:
 	if not _enemies.has(unit.id):
 		return _world_buildings
+	return _red_structures_memo if _red_structures_memo != null else _red_structures()
+
+func _red_structures() -> Dictionary:
 	var out := {}
 	for id: String in _enemies:
 		if _enemies[id].get("structure",false):
@@ -1267,6 +1272,11 @@ func return_to_base(id: String) -> String:
 	return ""
 
 func _step_aircraft(delta: float) -> void:
+	_red_structures_memo = _red_structures()
+	_step_aircraft_each(delta)
+	_red_structures_memo = null
+
+func _step_aircraft_each(delta: float) -> void:
 	for roster: Dictionary in [_units,_enemies]:
 		for unit: Dictionary in roster.values():
 			if not unit.get("aircraft",false):
@@ -1890,6 +1900,14 @@ func _shoot_down_drone(drone: Dictionary, roster: Dictionary, operators: Diction
 	roster.erase(drone.id)
 	_update_observations()
 
+func toggle_ew_vehicle(id: String) -> bool:
+	var unit: Dictionary = controlled_units().get(id,{})
+	if not unit.get("electronic_warfare",false) or float(unit.get("hp",0.0)) <= 0.0:
+		return false
+	unit["ew_active"] = not unit.get("ew_active",true)
+	_update_observations()
+	return true
+
 func _step_electronic_warfare(delta: float) -> void:
 	ElectronicWarfare.step(delta,self) # Capture the signal before Small-UAV interception.
 	for side: String in ["blue","red"]:
@@ -1898,6 +1916,8 @@ func _step_electronic_warfare(delta: float) -> void:
 		for shooter: Dictionary in shooters.values():
 			var dropped: bool = shooter.get("drone_role","") == "jammer"
 			if not shooter.get("electronic_warfare",false) and not dropped:
+				continue
+			if not dropped and not shooter.get("ew_active",true):
 				continue
 			var cooldown := maxf(0.0,float(shooter.get("ew_cooldown",0.0))-delta)
 			shooter["ew_cooldown"] = cooldown
@@ -2030,6 +2050,11 @@ func _can_see(observer: Dictionary, subject: Dictionary, personal := false) -> b
 	if descending(subject): return true # Paratroopers under canopy show on radar (V2 proposal).
 	var point: Vector2 = subject.position
 	var distance := point.distance_squared_to(observer.position)
+	# Passive EW receivers locate an emitting enemy even through terrain/smoke.
+	# Switching off suppresses emission, not passive reception.
+	if observer.get("electronic_warfare",false) and subject.get("electronic_warfare",false) and subject.get("ew_active",true) and float(observer.get("hp",0.0)) > 0.0 and float(subject.get("hp",0.0)) > 0.0:
+		var signal_range := 2.0*float(observer.get("sight",base_sight(observer.kind)))
+		if distance <= signal_range*signal_range: return true
 	var noe_factor := 0.5 if subject.get("helicopter",false) and not subject.get("landed",false) and technology(subject,"nap_of_the_earth") else 1.0
 	var radar := radar_range(observer)*noe_factor
 	if radar > 0.0 and (subject.get("drone_role","") != "" or (subject.get("aircraft",false) and not subject.get("landed",false))) and distance <= radar*radar: return true
@@ -2188,6 +2213,7 @@ func _observation_grid(observers: Array) -> Dictionary:
 			radius = maxf(radius,AntiAir.sight(observer))
 		var maximum := absf(radius) if airborne else absf(radius)*maxf(1.0,HILL_SIGHT_BONUS)
 		maximum = maxf(maximum,radar_range(observer))
+		if observer.get("electronic_warfare",false): maximum = maxf(maximum,absf(radius)*2.0)
 		if not airborne and observer.get("drone_active",false):
 			maximum = maxf(maximum,absf(attached_sight()))
 		positions.append(observer.position)
@@ -5322,13 +5348,10 @@ func _building_blocks(from: Vector2, to: Vector2, subject := "", observer := "")
 	if not theatre:
 		return false
 	# A footprint clear of the segment's bounding box can neither hold an end nor cross the segment.
-	var span := Rect2(from,Vector2.ZERO).expand(to).grow(0.01)
 	var yard: String = rail.trains[subject].get("station_id","") if rail.trains.has(subject) else ""
 	if _pass_footprints_ready:
-		for entry: Array in _pass_footprints:
-			if entry[1].intersects(span,true) and entry[0] != subject and entry[0] != observer and entry[0] != yard and _rect_blocks(entry[1],from,to):
-				return true
-		return false
+		return _combat_kernel.Blocked(from,to,_pass_footprints.get(subject,-1),_pass_footprints.get(observer,-1),_pass_footprints.get(yard,-1))
+	var span := Rect2(from,Vector2.ZERO).expand(to).grow(0.01)
 	for id: String in route_buildings():
 		if id == subject or id == observer or id == yard:
 			continue
@@ -5350,13 +5373,18 @@ func _rect_blocks(rect: Rect2, from: Vector2, to: Vector2) -> bool:
 
 # Building footprints for one synchronous pass (combat targeting, an observation refresh), during which
 # no building is placed, moved or removed. Never kept across passes; outside one they are computed fresh.
-var _pass_footprints: Array = []
+var _pass_footprints := {} # Building id -> its footprint's index in the kernel (CombatKernel.Blocked).
 var _pass_footprints_ready := false
 
 func _begin_pass_footprints() -> void:
 	_pass_footprints.clear()
+	var pairs := PackedVector2Array()
 	for id: String in route_buildings():
-		_pass_footprints.append([id,_footprint(route_buildings()[id])])
+		var rect := _footprint(route_buildings()[id])
+		_pass_footprints[id] = _pass_footprints.size()
+		pairs.append(rect.position)
+		pairs.append(rect.size)
+	_combat_kernel.SetFootprints(pairs)
 	_pass_footprints_ready = true
 
 

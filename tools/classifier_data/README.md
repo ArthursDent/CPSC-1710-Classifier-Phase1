@@ -50,6 +50,22 @@ Without `--policy`, only the frozen identity bundle is repackaged. No retraining
 occurs when starting a duel. Worker session files live under `outputs/live-classifier/`
 and are removed on normal shutdown.
 
+## Does model identity improve prediction? (2026-12-11)
+
+The exploratory Experiment 1 ablation found no clear improvement in next-order-set accuracy from adding model identity. On the same 1,385 eligible test windows (48 runs / six matched groups), exact-set accuracy without / with true / with inferred identity was **15.81% / 16.03% / 16.10% for logistic**, and **27.17% / 27.08% / 26.50% for the transformer** (three paired seeds). Every identity-versus-none exact-set and micro-F1 95% matched-group bootstrap interval included zero. Frozen classifier accuracy on strictly preceding decisions was 91.48%.
+
+Both architectures were fitted with and without identity. The inferred arm substitutes the frozen classifier guess into the true-identity-trained predictor at evaluation, as in deployment; it does not train on in-sample classifier guesses. Classifier history is 12 completed decisions, while predictor history is 11 completed decisions plus the current observation. All arms exclude the same 48 warm-up test windows. Training uses the original full train partition. Logistic retains final-step supervision; transformer retains every-valid-step supervision, 30 epochs, batch size 64, seeds 0/1/2 and lowest-dev-loss selection. Optional per-type F1 cutoffs use eligible dev windows only. The historical test was already examined; six test groups limit inference, and results do not validate current gameplay or unseen models.
+
+Evidence and all fixed-cutoff/development-tuned metrics: [report](../../outputs/identity-ablation-20261211/report.md), `results.json`, `audit.json`, saved probabilities, histories and fitted models in the same directory. Audit recomputed scores and checked target exclusion, identity blindness, paired initialization and classifier provenance. Experiment 2 and live bundles were untouched; no API calls or new collection.
+
+Reproduce into a **fresh** output directory using `outputs/neural-practice-adaptation-20261205/venv/Scripts/python.exe`:
+
+```powershell
+$python = './outputs/neural-practice-adaptation-20261205/venv/Scripts/python.exe'
+& $python experiments/neural-network-practice/identity_ablation.py --out outputs/identity-ablation-new
+& $python experiments/neural-network-practice/audit_identity_ablation.py --out outputs/identity-ablation-new
+```
+
 ## Logistic next-decision baseline (2026-12-10)
 
 `experiments/neural-network-practice/logistic_predictor.py` fits independent L2 logistic classifiers for the original predictor's 21 order types. It reuses the original 12-step causal policy inputs, training-only encoding/scaling, matched-group partitions and run weights. History is flattened at fixed positions; recorded commander identity is a one-hot input. C=1, liblinear, max_iter=1000, no class weighting or regularization search. A type constant in final-step training targets uses its constant probability. The baseline trains on each window's final target; the transformer trained at every valid step, so this is not a controlled architecture-only ablation.

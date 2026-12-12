@@ -240,7 +240,7 @@ func _init(config: Dictionary) -> void:
 	_red_ids = _red_units().keys()
 	_blue_ids = _red_units("blue").keys()
 	_start_counts = {"red":_red_ids.size(),"blue":forces._units.size(),"red_hp":_hp(_red_units()),"blue_hp":_hp(forces._units)}
-	if config.get("record",true):
+	if config.get("record",true) and not OS.has_feature("commercial"):
 		recorder = Recorder.new()
 		if not recorder.open(match_id,manifest(config)):
 			push_error("Commander match: cannot write %s" % match_id)
@@ -317,7 +317,7 @@ func manifest(config: Dictionary) -> Dictionary:
 		"red_deposits":RED_DEPOSITS if scenario == "economy" else [],"red_sites":RED_SITES if scenario == "economy" else [],"red_start_gold":RED_START_GOLD if scenario == "economy" else 0.0,
 		"blue_force":BLUE_FORCE+(BLUE_ECONOMY_FORCE if scenario == "economy" else []),
 		"blue_buildings":BLUE_BUILDINGS+(BLUE_ECONOMY_BUILDINGS if scenario == "economy" else []),"objectives":OBJECTIVES,
-		"replay_of":config.get("replay_of",""),"recorded_at":Time.get_datetime_string_from_system(true),
+		"schema_version":Recorder.SCHEMA_VERSION,"replay_of":config.get("replay_of",""),"recorded_at":Time.get_datetime_string_from_system(true),
 		"capture_spatial":capture_spatial,"fire_support_start":bool(config.get("fire_support_start",false)),"collection":config.get("collection",{})}
 
 func time() -> float:

@@ -42,6 +42,10 @@ func same(label: String) -> void:
 		if not got.has(id): continue
 		check(got[id].at == want[id].at and is_equal_approx(got[id].sight,want[id].sight),
 			"%s: %s at %s sight %.3f (want %s %.3f)" % [label,id,got[id].at,got[id].sight,want[id].at,want[id].sight])
+	# The packed form the per-tick oil discovery reads holds the same points and radii, in the same order.
+	var points: Array = game.revealer_points()
+	check(points[0] == PackedVector2Array(want.values().map(func(r): return r.at)) and points[1] == PackedFloat64Array(want.values().map(func(r): return float(r.sight))),
+		label+": revealer_points equals revealers()")
 
 func run() -> void:
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()

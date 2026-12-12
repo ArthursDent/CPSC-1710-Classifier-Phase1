@@ -2,7 +2,9 @@
 
 - **Status:** Approved & kept by user (2026-12-11).
 - **Source:** Purchased Unity Asset Store pack (`Military_pack`, provided locally via `C:\Users\Andrew\Downloads\Military_pack`; raw source kept outside version control in gitignored `outputs/military_pack_source/`).
-- **License:** Standard Unity Asset Store EULA (commercial game use in Godot permitted for 3D models/textures; do not redistribute raw source files publicly). Add the invoice/license text to `LICENSE.txt` before any public release.
+- **Listing:** [Modern Military Vehicle Pack #226865](https://assetstore.unity.com/packages/3d/vehicles/modern-military-vehicle-pack-226865), publisher Vladimir Chertoriiskii. User explicitly confirmed this listing maps to the local Military_pack on 2026-12-12.
+- **Order / Invoice #:** IN010004044304 (user-attested vehicle purchase; separate from infantry IN010004044127). Purchase date unknown, informational only; no additional private receipt inspection required.
+- **License:** Standard Unity Asset Store EULA. Listing shows Single Entity selector and Extension Asset type: developer/editor users require per-person seats under EULA 2.3.2/2.4 (at most two computers per seat; no seat sharing; contractor licensing applies). Commercial embedded compiled-game use in Godot is permitted; players do not need development seats. Do not redistribute source/converted assets standalone or publicly. Full record and official terms links in `LICENSE.txt`.
 - **Converted assets in repo (`assets/models/vehicles/`):**
   - `abrams.glb` / `abrams_lod1.glb` ← `Leopard.fbx` + `Leopard.png`
   - `apc.glb` / `apc_lod1.glb` ← `Piranha.fbx` + `Piranha.png`

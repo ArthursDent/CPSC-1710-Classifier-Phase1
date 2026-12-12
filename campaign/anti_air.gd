@@ -16,8 +16,17 @@ static func step_drone_defense(delta: float, forces) -> void:
 		var shooters: Dictionary = forces._units if side == "blue" else forces._enemies
 		var targets: Dictionary = forces._enemies if side == "blue" else forces._units
 		var small_drones: Array = targets.values().filter(func(target): return target.get("drone_role","") != "" and target.get("drone_size","small") == "small" and not target.get("aircraft",false))
+		var neutrals: Dictionary = forces._neutrals
+		var fuel_kinds: Array = forces.FUEL_KINDS
+		var enemies: Dictionary = forces._enemies
+		var research: Dictionary = forces.research
 		for shooter: Dictionary in shooters.values():
-			if not drone_defense_enabled(shooter,forces) or shooter.hp <= 0.0: continue
+			# Inlined drone_defense_enabled and forces.technology (hot: every unit every tick).
+			if shooter.get("helicopter",false):
+				if shooter.get("landed",false) or not research["red" if enemies.has(shooter.get("id","")) else "blue"].has("helicopter_ew"): continue
+			elif not shooter.get("move_kind",shooter.get("kind","")) in fuel_kinds or shooter.get("aircraft",false) or shooter.get("drone_role","") != "" \
+					or shooter.get("train",false) or neutrals.has(shooter.get("id","")) or not research["red" if enemies.has(shooter.get("id","")) else "blue"].has("drone_defense"): continue
+			if shooter.hp <= 0.0: continue
 			var shooter_reach := heli_reach if shooter.get("helicopter",false) else reach
 			shooter["drone_defense_cooldown"] = maxf(0.0,float(shooter.get("drone_defense_cooldown",0.0))-delta)
 			if shooter.drone_defense_cooldown > 0.0 or shooter.get("disengage",false): continue

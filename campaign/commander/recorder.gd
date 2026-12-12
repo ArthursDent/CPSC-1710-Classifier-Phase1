@@ -8,18 +8,20 @@ extends RefCounted
 
 const FILES := ["decisions","execution","outcome","evaluation","inputs","scenario"] # scenario: scheduled events (raids, expansions)
 const ROOT := "res://data/matches"
+const SCHEMA_VERSION := 1 # Increment when recorded unit/order types change.
 
 var folder := ""
 var _files := {}
 
 func open(match_id: String, manifest: Dictionary) -> bool:
-	folder = ProjectSettings.globalize_path(ROOT).path_join(match_id)
+	if OS.has_feature("commercial"): return false
+	folder = ProjectSettings.globalize_path(ROOT if OS.has_feature("editor") else "user://replays").path_join(match_id)
 	if DirAccess.make_dir_recursive_absolute(folder) != OK:
 		return false
 	var file := FileAccess.open(folder.path_join("manifest.json"),FileAccess.WRITE)
 	if file == null:
 		return false
-	file.store_string(JSON.stringify(plain(manifest),"  ",false,true))
+	file.store_string(JSON.stringify(plain(manifest.merged({"schema_version":SCHEMA_VERSION},true)),"  ",false,true))
 	file.close()
 	for key: String in FILES:
 		_files[key] = FileAccess.open(folder.path_join(key+".jsonl"),FileAccess.WRITE)

@@ -76,7 +76,24 @@ static func install(world, armored_button: Button) -> void:
 	world.commander_label.size = Vector2(1168,0)
 
 static func refresh(world) -> void:
-	world.hud.get_node("CommanderToolbar").size.x = 674 if world.spectator_mode else 570
+	# A spectator watches: player and development controls go, except an enabled restart (Original-map duels).
+	var watching: bool = world.spectator_mode
+	for control: Control in [world.save_button,world.load_button,world.hud.get_node("SaveLoadToolbar"),world.commander_focus,
+			world.commander_style,world.duel_button,world.raid_button,world.hud.get_node("ArmoredRaid"),world.fog_button,
+			world.hud.get_node("StockPanel")]:
+		if control.visible == watching: control.visible = not watching
+	world.commander_button.visible = not watching or not world.commander_button.disabled
+	if OS.has_feature("commercial"):
+		for control: Control in [world.commander_focus,world.commander_style,world.commander_button,
+				world.duel_button,world.raid_button,world.hud.get_node("ArmoredRaid")]:
+			control.visible = false
+	# The visible toolbar controls sit left to right, and the backing fits them.
+	var x := 8.0
+	for control: Control in [world.commander_focus,world.commander_style,world.commander_button,world.duel_button,world.duel_pause,world.duel_rate]:
+		if not control.visible: continue
+		control.position.x = x
+		x += control.size.x+8.0
+	world.hud.get_node("CommanderToolbar").size.x = x-4.0
 	var readout: Panel = world.hud.get_node("CommanderReadout")
 	readout.visible = world.commander_label.text != ""
 	if readout.visible:

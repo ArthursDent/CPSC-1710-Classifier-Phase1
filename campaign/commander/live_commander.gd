@@ -16,12 +16,20 @@ var blue_annotation := ""
 var _blue_last_decision := -100000
 var _blue_last_look := -100000
 var _blue_retry_after := 0
-var live_classifier = preload("res://campaign/commander/live_classifier.gd").new()
+# Dynamic load keeps the research process adapter outside commercial packs.
+static func _create_classifier():
+	if OS.has_feature("commercial"): return null
+	return load("res://campaign/commander/live_classifier.gd").new()
+
+var live_classifier = _create_classifier()
 # The live world spreads a scripted decision over several steps, one part each (the observation's parts, then list,
 # choose, apply), so the parts' costs do not stack in one frame; headless runs (match.run) decide at once.
 # _staged holds red's decision in progress.
 var spread := false
 var _staged := {}
+# Red's economy, production and Fuel step at the world's SITE_HZ with the summed time, on the tick after the world's
+# own site step (its site_delta has just reset), so the two sides' site work never shares a tick.
+var _red_site_delta := 0.0
 
 func _recording() -> bool:
 	return recorder != null
@@ -76,13 +84,17 @@ func advance(delta: float, game) -> void:
 	if result != "":
 		return
 	spread = true
-	live_classifier.poll()
+	if live_classifier != null: live_classifier.poll()
 	_poll_external(game)
 	_step_staged()
 	_red_turn()
-	_step_economy(delta)
-	forces.red_fuel_empty = not red_fuel.step(delta,red_production,red_economy,forces.red_vehicle_fuel_seconds)
-	forces.red_vehicle_fuel_seconds = 0.0
+	_red_site_delta += delta
+	if game.site_delta == 0.0:
+		var elapsed := _red_site_delta
+		_red_site_delta = 0.0
+		_step_economy(elapsed)
+		forces.red_fuel_empty = not red_fuel.step(elapsed,red_production,red_economy,forces.red_vehicle_fuel_seconds)
+		forces.red_vehicle_fuel_seconds = 0.0
 	tick += maxi(1,roundi(delta*TICKS_PER_SECOND))
 	if tick-_last_outcome >= OUTCOME_TICKS:
 		_outcome(false)
@@ -145,7 +157,9 @@ func _live_blue(game) -> void:
 			game.notify("Model budget limit reached. Battle paused; no further model requests.")
 			return
 	if tick-_blue_last_look >= KNOWLEDGE_TICKS:
-		_blue_last_look = tick
+		# Phase Blue's looks half a period after Red's (match._red_turn looks on multiples of KNOWLEDGE_TICKS), so the
+		# two sides' knowledge refreshes (3-5 ms each) never share a step.
+		_blue_last_look = tick-posmod(tick-KNOWLEDGE_TICKS/2,KNOWLEDGE_TICKS)
 		for id: String in blue_knowledge.update(forces,time()):
 			_blue_events.append({"kind":"first_contact","id":id,"time":time()})
 	blue_orders.track(forces,time())
@@ -215,7 +229,7 @@ func _blue_builders() -> void:
 			unit["build_queue"] = [project]
 
 func poll_pending(game) -> void:
-	live_classifier.poll()
+	if live_classifier != null: live_classifier.poll()
 	_poll_external(game)
 	if blue_provider is External: _poll_blue(game)
 
@@ -272,7 +286,7 @@ func export_live() -> Dictionary:
 		"red_production":red_production.export_state(),"red_economy":Registry.economy_state(red_economy),
 		"red_diplomacy":red_diplomacy.export_state(),"red_fuel":red_fuel.export_state(),"red_fuel_empty":forces.red_fuel_empty,
 		"last_decision":_last_decision_tick,"pending_events":_pending_events.duplicate(true),"red_ids":_red_ids.duplicate(),
-		"start_counts":_start_counts.duplicate(),"built":_built.duplicate(),"staged":_staged.duplicate(true)}
+		"start_counts":_start_counts.duplicate(),"built":_built.duplicate(),"staged":_staged.duplicate(true),"red_site_delta":_red_site_delta}
 	if blue_provider is External:
 		data["classifier"] = live_classifier.export_state()
 		data["duel"] = {"match_id":match_id,"provider":provider_state(blue_provider),"decision":blue_decision,
@@ -316,10 +330,11 @@ func restore_live(data: Dictionary) -> void:
 	_start_counts = data.start_counts.duplicate()
 	_built = data.built.duplicate()
 	_staged = data.staged.duplicate(true)
+	_red_site_delta = float(data.red_site_delta)
 	_last_outcome = tick
 	_last_checkpoint = tick
 	if data.has("duel"): _restore_duel(data.duel)
-	if data.has("classifier"): live_classifier.restore_state(data.classifier)
+	if data.has("classifier") and live_classifier != null: live_classifier.restore_state(data.classifier)
 
 func _restore_duel(saved: Dictionary) -> void:
 	match_id = saved.match_id
@@ -340,7 +355,7 @@ func _restore_duel(saved: Dictionary) -> void:
 	blue_request.clear()
 
 func close() -> void:
-	live_classifier.close()
+	if live_classifier != null: live_classifier.close()
 	if provider is External: provider.cancel_pending()
 	_request.clear()
 	if blue_provider is External: blue_provider.cancel_pending()

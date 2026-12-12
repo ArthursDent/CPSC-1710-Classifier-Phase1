@@ -62,9 +62,15 @@ Helpers accept `--backend openrouter --model <verified-model-id> --pricing-file 
 - **Population:** each side's pool starts at 300 and grows 20/min. Recruiting spends the unit's Personnel from the War share (cancel refunds it; casualties are lost). The slider under the top bar sets the Economy share at any time (default 25%); economy workers raise every resource output by +1% per 10, up to +50%. Red uses the same rules with the default split. [Population design](planning/population.md).
 - **Oil supply:** explore to discover seeded reservoirs, place Wells on them, then use a Bulldozer's Pipeline card to connect Refineries. Click start/endpoints for instant 5g sections; Shift-click removes without refund. Disconnected tanks receive no crude.
 
-Values come from the design sheets in [planning/production.md](planning/production.md). Art is placeholder or free CC0 trial art.
+Values come from the design sheets in [planning/production.md](planning/production.md). Art includes original work, CC0 assets, approved paid packs and Mixamo motion; see the [commercial license audit](planning/commercial-license-audit.md).
 
 ## Develop
+
+Commercial Windows export: install Godot 4.7.2 **.NET**, .NET 8 SDK and matching
+Windows x64 mono export templates, then run `py tools/export_windows.py`.
+Distribute its complete `windows/` folder; the player needs no Python or Godot
+editor. It launches a Fronts skirmish against scripted Red. Build and isolation
+checks, license evidence and current limitations: [Phase 0](planning/commercial-phase0.md).
 
 - The continuous-map development scenario uses the main scene with `godot --path . -- --two-site-map-dev --site=blue_north --template=prepared`. Supported sites are `blue_north`, `blue_south`, `red_north`, `red_south`; templates are `normal` (Blue only) or `prepared`. It activates one site at a time; the other anchors are references. Simultaneous site-local economies and capture rewards remain gated. See [slice 2a and its acceptance checks](planning/two-site-first-slice.md).
 - [Current handoff, open issues and backlog](planning/M1.md). Start here.

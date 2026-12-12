@@ -11,7 +11,6 @@ var _lift_aim := {} # Freeze a loaded flight's landing zone until unload, even i
 func _init(settings: Dictionary = {}) -> void:
 	super(settings)
 	if personality.get("jets",false): personality.mix.erase("chinook")
-	if personality.get("transport",false): personality.mix.erase("apache")
 
 # Every script fields every arm (user, 2026-12-07): products outside its own mix, bought only when buyable now and the
 # mix is already well filled (weight 0.5 means the first one waits for a share of 2). Never saved or waited for.
@@ -19,6 +18,7 @@ const EXTRAS := {"technical":0.5,"anti_armor":0.25,"bmp2":0.5,"bradley":0.5,"abr
 	"drone_infantry":0.5,"apache":0.25,"f18":0.25}
 const EXTRA_PLAN := ["artillery_factory","uav_factory","embassy","iron_mine","steel_mill","helo_factory","air_factory"]
 const PARADROP_AFTER := 60.0 # A loaded C-130 drops into the neutral area this far into the match.
+const CAPS := {"chinook":2,"breacher":1} # At most this many of each are bought.
 const SPARE := 200.0 # Extra factories and vehicle levels come only from gold left over above this.
 
 func _plan() -> Array:
@@ -65,8 +65,8 @@ func _extra_structure(observation: Dictionary, budget: Array, notes: Array) -> A
 func _gap(counts: Dictionary, legal: Dictionary, waiting: Dictionary) -> String:
 	var allowed := legal.duplicate()
 	var pending := waiting.duplicate()
-	for product: String in ["chinook","breacher"]:
-		if int(counts.get(product,0)) >= 1:
+	for product: String in CAPS:
+		if int(counts.get(product,0)) >= CAPS[product]:
 			allowed.erase(product)
 			pending.erase(product)
 	var choice := super(counts,allowed,pending)

@@ -64,8 +64,10 @@ void fragment() {
 	vec3 rock = mix(triplanar(tex_rock, v_vertex * 0.055, n), triplanar(tex_rock, v_vertex * 0.012, n), 0.32);
 	// Two scales of broad patches break up the repeating textures when zoomed out.
 	float broad = patches(v_vertex.xz / 340.0) * 0.65 + patches(v_vertex.xz / 95.0) * 0.35;
-	float strata = 0.90 + 0.14 * sin(v_vertex.y * 0.62 + v_vertex.x * 0.018 - v_vertex.z * 0.015);
-	rock *= vec3(0.88, 0.86, 0.80) * strata;
+	// Faint strata only: stronger bands read as contour lines from RTS height. Weathered, darker stone than the
+	// raw scan, which read chalky under the Compatibility renderer's lighting.
+	float strata = 0.96 + 0.04 * sin(v_vertex.y * 0.62 + v_vertex.x * 0.018 - v_vertex.z * 0.015);
+	rock *= vec3(0.70, 0.66, 0.57) * strata;
 	rock = mix(rock, rock * vec3(0.84, 0.94, 0.70), smoothstep(0.5, 0.8, patches(v_vertex.xz / 28.0)) * (1.0 - steep));
 	vec3 mud = texture(tex_mud, uv_near * 0.8).rgb * vec3(0.78, 0.74, 0.66);
 	float hill_mix = clamp(max(hill_w * 1.15, mtn_w * 0.85), 0.0, 1.0);
@@ -77,7 +79,8 @@ void fragment() {
 	float slope_rock = smoothstep(0.26, 0.68, steep) * (1.0 - woods_w * 0.55);
 	float rock_w = clamp(max(mtn_w, max(crest_rock, slope_rock)), 0.0, 1.0);
 	base *= mix(vec3(0.84, 0.90, 0.82), vec3(1.17, 1.09, 0.90), smoothstep(0.2, 0.8, broad));
-	vec3 surface = mix(base, rock, rock_w);
+	// Gentle massif tops keep some scrub over the stone.
+	vec3 surface = mix(base, rock, rock_w * (1.0 - 0.35 * (1.0 - steep)));
 	// Real PBR: the scene's sun lights the mesh normal plus these detail normals, so small ridges shade themselves.
 	vec4 nr = mix(texture(tex_meadow_nrm, uv_near), texture(tex_meadow_nrm, uv_far), 0.42);
 	nr = mix(nr, mix(texture(tex_hill_nrm, uv_near * 0.65), texture(tex_hill_nrm, uv_far), 0.38), hill_mix);
@@ -85,7 +88,7 @@ void fragment() {
 	nr = mix(nr, texture(tex_mud_nrm, uv_near * 0.8), ravine_w * 0.85);
 	nr = mix(nr, texture(tex_rock_nrm, uv_rock), rock_w);
 	float high = clamp((v_vertex.y - height_low) / height_span, 0.0, 1.0);
-	ALBEDO = surface * (0.90 + 0.28 * high);
+	ALBEDO = surface * (0.90 + 0.28 * high * (1.0 - 0.6 * rock_w)); // High rock is not lit up further.
 	NORMAL_MAP = nr.rgb;
 	NORMAL_MAP_DEPTH = 1.0;
 	ROUGHNESS = mix(0.8, 1.0, nr.a); // Grass004 is glossy at 0.26: seen from RTS height, aggregate ground stays matte.
@@ -295,7 +298,7 @@ func _build_references(layout: Dictionary, fronts: bool) -> void:
 		if selected: color = Color(1.0,0.88,0.25)
 		_square(id+"Territory",center,float(layout.fixed_territory_side),color.darkened(0.25))
 		_square(id+"Clearing",center,float(layout.build_area_side),color)
-		_label(id+"Label",id.replace("_"," ").capitalize()+ (" • ACTIVE" if selected else " • reference"),center+Vector2(0,-340),color)
+		_label(id+"Label",id.replace("_"," ").capitalize()+(" • ACTIVE" if selected else ""),center+Vector2(0,-340),color)
 	for hub: Dictionary in ([] if fronts else Map.definition().placement.map_edit_20261126.export_hubs):
 		var from := Map.point([hub.extent_m[0],hub.extent_m[1]])*METRES_PER_UNIT
 		var to := Map.point([hub.extent_m[2],hub.extent_m[3]])*METRES_PER_UNIT

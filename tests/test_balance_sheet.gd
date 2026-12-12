@@ -298,6 +298,35 @@ func _real_workbook() -> void:
 		check(is_equal_approx(float(Data.SETTINGS[setting]),float(Data.DEFAULT_SETTINGS[setting])),"V2 suppression rate agrees between workbook and built-in matches: "+setting)
 	Data.reset()
 
+func _commercial_stat_parity() -> void:
+	# Exercise actual unit spawning on both entry paths, not only the cells.
+	Data.reset()
+	var fallback := Forces.new()
+	var baseline := {}
+	for product: String in ["infantry","drone_infantry","engineer","commander","sniper_team","technical","anti_armor",
+		"engineer_technical","abrams","bmp2","apc","bradley","bulldozer","breacher","miner","cargo_truck","artillery_105","artillery_155","s300"]:
+		var id := fallback.add_product(product,Vector2(235,330))
+		check(id != "","Fallback spawns "+product)
+		if id == "": continue
+		baseline[product] = fallback._units[id].duplicate(true)
+	check(Balance.load_workbook(),"Commercial parity reads the shipped balance workbook")
+	var workbook := Forces.new()
+	for product: String in baseline:
+		var id := workbook.add_product(product,Vector2(235,330))
+		check(id != "","Workbook spawns "+product)
+		if id == "": continue
+		var unit: Dictionary = workbook._units[id]
+		for field: String in ["speed","sight"]:
+			check(is_equal_approx(float(unit[field]),float(baseline[product][field])),
+				"Workbook and built-in %s agree on spawned %s" % [product,field])
+		for terrain: String in unit.get("terrain_speed",{}):
+			check(is_equal_approx(float(unit.terrain_speed[terrain]),float(baseline[product].get("terrain_speed",{}).get(terrain,-1))),
+				"Workbook and built-in %s agree on %s speed" % [product,terrain])
+	for product: String in ["s300","drone_infantry"]:
+		check(is_equal_approx(float(Data.PRODUCTS[product].sheet.attack),float(Data.DEFAULT_PRODUCTS[product].sheet.attack)),
+			"Workbook and built-in %s strike damage agree" % product)
+	Data.reset()
+
 func _world_reload() -> void:
 	var game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(game)
@@ -320,6 +349,7 @@ func _world_reload() -> void:
 
 func _run() -> void:
 	_fixture()
+	_commercial_stat_parity()
 	_real_workbook()
 	await _world_reload()
 	if failures == 0:

@@ -72,8 +72,9 @@ func _run() -> void:
 	check(figures.all(func(m: Node3D) -> bool: return absf(m.global_position.y-floor_y) < 0.05),"Figures stand on the bunker floor")
 	var roof: Node3D = view.work_nodes[cell].root.find_child("BK_Roof",true,false)
 	check(roof.visible,"Roof shows while the bunker is not selected")
+	check(not squad_view.underlay.visible,"No formation disc under the garrison")
 	var tag: Label3D = view.work_nodes[cell].label
-	check(tag.visible and tag.text == "▮ %s IN BUNKER" % squad.id and tag.modulate == game.BLUE.lightened(0.45),"A tag marks the occupied bunker")
+	check(tag.visible and tag.text == "▮ FRIENDLY IN BUNKER" and tag.modulate == game.BLUE.lightened(0.45),"A tag marks the occupied bunker")
 	squad.destination = centre+Vector2(1,0)
 	view._sync_works()
 	check(not tag.visible,"The tag goes when the company moves out")

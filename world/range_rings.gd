@@ -65,7 +65,7 @@ func _unit(result: Dictionary, unit: Dictionary) -> void:
 		var reach := float(aa.range)/Data.SHEET_UNITS_PER_MAP_UNIT*float(Data.SETTINGS.range_scale)*(1.0+float(unit.get("training",0.0)))
 		_add(result,unit.id+":air","air",unit.position,reach,"Anti-air")
 	elif unit.get("electronic_warfare",false):
-		_add(result,unit.id+":air","air",unit.position,float(unit.fire_range),"EW · Small UAVs")
+		_add(result,unit.id+":air","air",unit.position,float(unit.fire_range),"EW %s · Small UAVs" % ("ON" if unit.get("ew_active",true) else "OFF"))
 
 func collect() -> Dictionary:
 	var result := {}
@@ -79,10 +79,17 @@ func collect() -> Dictionary:
 	return result
 
 func sync(held: bool) -> void:
-	if not held or world.spectator_mode:
+	if world.spectator_mode:
+		root.visible = false
+		return
+	if not held and not world.selected_units().any(func(id): return world.player_units().get(id,{}).get("electronic_warfare",false)):
 		root.visible = false
 		return
 	var specs := collect()
+	if not held:
+		for id: String in specs.keys():
+			var unit: Dictionary = world.player_units().get(id.get_slice(":",0),{})
+			if not unit.get("electronic_warfare",false): specs.erase(id)
 	root.visible = not specs.is_empty()
 	for id: String in nodes.keys():
 		if not specs.has(id):
