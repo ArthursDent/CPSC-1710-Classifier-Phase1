@@ -248,7 +248,7 @@ func _world_slice4() -> void:
 	check(view.try_place(aim(p1)), "Placed Rail Station 1 in blue_north territory: " + game.notice)
 	var st1_id: String = view.selected
 	check(st1_id != "" and view.production.buildings[st1_id].kind == "rail_station", "Station 1 selected after placement")
-	await wait_built(view.production.buildings[st1_id], 45.0)
+	await wait_built(view.production.buildings[st1_id], 90.0) # Sheet vehicle speeds (2026-12-12): drive ~20 s plus a 30 s build.
 	check(view.nodes[st1_id].model != null and is_equal_approx(view.nodes[st1_id].root.rotation.y, 0.0), "Unrotated station renders GLB with zero extra model Y rotation")
 	check(f.rail.stations.has(st1_id), "Station 1 registered in Forces.rail")
 
@@ -259,7 +259,7 @@ func _world_slice4() -> void:
 	var p2 := _find_station_spot(view.production, bn + Vector2(48.0, 95.0), Vector2i.RIGHT, game.height_at)
 	check(view.try_place(aim(p2)), "Placed rotated Rail Station 2: " + game.notice)
 	var st2_id: String = view.selected
-	await wait_built(view.production.buildings[st2_id], 45.0)
+	await wait_built(view.production.buildings[st2_id], 90.0)
 
 	# Build curved track via Bulldozer placement UI from Station 1 south end to Station 2 west end.
 	var st1_end := p1 + Vector2(0.0, 32.5 / World.METRES_PER_UNIT)
