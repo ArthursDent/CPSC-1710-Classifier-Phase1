@@ -64,6 +64,7 @@ var _wave_strength := 0.0
 var _wave_target := "" # The objective the current wave was sent at.
 var _boarding := {} # rider id -> Chinook id while the company walks to it
 var _sent_home := {} # aircraft id -> true until it lands
+var _hover_tried := {} # Little Bird id -> true once a hover unload was ordered on this trip
 var gold_left := 0.0 # Gold the last decision had not committed to orders.
 var _expander := "" # the company sent to hold an expansion site
 var _held := {} # hold_works: rifle id -> the home point it was last sent onto
@@ -385,18 +386,28 @@ func _air(observation: Dictionary, by_id: Dictionary, garrisoned: Dictionary, no
 			elif unit.landed and phase == "attacking" and not hurt and order_type != "attack_objective":
 				out.append({"type":"attack_objective","units":[unit.id],"target":_objective(observation)})
 				notes.append("%s sorties with the wave." % unit.id)
-		elif unit.product == "chinook":
+		elif unit.product == "c130":
+			out.append_array(_paradrop_run(unit,observation,garrisoned,notes))
+		elif unit.product in ["chinook","little_bird"]: # Little Bird seats 6: only depleted companies fit.
 			var load := float(unit.cargo_load)
 			var at_pad := false # Within the factory's landing pad.
 			for building: Dictionary in observation.own.economy.buildings:
 				if building.kind == "helo_factory" and unit.position.distance_to(building.position) <= PAD_RADIUS:
 					at_pad = true
 			var walking: bool = _boarding.values().has(unit.id)
+			if load <= 0.0: _hover_tried.erase(unit.id)
 			if load > 0.0 and unit.landed and not at_pad and unit.position.distance_to(front) <= 40.0:
 				out.append({"type":"unload","units":[unit.id]})
 				notes.append("%s unloads at the launch line." % unit.id)
 			elif load > 0.0 and not unit.landed and unit.position.distance_to(front) <= 20.0:
-				out.append({"type":"land","units":[unit.id]})
+				# Raider: hover and unload once stopped; still loaded afterwards (woods without Fast-Rope) means land instead.
+				var hover: bool = unit.product == "little_bird" and "raider" in observation.own.economy.get("research",{}).get("completed",[]) and not _hover_tried.has(unit.id)
+				if hover and not unit.moving:
+					_hover_tried[unit.id] = true
+					out.append({"type":"unload","units":[unit.id]})
+					notes.append("%s unloads from the hover at the launch line." % unit.id)
+				elif not hover:
+					out.append({"type":"land","units":[unit.id]})
 			elif load > 0.0 and unit.landed and at_pad and not walking:
 				out.append({"type":"defend_position","units":[unit.id],"target":"launch_line"})
 				notes.append("%s lifts a company to the launch line." % unit.id)
@@ -405,18 +416,58 @@ func _air(observation: Dictionary, by_id: Dictionary, garrisoned: Dictionary, no
 				out.append({"type":"return_to_base","units":[unit.id]})
 				notes.append("%s returns to base." % unit.id)
 			elif load <= 0.0 and unit.landed and at_pad and not walking:
-				var riders: Array = observation.own.units.filter(func(u): return u.product == "infantry" and u.role == "combat" \
-					and not garrisoned.has(u.id) and not wave.has(u.id) and not _boarding.has(u.id) and u.position.distance_to(home) <= HOME_RADIUS)
+				var riders := _lift_riders(observation,garrisoned,int(unit.capacity)-int(load))
+				if riders.is_empty() and unit.product == "chinook": # Infantry first; else one researched light vehicle fills the whole bay.
+					riders = observation.own.units.filter(func(u): return u.get("airlift",false) and u.role == "combat" and not garrisoned.has(u.id) \
+						and not wave.has(u.id) and not _boarding.has(u.id) and u.id != scout and u.id != _expander and u.get("drones",{}).is_empty() \
+						and u.position.distance_to(home) <= HOME_RADIUS)
 				if not riders.is_empty():
 					_boarding[riders[0].id] = unit.id
 					out.append({"type":"board","units":[riders[0].id],"carrier":unit.id})
 					notes.append("%s boards %s." % [riders[0].id,unit.id])
 	# Companies set down at the launch line join the next push.
 	for unit: Dictionary in observation.own.units:
-		if unit.product == "infantry" and unit.role == "combat" and not garrisoned.has(unit.id) and not wave.has(unit.id) \
-				and unit.position.distance_to(front) <= 60.0 and unit.order.get("type","") not in ["attack_objective","scout_area"] and not unit.moving:
+		if (unit.product == "infantry" or unit.get("airlift",false)) and unit.role == "combat" and not garrisoned.has(unit.id) and not wave.has(unit.id) \
+				and unit.position.distance_to(front) <= 90.0 and unit.order.get("type","") not in ["attack_objective","scout_area"] and not unit.moving \
+				and not unit.get("descending",false): # 90: paradropped companies land spread out.
 			out.append({"type":"attack_objective","units":[unit.id],"target":_objective(observation)})
 			notes.append("%s, lifted forward, attacks." % unit.id)
+	return out
+
+# Idle home infantry companies that fit the free seats, in roster order; size is alive members, as boarding counts them.
+func _lift_riders(observation: Dictionary, garrisoned: Dictionary, room: int) -> Array:
+	var out := []
+	var full := int(Data.PRODUCTS.infantry.members)
+	for u: Dictionary in observation.own.units:
+		if u.product != "infantry" or u.role != "combat" or garrisoned.has(u.id) or wave.has(u.id) or _boarding.has(u.id) \
+				or u.position.distance_to(observation.home) > HOME_RADIUS: continue
+		var size := clampi(ceili(full*float(u.hp)/maxf(float(u.max_hp),0.001)),0,full)
+		if size <= room:
+			out.append(u)
+			room -= size
+	return out
+
+# C-130 (once Paratroopers is researched): fill up at base, drop on the launch line, fly home for the next stick.
+func _paradrop_run(unit: Dictionary, observation: Dictionary, garrisoned: Dictionary, notes: Array) -> Array:
+	if not unit.get("paradrop",false): return []
+	var load := float(unit.cargo_load)
+	if not unit.landed:
+		if load <= 0.0 and not _sent_home.has(unit.id):
+			_sent_home[unit.id] = true
+			notes.append("%s returns to base after the drop." % unit.id)
+			return [{"type":"return_to_base","units":[unit.id]}]
+		return []
+	if _boarding.values().has(unit.id): return [] # Companies are still walking aboard.
+	var riders: Array = [] if load >= 24.0 else _lift_riders(observation,garrisoned,int(unit.capacity)-int(load))
+	if riders.is_empty():
+		if load <= 0.0: return []
+		notes.append("%s paradrops %d troops on the launch line." % [unit.id,int(load)])
+		return [{"type":"paradrop","units":[unit.id],"target":"launch_line"}]
+	var out := []
+	for rider: Dictionary in riders:
+		_boarding[rider.id] = unit.id
+		out.append({"type":"board","units":[rider.id],"carrier":unit.id})
+		notes.append("%s boards %s for a paradrop." % [rider.id,unit.id])
 	return out
 
 # Operators remain behind the infantry screen. Only current faction contacts can
@@ -545,20 +596,13 @@ func _active_abilities(observation: Dictionary, budget: Array, notes: Array, pla
 	var own: Array = observation.own.units
 	var obj_pos: Vector2 = observation.objectives[0].position if not observation.objectives.is_empty() else observation.home
 	# 1. Buy up to one mortar team (highest unlocked at Barracks) when affordable.
-	var has_mortar: bool = own.any(func(u): return str(u.get("product","")).begins_with("mortar_")) 		or econ.get("buildings",[]).any(func(b): return b.queue.any(func(i): return str(i.product).begins_with("mortar_")))
-	if not has_mortar:
+	if not _owns_or_queued(econ,own,func(p): return p.begins_with("mortar_")):
 		for mprod: String in ["mortar_120","mortar_81","mortar_60"]:
-			var entry: Array = econ.get("catalogue",[]).filter(func(c): return c.product == mprod and c.error == "")
-			# This turn's earlier purchases may already fill the queue.
-			var maker: String = Data.PRODUCTS[mprod].building
-			var free: int = -planned.filter(func(o): return o.type == "build_unit" and Data.PRODUCTS[o.product].building == maker).size()
-			for b: Dictionary in econ.get("buildings",[]):
-				if b.kind == maker: free += maxi(0,Data.MAX_QUEUE-b.queue.size())
-			if free > 0 and not entry.is_empty() and budget[0] >= float(entry[0].cost) + 100.0:
-				out.append({"type":"build_unit","product":mprod})
-				budget[0] -= float(entry[0].cost)
-				notes.append("Queue %s." % mprod)
-				break
+			if _queue_one(mprod,econ,budget,notes,planned,out): break
+	# 1b. Field one of each researched unlock so the research is not wasted (node id == product id).
+	for unlock: String in ["mobile_radar","little_bird","c130"]:
+		if unlock in done and not _owns_or_queued(econ,own,func(p): return p == unlock):
+			_queue_one(unlock,econ,budget,notes,planned,out)
 	# 2. Unload loaded 120 mm mortar carriers near the front so teams can lay guns.
 	for u: Dictionary in own:
 		if u.get("product","") == "mortar_technical" and int(u.get("cargo_load",0)) > 0 and not u.moving:
@@ -592,6 +636,24 @@ func _active_abilities(observation: Dictionary, budget: Array, notes: Array, pla
 			out.append({"type":"drone_drop","units":[u.id],"item":"marsupial"})
 			notes.append("%s drops Marsupial FPV pair." % u.id)
 	return out
+
+func _owns_or_queued(econ: Dictionary, own: Array, match_product: Callable) -> bool:
+	return own.any(func(u): return match_product.call(str(u.get("product","")))) \
+		or econ.get("buildings",[]).any(func(b): return b.queue.any(func(i): return match_product.call(str(i.product))))
+
+# Queue one product if its catalogue entry is legal, a maker has a free slot and gold remains afterwards.
+func _queue_one(product: String, econ: Dictionary, budget: Array, notes: Array, planned: Array, out: Array) -> bool:
+	var entry: Array = econ.get("catalogue",[]).filter(func(c): return c.product == product and c.error == "")
+	# This turn's earlier purchases may already fill the queue.
+	var maker: String = Data.PRODUCTS[product].building
+	var free: int = -(planned+out).filter(func(o): return o.type == "build_unit" and Data.PRODUCTS[o.product].building == maker).size()
+	for b: Dictionary in econ.get("buildings",[]):
+		if b.kind == maker: free += maxi(0,Data.MAX_QUEUE-b.queue.size())
+	if free <= 0 or entry.is_empty() or budget[0] < float(entry[0].cost) + 100.0: return false
+	out.append({"type":"build_unit","product":product})
+	budget[0] -= float(entry[0].cost)
+	notes.append("Queue %s." % product)
+	return true
 
 func _policy(observation: Dictionary, budget: Array, notes: Array) -> Array:
 	var population: Dictionary = observation.own.economy.get("population",{})

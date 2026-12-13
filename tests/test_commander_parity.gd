@@ -340,3 +340,101 @@ func _test_scripted_research() -> void:
 	var lb_id: String = f.add_enemy_product("little_bird",open_near(home+Vector2(30,20)))
 	f._enemies[lb_id].landed = false
 	check(f.AntiAir.drone_defense_enabled(f._enemies[lb_id],f),"Helicopter EW enables drone defense on airborne Little Bird")
+	# Mobile Radar: the commander fields one radar once researched, and no second while one is queued.
+	var vf := m.red_production.add_building("vehicle_factory",open_near(home+Vector2(40,-40)),true)
+	f.add_enemy_structure(m.red_production.buildings[vf])
+	m.red_production.buildings[vf]["logistics_level"] = 2
+	m.red_economy.stockpiles["steel"] = 5
+	m.red_economy.gold = 2000.0
+	var radar_orders := func() -> Array: return armor_cmd.decide(m.observation(side,null,orders),Orders.available(m.observation(side,null,orders)),{"events":[]}).orders.filter(func(o): return o.type == "build_unit" and o.product == "mobile_radar")
+	check(radar_orders.call().is_empty(),"No radar is queued before Mobile Radar research")
+	f.research.red.completed["mobile_radar"] = true
+	var queued: Array = radar_orders.call()
+	var radar_entry: Array = m.observation(side,null,orders).own.economy.catalogue.filter(func(c): return c.product == "mobile_radar")
+	check(queued.size() == 1,"Researched commander queues one Mobile Radar: %s (catalogue %s)" % [queued,radar_entry])
+	var built: Dictionary = orders.execute(queued[0] if not queued.is_empty() else {"type":"build_unit","product":"mobile_radar"},m.observation(side,null,orders),f,70.0,side_state)
+	check(built.status == "accepted","Radar build order is accepted: %s" % built.reason)
+	check(radar_orders.call().is_empty(),"No second radar while one is queued")
+	# Little Bird and C-130: one of each once researched, none while one is owned or queued.
+	f._enemies.erase(lb_id)
+	for kind: String in ["helo_factory","air_factory"]:
+		f.add_enemy_structure(m.red_production.buildings[m.red_production.add_building(kind,open_near(home+Vector2(-60 if kind == "air_factory" else 60,60)),true)])
+	m.red_economy.gold = 3000.0
+	var air_buys := func() -> Array: return air_cmd.decide(m.observation(side,null,orders),Orders.available(m.observation(side,null,orders)),{"events":[]}).orders.filter(func(o): return o.type == "build_unit" and o.product in ["little_bird","c130"]).map(func(o): return o.product)
+	var before: Array = air_buys.call()
+	check(not before.has("c130") and before.has("little_bird"),"Air commander queues a Little Bird but no C-130 before its research: %s" % [before])
+	f.research.red.completed["airstrip"] = true
+	f.research.red.completed["c130"] = true
+	var both: Array = air_buys.call()
+	var air_cat: Array = m.observation(side,null,orders).own.economy.catalogue.filter(func(c): return c.product in ["little_bird","c130"]).map(func(c): return [c.product,c.error])
+	check(both.count("little_bird") == 1 and both.count("c130") == 1,"Researched air commander queues one Little Bird and one C-130: %s (catalogue %s)" % [both,air_cat])
+	for product: String in ["little_bird","c130"]:
+		var res_air: Dictionary = orders.execute({"type":"build_unit","product":product},m.observation(side,null,orders),f,80.0,side_state)
+		check(res_air.status == "accepted","%s build order is accepted: %s" % [product,res_air.reason])
+	check(air_buys.call().is_empty(),"No second Little Bird or C-130 while one is queued")
+	# Little Bird assault lift and C-130 paradrop run.
+	var helo_pad: Vector2 = m.red_production.buildings.values().filter(func(b): return b.kind == "helo_factory")[0].position
+	var air_pad: Vector2 = m.red_production.buildings.values().filter(func(b): return b.kind == "air_factory")[0].position
+	for id: String in f._enemies.keys(): # Only the companies placed below may ride.
+		if f._enemies[id].get("variant","") == "infantry": f._enemies.erase(id)
+	var bird: String = f.add_enemy_product("little_bird",open_near(helo_pad+Vector2(5,0)))
+	f._enemies[bird].landed = true
+	var full_co: String = f.add_enemy_product("infantry",open_near(home+Vector2(-30,10)))
+	var hurt_co: String = f.add_enemy_product("infantry",open_near(home+Vector2(-30,20)))
+	f._enemies[hurt_co].hp = f._enemies[hurt_co].max_hp*0.4
+	var lift_cmd := Scripted.new({"name":"balanced","air":true})
+	var lift_dec: Array = lift_cmd.decide(m.observation(side,null,orders),Orders.available(m.observation(side,null,orders)),{"events":[]}).orders
+	var bird_boards: Array = lift_dec.filter(func(o): return o.type == "board" and o.carrier == bird)
+	check(bird_boards.size() == 1 and bird_boards[0].units == [hurt_co],"Little Bird boards only the depleted company: %s" % [bird_boards])
+	f._enemies[hurt_co].position = open_near(f._enemies[bird].position+Vector2(4,4))
+	check(f.submit_board(hurt_co,bird) == "","Depleted company fits the Little Bird")
+	for i in 300: f.step(1.0/30.0)
+	var bird_dec: Array = lift_cmd.decide(m.observation(side,null,orders),Orders.available(m.observation(side,null,orders)),{"events":[]}).orders
+	check(bird_dec.any(func(o): return o.type == "defend_position" and o.units == [bird] and o.target == "launch_line"),"Loaded Little Bird flies to the launch line: %s" % [bird_dec.filter(func(o): return bird in o.get("units",[]))])
+	f.research.red.completed["paratroopers"] = true
+	var herc: String = f.add_enemy_product("c130",open_near(air_pad+Vector2(5,0)))
+	f._enemies[herc].landed = true
+	var drop_co: String = f.add_enemy_product("infantry",open_near(home+Vector2(-30,30)))
+	var herc_dec: Array = lift_cmd.decide(m.observation(side,null,orders),Orders.available(m.observation(side,null,orders)),{"events":[]}).orders
+	var herc_boards: Array = herc_dec.filter(func(o): return o.type == "board" and o.carrier == herc).map(func(o): return o.units[0])
+	check(herc_boards.has(full_co) and herc_boards.has(drop_co),"C-130 boards the idle home companies: %s" % [herc_boards])
+	for passenger: String in [full_co,drop_co]:
+		f._enemies[passenger].position = open_near(f._enemies[herc].position+Vector2(4,4))
+		f.submit_board(passenger,herc)
+	for i in 300: f.step(1.0/30.0)
+	var go_view := m.observation(side,null,orders)
+	var drop_orders: Array = lift_cmd.decide(go_view,Orders.available(go_view),{"events":[]}).orders.filter(func(o): return o.type == "paradrop")
+	check(drop_orders.size() == 1 and drop_orders[0].units == [herc] and drop_orders[0].target == "launch_line","Loaded C-130 is ordered to paradrop on the launch line: %s (load %s)" % [drop_orders,f.transport_load(f._enemies[herc])])
+	if not drop_orders.is_empty():
+		var jump: Dictionary = orders.execute(drop_orders[0],go_view,f,90.0,side_state)
+		check(jump.status == "accepted" and not f._enemies[herc].landed,"Paradrop order is accepted and the C-130 takes off: %s" % jump.reason)
+	# Chinook vehicle airlift: with no infantry waiting, the Chinook lifts one idle light vehicle to the launch line.
+	for id: String in f._enemies.keys():
+		if f._enemies[id].get("variant","") == "infantry": f._enemies.erase(id)
+	var hauler: String = f.add_enemy_product("chinook",open_near(helo_pad+Vector2(-5,5)))
+	f._enemies[hauler].landed = true
+	var lifted: String = f.add_enemy_product("anti_armor",open_near(home+Vector2(-20,-10)))
+	var veh_dec: Array = lift_cmd.decide(m.observation(side,null,orders),Orders.available(m.observation(side,null,orders)),{"events":[]}).orders
+	var veh_boards: Array = veh_dec.filter(func(o): return o.type == "board" and o.carrier == hauler)
+	check(veh_boards.size() == 1 and f.is_vehicle_payload(f._enemies[veh_boards[0].units[0]]),"Chinook boards one idle light vehicle: %s" % [veh_boards])
+	if not veh_boards.is_empty(): lifted = veh_boards[0].units[0]
+	f._enemies[lifted].position = open_near(f._enemies[hauler].position+Vector2(6,6))
+	check(f.submit_board(lifted,hauler) == "","Vehicle boards the Chinook")
+	for i in 300: f.step(1.0/30.0)
+	var haul_dec: Array = lift_cmd.decide(m.observation(side,null,orders),Orders.available(m.observation(side,null,orders)),{"events":[]}).orders
+	check(haul_dec.any(func(o): return o.type == "defend_position" and o.units == [hauler] and o.target == "launch_line"),"Loaded Chinook flies the vehicle to the launch line: %s" % [haul_dec.filter(func(o): return hauler in o.get("units",[]))])
+	# Raider hover unload: a loaded Little Bird hovering over the launch line unloads without landing; if that fails it lands.
+	var line_view := m.observation(side,null,orders)
+	var over: Vector2 = open_near(Orders.resolve("launch_line",line_view))
+	f._enemies[bird].position = over
+	f._enemies[bird].landed = false
+	f._enemies[bird].destination = null
+	check(f.transport_load(f._enemies[bird]) > 0 and over.distance_to(Orders.resolve("launch_line",line_view)) <= 20.0,"Little Bird is loaded and hovering over the launch line")
+	var hover_view := m.observation(side,null,orders)
+	var hover_dec: Array = lift_cmd.decide(hover_view,Orders.available(hover_view),{"events":[]}).orders.filter(func(o): return bird in o.get("units",[]))
+	check(hover_dec.size() == 1 and hover_dec[0].type == "unload","Raider Little Bird orders a hover unload: %s" % [hover_dec])
+	var retry: Array = lift_cmd.decide(hover_view,Orders.available(hover_view),{"events":[]}).orders.filter(func(o): return bird in o.get("units",[]))
+	check(retry.size() == 1 and retry[0].type == "land","Still loaded after a hover unload, it lands instead: %s" % [retry])
+	if not hover_dec.is_empty():
+		var dropped_off: Dictionary = orders.execute(hover_dec[0],hover_view,f,100.0,side_state)
+		check(dropped_off.status == "accepted" and f.transport_load(f._enemies[bird]) == 0 and not f._enemies[bird].landed and f._enemies.has(hurt_co),"Hover unload puts the company down while the Little Bird stays airborne: %s" % dropped_off.reason)
