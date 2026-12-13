@@ -15,6 +15,8 @@ varying vec3 v_vertex;
 varying vec3 v_normal;
 uniform float height_low = 0.0;
 uniform float height_span = 1.0;
+// Horizontal direction toward the sun (world.gd sun azimuth -28 deg): cartographic hillshade so 15 m hills read.
+uniform vec2 shade_dir = vec2(-0.469, 0.883);
 uniform sampler2D tex_meadow : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_hill : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_rock : source_color, filter_linear_mipmap, repeat_enable;
@@ -76,11 +78,17 @@ void fragment() {
 	base = mix(base, mud, ravine_w * 0.85);
 	// Expose bedrock on mountains, steep gorge/ridge walls, and along high hill/ridge spines.
 	float crest_rock = smoothstep(0.52, 0.88, hill_w) * (0.48 + 0.62 * steep);
-	float slope_rock = smoothstep(0.26, 0.68, steep) * (1.0 - woods_w * 0.55);
+	// Hill flanks (15-25 deg) stay earth; off mountains, bare stone starts near 21 deg (sin-ish 0.36) and is full by ~37.
+	float slope_rock = mix(smoothstep(0.36, 0.6, length(n.xz)), smoothstep(0.26, 0.68, steep), mtn_w) * (1.0 - woods_w * 0.55);
 	float rock_w = clamp(max(mtn_w, max(crest_rock, slope_rock)), 0.0, 1.0);
 	base *= mix(vec3(0.84, 0.90, 0.82), vec3(1.17, 1.09, 0.90), smoothstep(0.2, 0.8, broad));
 	// Gentle massif tops keep some scrub over the stone.
 	vec3 surface = mix(base, rock, rock_w * (1.0 - 0.35 * (1.0 - steep)));
+	// Hill readability: dry, lighter grass on crests; browner, darker flanks; exaggerated sun-facing shade.
+	float open_hill = hill_mix * (1.0 - woods_w) * (1.0 - mtn_w);
+	surface *= mix(vec3(1.0), vec3(1.14, 1.07, 0.78), smoothstep(0.55, 0.95, hill_w) * (1.0 - woods_w));
+	surface *= mix(vec3(1.0), vec3(0.84, 0.76, 0.60), smoothstep(0.04, 0.22, length(n.xz)) * open_hill);
+	surface *= 1.0 + clamp(dot(n.xz, shade_dir) * 3.2, -0.42, 0.36) * (1.0 - 0.6 * mtn_w);
 	// Real PBR: the scene's sun lights the mesh normal plus these detail normals, so small ridges shade themselves.
 	vec4 nr = mix(texture(tex_meadow_nrm, uv_near), texture(tex_meadow_nrm, uv_far), 0.42);
 	nr = mix(nr, mix(texture(tex_hill_nrm, uv_near * 0.65), texture(tex_hill_nrm, uv_far), 0.38), hill_mix);

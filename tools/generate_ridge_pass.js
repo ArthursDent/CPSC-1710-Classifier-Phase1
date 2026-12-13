@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, '..');
 const read = name => JSON.parse(fs.readFileSync(path.join(root, 'shared', name), 'utf8'));
 const write = (name, value) => fs.writeFileSync(path.join(root, 'shared', name), JSON.stringify(value, null, 1) + '\n');
 const map = read('two_site_map.json');
-map.revision = 'ridge_pass_v2';
+map.revision = 'ridge_pass_v3'; // v3: flat-topped steep-flanked hills, lanes level with ground.
 map.provenance = {
  generator: 'tools/generate_ridge_pass.js',
  design: 'planning/ridge-pass-map.md',
@@ -72,6 +72,13 @@ const hills = [
  {center_m:[-1400,2300],radii_m:[360,280],height_m:24},
  {center_m:[4230,2300],radii_m:[360,280],height_m:24},
 ];
+// Hill reshape 2026-12-13: smaller, flat-topped hills (20-30 m) with steep ~15-25 deg flanks, so crests give
+// reverse-slope dead ground. Footprints shrink 20% except the outpost hills, whose distance is tuned.
+for (const hill of hills) {
+ hill.height_m = Math.round(Math.min(30, Math.max(20, hill.height_m*0.72)));
+ if (!hill.role) hill.radii_m = hill.radii_m.map(r => Math.round(r*0.8));
+}
+const FLANK_M = 90; // Foot-to-shoulder width; 25 m over 90 m peaks near 23 deg in the smoothstep's middle.
 const roads = [...hubs.roads_m.map(r=>r.line_m), [[0,1750],[1415,1750]], [[1415,1750],[2830,1750]], [[300,1850],[650,2250]], [[650,2250],[2180,2250]], [[2180,2250],[2530,1850]]];
 const pads = [...hubs.hubs.map(h=>[...h.center,300]), ...map.layout.sites.map(s=>[...s.center,300])];
 const woods = [
@@ -95,7 +102,8 @@ const bytes=Buffer.alloc(cells*5);
 for(let iy=0;iy<height;iy++) for(let ix=0;ix<width;ix++) {
  const x=(ix+.5)*cell-3585,y=(iy+.5)*cell-1250;
  const symmetricX=Math.abs(x-1415);
- let relief=3+2*Math.cos(symmetricX/290)*Math.sin(y/330)+1.5*Math.cos(symmetricX/135+y/200);
+ // Mean ground sits at the 6 m pad/lane height, so flattened lanes do not stand on embankments.
+ let relief=6+2*Math.cos(symmetricX/290)*Math.sin(y/330)+1.5*Math.cos(symmetricX/135+y/200);
  const mountainR=Math.hypot((x-1415)/570,(y-100)/660);
  let mountain=230*Math.pow(Math.max(0,1-mountainR),1.15)*(1+.08*Math.sin(symmetricX/47));
  relief=Math.max(relief,mountain);
@@ -105,8 +113,14 @@ for(let iy=0;iy<height;iy++) for(let ix=0;ix<width;ix++) {
   relief=Math.max(relief,crest*Math.exp(-d/(100+30*along))*(1-smooth(240,420,d)));
  }
  for(const hill of hills) {
-  const r=Math.hypot((x-hill.center_m[0])/hill.radii_m[0],(y-hill.center_m[1])/hill.radii_m[1]);
-  relief += hill.height_m*Math.pow(Math.max(0,1-r*r),2);
+  // Lobed outline, mirrored about x = 1415 so Blue and Red hills stay identical.
+  const dx=hill.center_m[0]===1415?Math.abs(x-1415):(hill.center_m[0]<1415?1:-1)*(x-hill.center_m[0]),dy=y-hill.center_m[1];
+  const seed=Math.abs(hill.center_m[0]-1415)*0.013+hill.center_m[1]*0.007,angle=Math.atan2(dy,dx);
+  const lobe=1+0.13*Math.sin(3*angle+seed)+0.07*Math.sin(5*angle+2.3*seed);
+  const r=Math.hypot(dx/hill.radii_m[0],dy/hill.radii_m[1])/lobe;
+  if(r>=1) continue;
+  const inside=(1-r)*(hill.radii_m[0]+hill.radii_m[1])/2; // Approximate metres in from the hill's foot.
+  relief += hill.height_m*smooth(0,FLANK_M,inside)*(0.87+0.13*(1-r*r)); // Plateau with a slight crown for a crest line.
  }
  let preserve=1;
  for(const [px,py,r] of pads) preserve=Math.min(preserve,smooth(r,r+70,Math.max(Math.abs(x-px),Math.abs(y-py))));

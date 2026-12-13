@@ -39,8 +39,18 @@ Blue economic hub — Blue outpost — Neutral objective — Red outpost — Red
   northern mountain and clear of trench channels and construction pads.
 
 Orientation, dimensions, exact ridge geometry and approach widths are implementation
-choices. Each outpost hill rises about 42 m, with its crest about 1,170 m north of
+choices. Each outpost hill rises about 30 m, with its crest about 1,170 m north of
 the outpost. The central northern mountain rises about 230 m.
+
+2026-12-13 hill reshape (`ridge_pass_v3`): every hill is now 20–30 m (authored
+heights ×0.72, clamped; outpost hills 42 → 30 m). Non-outpost footprints shrink
+20%. Tops are flat with a slight crown, and 90 m flanks measure 16–25°, giving
+reverse-slope dead ground. Outlines are lobed and mirrored about x = 1415. Base
+ground mean is raised 3 → 6 m so lanes and pads sit level with the surrounding
+ground. The ground shader keeps flanks below ~21° as earth, with bare rock full
+by ~37°. The Fronts glance render shows no unwanted rock on its ridges. Renders:
+`outputs/hill-readability-20261213/{reshape,fronts}/`. 12 focused terrain, map
+and selection suites pass.
 
 ## Confirmed gameplay and implementation choices
 

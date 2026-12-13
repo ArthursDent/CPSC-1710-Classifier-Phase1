@@ -3,7 +3,7 @@ extends RefCounted
 # Player-only, held-Shift overlay. Never changes observation or targeting.
 const World = preload("res://shared/world.gd")
 const Data = preload("res://campaign/production_data.gd")
-const COLORS := {"ground":Color("#f5cf79"),"air":Color("#7de5ef"),"control":Color("#9ee899")}
+const COLORS := {"ground":Color("#f5cf79"),"high":Color("#ffb35c"),"air":Color("#7de5ef"),"control":Color("#9ee899")}
 var world
 var root := Node3D.new()
 var nodes := {}
@@ -58,8 +58,8 @@ func _unit(result: Dictionary, unit: Dictionary) -> void:
 		var ground: float = unit.get("fire_range",0.0) if unit.has("artillery") else f.direct_reach(unit)
 		ground = maxf(ground,float(unit.get("secondary",{}).get("range",0.0)))
 		_add(result,unit.id+":ground","ground",unit.position,ground,"Ground")
-		if f.elevation_weapon(unit):
-			_add(result,unit.id+":downhill","ground",unit.position,f.direct_reach(unit)*(1.0+f.Combat.ELEVATION_RANGE),"Maximum downhill range")
+		if world.on_high_ground(unit):
+			_add(result,unit.id+":downhill","high",unit.position,f.direct_reach(unit)*(1.0+f.Combat.ELEVATION_RANGE),"High ground · max downhill")
 	var aa: Dictionary = f.AntiAir.sheet(unit)
 	if not aa.is_empty():
 		var reach := float(aa.range)/Data.SHEET_UNITS_PER_MAP_UNIT*float(Data.SETTINGS.range_scale)*(1.0+float(unit.get("training",0.0)))

@@ -622,7 +622,7 @@ func _build_environment() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY # Cool sky fill in the shadows.
-	environment.ambient_light_energy = 1.1
+	environment.ambient_light_energy = 0.6 # Low fill so sun-facing and shaded hillsides separate (hill readability).
 	environment.fog_enabled = true
 	environment.fog_light_color = Color("#b7c9d3")
 	environment.fog_sun_scatter = 0.25
@@ -641,9 +641,9 @@ func _build_environment() -> void:
 	world.environment = environment
 	add_child(world)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-46,-28,0)
+	sun.rotation_degrees = Vector3(-36,-28,0) # Azimuth -28 is mirrored in two_site_view's hillshade direction.
 	sun.light_color = Color("#ffe9c4")
-	sun.light_energy = 1.0
+	sun.light_energy = 1.35
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.shadow_blur = 1.6
@@ -1302,7 +1302,7 @@ func _sync_hover_labels(mouse: Vector2, enabled: bool) -> void:
 
 func pitch() -> float:
 	# Lower, more oblique view near the ground; nearly top-down at theatre scale.
-	var base := lerpf(52.0,82.0,smoothstep(150.0,5000.0,altitude))
+	var base := lerpf(52.0,82.0,smoothstep(1000.0,6000.0,altitude)) # Oblique to ~1 km so hills keep their sides.
 	# The tilt fades out toward the theatre overview, where a low angle would only show a sliver.
 	return deg_to_rad(maxf(MIN_PITCH_DEGREES,base-tilt*(1.0-smoothstep(1500.0,5000.0,altitude))))
 
@@ -1628,13 +1628,19 @@ func _create_view(unit: Dictionary, hostile := false, neutral := false) -> Dicti
 	group.add_child(marker)
 	marker.visible = false
 	var ammo_badge: Label3D = null
+	var high_tag: Label3D = null
 	if not hostile and not neutral and not unit.get("structure",false):
 		ammo_badge = _label("",Vector3(0,SUPPRESSION_MARKER_HEIGHT+2.5,0),32,Color("#f2d16b"))
 		ammo_badge.name = "AmmoBadge"
 		remove_child(ammo_badge)
 		group.add_child(ammo_badge)
 		ammo_badge.visible = false
-	var view := {"group":group,"members":members,"symbol":symbol,"ring":ring,"suppression":marker,"ammo_badge":ammo_badge}
+		high_tag = _label("▲ HIGH GROUND",Vector3(0,SUPPRESSION_MARKER_HEIGHT+5.0,0),30,Color("#ffb35c"))
+		high_tag.name = "HighGroundTag"
+		remove_child(high_tag)
+		group.add_child(high_tag)
+		high_tag.visible = false
+	var view := {"group":group,"members":members,"symbol":symbol,"ring":ring,"suppression":marker,"ammo_badge":ammo_badge,"high_ground":high_tag}
 	if unit.has("artillery") and str(unit.get("variant","")).begins_with("mortar_"):
 		var mortar: Node3D = load("res://assets/models/infantry/%smm.glb" % unit.variant).instantiate()
 		mortar.name = "Mortar"
@@ -2317,10 +2323,15 @@ func revealer_points() -> Array:
 			sight.append(maxf(forces.building_sight(),Forces.AntiAir.sight(building) if production_view.production.operational(id) else 0.0)*World.METRES_PER_UNIT)
 	return [at,sight]
 
+# A unit whose direct fire gains the downhill range/accuracy bonus, standing on a hill.
+func on_high_ground(unit: Dictionary) -> bool:
+	return forces.elevation_weapon(unit) and World.on_hill(unit.position)
+
 # Experience, cover and suppression for the status line, e.g. "Lv1 0 XP · Woods cover · suppressed 24%".
 func combat_status(unit: Dictionary) -> String:
 	var Combat = Forces.Combat
 	var parts: Array[String] = []
+	if on_high_ground(unit): parts.append("High ground")
 	if Combat.has_level(unit):
 		parts.append("Lv%d %d XP" % [Combat.unit_level(unit),roundi(float(unit.xp))])
 	var cover: String = forces.cover_of(unit)
@@ -2365,6 +2376,10 @@ func _sync_units(delta: float) -> void:
 		if view.symbol.modulate != tint: view.symbol.modulate = tint # A Label3D rebuilds on every write.
 		_sync_commander_badge(view,led or forces.is_commander(unit.id))
 		_sync_ammo_badge(view,unit)
+		var high_tag: Label3D = view.get("high_ground")
+		if high_tag != null:
+			var shown: bool = (chosen or ranges_held) and on_high_ground(unit) # Selected or Shift: no clutter on idle hill squads.
+			if high_tag.visible != shown: high_tag.visible = shown
 	for id: String in unit_nodes.keys():
 		if not present.has(id):
 			_free_view(unit_nodes[id])

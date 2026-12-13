@@ -460,6 +460,22 @@ func _elevation_case() -> void:
 	enemy.position = low
 	check(game.hover_text(gun).contains("Elevation:"),"Normal world hover explains elevation")
 	check(not f.field._sight_rays.is_empty() and f.field._sight_generation == Map.generation,"Normal Fronts combat populates current terrain sight rays")
+	# High-ground ring and tag: only while standing on a hill, shown through the normal selection and Shift paths.
+	gun.unarmed = false
+	check(World.on_hill(high) and game.on_high_ground(gun) and not game.on_high_ground(enemy),"High ground follows the hill a direct-fire unit stands on")
+	game.select_unit(gun.id)
+	game.ranges_held = true
+	game.range_rings.sync(true)
+	game._sync_units(0.0)
+	var high_spec: Dictionary = game.range_rings.collect().get(gun.id+":downhill",{})
+	check(high_spec.get("kind","") == "high" and is_equal_approx(high_spec.radius,f.direct_reach(gun)*1.15),"Shift shows the high-ground range ring")
+	check(game.unit_nodes[gun.id].high_ground.visible and game.combat_status(gun).contains("High ground"),"Selected unit shows the HIGH GROUND tag and status")
+	gun.position = Map.point([200,900])
+	game._sync_units(0.0)
+	check(not game.range_rings.collect().has(gun.id+":downhill") and not game.unit_nodes[gun.id].high_ground.visible,"Off the hill: no high-ground ring or tag")
+	gun.position = high
+	game.ranges_held = false
+	game.range_rings.sync(false)
 	var generation_before := Map.generation
 	var saved := Save.snapshot(game)
 	check(Save.restore(game,saved) == "" and Save.VERSION >= 115,"Elevation build saves and restores through normal world state")
