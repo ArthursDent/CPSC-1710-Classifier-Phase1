@@ -23,7 +23,7 @@ const NODES := {
 	"shock":{"name":"Shock Troop Equipment","tier":2,"requires":"machine_gun","cost":90,"effect":"Purchase body armour: 10% less incoming infantry damage."},
 	"raider":{"name":"Raider Training","tier":2,"requires":"machine_gun","cost":90,"effect":"Infantry move 25% faster in woodland and can assault from helicopters."},
 	"grenades":{"name":"Grenade Training","tier":3,"requires":"shock","cost":120,"effect":"Purchase one grenade per soldier: 50 damage, 5 m blast. Resupply required."},
-	"specialist":{"name":"Specialist Weapons","tier":3,"requires":"shock","cost":180,"effect":"Purchase Javelin and Stinger equipment. Resupply required."},
+	"specialist":{"name":"Specialist Weapons","tier":3,"requires":"shock","cost":180,"effect":"Purchase Javelin, Stinger and Jammer equipment. Javelin and Stinger need resupply."},
 	"cqb":{"name":"Close-Quarters Battle","tier":3,"requires":"shock","cost":120,"effect":"Infantry deal +25% damage inside a quarter of rifle range."},
 	"fast_rope":{"name":"Fast-Rope Insertion","tier":3,"requires":"raider","cost":120,"effect":"Unload infantry from a hovering helicopter into woodland."},
 	"airborne_drones":{"name":"Airborne Drone Operations","tier":3,"requires":"raider","cost":180,"effect":"Drone Infantry can launch and recover small drones while aboard a hovering helicopter."},

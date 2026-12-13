@@ -298,6 +298,38 @@ func drone_defense_world() -> void:
 	check(f.shots.any(func(s): return s.get("drone_defense",false) and s.id == defender),"World tick triggers automatic vehicle interception")
 	check(f._enemies.has(target),"World miss consumes cooldown while leaving the drone airborne")
 	check(game.hover_text(f._units[defender]).contains("Active Drone Defense"),"Vehicle hover exposes defense status")
+	# Roof turret (art #18): fitted on researched vehicles, flashes on the attempt and slews toward the drone.
+	game.focus = World.to_metres(at)
+	game.altitude = 100.0
+	game._update_camera()
+	game._sync_units(0.0)
+	var truck_visual = game.unit_nodes[defender].members[0].get_child(0)
+	var turret = truck_visual.hull.find_child("DroneDefenseTurret",true,false)
+	check(turret != null and turret.muzzle.visible,"Researched vehicle carries a drone-defense turret that flashes on the attempt")
+	if turret != null:
+		for i in 30: game._sync_units(0.05)
+		var aim: Vector3 = turret.muzzle.global_position-turret.pitch_node.global_position
+		var toward: Vector3 = game.ground(f._enemies[target].position,game.DRONE_HEIGHT)-turret.pitch_node.global_position
+		check(aim.normalized().dot(toward.normalized()) > 0.95,"Drone-defense turret aims at the engaged drone: %.2f" % aim.normalized().dot(toward.normalized()))
+		check(not turret.muzzle.visible,"Turret flash ends after the shot")
+	f.research.blue.completed.erase("drone_defense")
+	var plain: String = f.add_product("cargo_truck",at+Vector2(0,30))
+	game._sync_units(0.0)
+	check(game.unit_nodes[plain].members[0].get_child(0).hull.find_child("DroneDefenseTurret",true,false) == null,"Vehicles without the research carry no turret")
+	f._units.erase(plain) # Keep the later RNG/replay checks to the single defender.
+	f.research.blue.completed.drone_defense = true
+	# Ammunition cache crates (art #22): aboard while the spare reload is carried, hidden once it is used.
+	var cached: String = f.add_product("technical",at+Vector2(0,30))
+	f._units[cached].spare_reloads = 1
+	game.focus = World.to_metres(f._units[cached].position)
+	game._update_camera()
+	game._sync_units(0.0)
+	var crates = game.unit_nodes[cached].members[0].get_child(0).hull.get_node_or_null("AmmoCacheCrates")
+	check(crates != null and crates.visible,"Vehicle carrying a spare reload shows ammunition cache crates")
+	f._units[cached].spare_reloads = 0
+	game._sync_units(0.0)
+	check(crates != null and not crates.visible,"Crates disappear once the spare reload is used")
+	f._units.erase(cached)
 	if "render" in OS.get_cmdline_user_args():
 		game.focus = World.to_metres(at+Vector2(1,0))
 		game.altitude = 100.0

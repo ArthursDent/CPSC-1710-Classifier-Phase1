@@ -365,5 +365,80 @@ class ComparisonTests(unittest.TestCase):
         self.assertGreater(crop_b[0] - crop_a[0], (full_b[0] - full_a[0]) * 1.45)
 
 
+class StructuredOrderTests(unittest.TestCase):
+    def fixture(self):
+        import structured_orders as structured
+        row = record()
+        row['observation']['map_bounds'] = [0, 0, 300, 200]
+        row['orders'] = [{'type': 'attack_objective', 'units': ['R-1'],
+                          'target': 'enemy_base', 'route': 'north'}]
+        row['available_actions'] = {'orders': [
+            {'type': 'attack_objective', 'units': ['R-1'], 'targets': ['enemy_base']},
+            {'type': 'scout_area', 'units': ['R-1'], 'targets': ['home']}],
+            'position_targets': {'types': list(structured.TYPES), 'bounds': [0, 0, 300, 200]}}
+        vocab = {'unit_product': ['infantry'], 'unit_role': ['combat'],
+                 'target_kind': ['enemy_base', 'home', 'point'],
+                 **{key: [None] for key in structured.FIELDS}}
+        vocab['route'].append('north')
+        return structured, row, vocab
+
+    def test_structured_inputs_exclude_current_orders_and_entity_id_spelling(self):
+        import copy
+        import numpy as np
+        structured, row, vocab = self.fixture()
+        previous = {'orders': row['orders']}
+        before = structured.input_features(row, previous, vocab)
+        changed = copy.deepcopy(row)
+        changed['orders'] = [{'type': 'secret', 'target': 'hidden_truth'}]
+        changed['provider'] = {'model': 'different_model'}
+        changed['evaluation'] = {'winner': 'hidden_truth'}
+        after = structured.input_features(changed, previous, vocab)
+        for key in ('u', 't', 'legal'):
+            np.testing.assert_array_equal(before[key], after[key])
+        renamed = json.loads(json.dumps(row).replace('R-1', 'arbitrary-new-identifier'))
+        renamed_previous = json.loads(json.dumps(previous).replace('R-1', 'arbitrary-new-identifier'))
+        after = structured.input_features(renamed, renamed_previous, vocab)
+        for key in ('u', 't', 'legal'):
+            np.testing.assert_array_equal(before[key], after[key])
+
+    def test_structured_target_candidates_obey_unit_action_offer_pairs(self):
+        structured, row, vocab = self.fixture()
+        features = structured.input_features(row, {'orders': []}, vocab)
+        home = features['targets'].index('home')
+        enemy = features['targets'].index('enemy_base')
+        self.assertTrue(features['legal'][0, 0, home])
+        self.assertFalse(features['legal'][0, 1, home])
+        self.assertTrue(features['legal'][0, 1, enemy])
+        row['orders'][0]['target'] = 'point:nan,0'
+        self.assertEqual(structured.labels(row, features, vocab)['y'][0], -1)
+
+    def test_structured_metrics_penalize_wrong_targets_parameters_and_coordinates(self):
+        import copy
+        structured, row, vocab = self.fixture()
+        features = structured.input_features(row, {'orders': []}, vocab)
+        lab = structured.labels(row, features, vocab)
+        item = {**features, **lab, 'run': 'r', 'group': 'g', 'model': 'm', 'side': 'red', 'decision': 12}
+        pred = copy.deepcopy(lab)
+        report, _ = structured.metrics([item], [pred])
+        self.assertEqual(report['full']['F1'], 1)
+        pred['y'][0] = features['targets'].index('home')
+        report, _ = structured.metrics([item], [pred])
+        self.assertEqual(report['action']['F1'], 1)
+        self.assertEqual(report['target']['F1'], 0)
+        pred = copy.deepcopy(lab)
+        pred['p'][0, 0] = 0
+        report, _ = structured.metrics([item], [pred])
+        self.assertEqual(report['target']['F1'], 1)
+        self.assertEqual(report['full']['F1'], 0)
+        row['orders'][0]['target'] = 'point:100,100'
+        lab = structured.labels(row, features, vocab)
+        item.update(lab)
+        pred = copy.deepcopy(lab)
+        pred['c'][0, 0] += .5  # 150 map units; beyond the fixed 50-unit tolerance.
+        report, _ = structured.metrics([item], [pred])
+        self.assertEqual(report['target']['F1'], 0)
+        self.assertAlmostEqual(report['point_mean_error_map_units_given_true_action'], 150, places=4)
+
+
 if __name__ == "__main__":
     unittest.main()

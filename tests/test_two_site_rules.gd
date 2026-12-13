@@ -95,10 +95,14 @@ func ridge_pass_case() -> void:
 		check(flat,"Flat usable construction pad at "+side+" outpost")
 	check(absf(flank_distances[0]-flank_distances[1]) < 1.0,"Both flanks have equal hub-to-objective travel distances")
 	check(info.outpost_hills.size() == 2,"Both outposts have a northern hill")
+	check(info.hills_m.size() >= 17 and info.woods_m.size() >= 14,"Ridge Pass has additional rolling hills and woodland patches")
+	var west_yard: Dictionary = definition.placement.map_edit_20261126.export_hubs[0]
+	check(Map.point([west_yard.extent_m[0],1750]).x < 15.0,"Blue Export Hub clearing is at the far west map edge")
 	for hill: Dictionary in info.outpost_hills:
 		var side: String = str(hill.role).get_slice("_",0)
 		var outpost := Map.site_anchor(side+"_north")
 		var crest := Map.point(hill.center_m)
+		check(is_equal_approx((outpost.y-crest.y)*Map.METRES_PER_UNIT,1170.0),"Outpost hill is three times farther north")
 		check(crest.y < outpost.y and Map.height_at(crest*Map.METRES_PER_UNIT) > pad_height+20.0 and World.on_hill(crest),"Northern outpost crest provides usable high ground for "+side)
 		check(ridge_route_legal(outpost,crest,World.route(outpost,crest,"rifle",field),"rifle"),"Infantry can reach "+side+" northern hill crest")
 	Map.configure(true,true)

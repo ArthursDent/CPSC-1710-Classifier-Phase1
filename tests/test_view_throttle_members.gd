@@ -71,6 +71,9 @@ func run() -> void:
 	await watch("move",id,300)
 	# Dig in, then move out.
 	unit = f._units[id]
+	for i in 3600: # Sheet infantry pace needs ~20 s for this move; dig in only once stopped.
+		if unit.destination == null: break
+		await frame()
 	check(f.dig_in(id),"the company can dig in after stopping")
 	await watch("digging",id,200)
 	f.submit_move(id,unit.position+Vector2(90,-30))

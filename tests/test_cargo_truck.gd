@@ -161,12 +161,12 @@ func _world_slice5() -> void:
 	check(truck.get("home_site_id", "") == "blue_north", "Cargo Truck home_site_id stays fixed on producing site")
 	f.set_hauling(truck_id, false)
 
-	# Verify 3D model, CT_Wheel* nodes, CT_Cargo hidden initially, and Fuel charged to blue_north.
+	# Verify 3D model (wheels merged into the hull since the PBR upgrade), CT_Cargo hidden initially, and Fuel charged to blue_north.
 	game._sync_units(0.0)
 	check(game.unit_nodes.has(truck_id), "Cargo Truck has a 3D world view")
 	var visual: VehicleVisual = game.unit_nodes[truck_id].members[0].get_child(0)
-	check(visual.wheels.size() == 6 and is_equal_approx(visual.wheel_radius, 0.55) and visual.cargo_node != null,
-		"Cargo Truck visual wired with 6 CT_Wheel nodes (r=0.55) and CT_Cargo pivot")
+	check(visual.wheels.is_empty() and visual.cargo_node != null,
+		"Cargo Truck visual uses the merged hull and keeps the CT_Cargo pivot")
 	check(not visual.cargo_node.visible, "Empty Cargo Truck hides CT_Cargo pivot")
 
 	var fuel_before := float(f.site_fuel["blue_north"].seconds)

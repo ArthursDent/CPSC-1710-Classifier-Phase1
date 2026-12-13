@@ -30,6 +30,9 @@ const VehicleModels = preload("res://world/vehicle_models.gd")
 const AircraftModels = preload("res://world/aircraft_models.gd")
 const AircraftVisual = preload("res://world/aircraft_visual.gd")
 const VehicleVisual = preload("res://world/vehicle_visual.gd")
+const DroneDefenseTurret = preload("res://world/drone_defense_turret.gd")
+const AmmoCacheCrates = preload("res://world/ammo_cache_crates.gd")
+const ScoutLaunchBox = preload("res://world/scout_launch_box.gd")
 const Scenery = preload("res://world/scenery.gd")
 const DroneVisual = preload("res://prototype3d/drone_visual.gd")
 const BuildingVisual = preload("res://prototype3d/building_visual.gd")
@@ -1533,9 +1536,7 @@ func _make_member(kind: String, index: int, hostile := false, variant := "") -> 
 			visual.cadence = view_rng.randf_range(0.93,1.07)
 			member.add_child(visual)
 		"technical", "armored_car":
-			if variant == "mobile_radar":
-				member.add_child(VehicleModels.build("ew_vehicle",hostile)) # Existing radar-dish vehicle art.
-			elif VehicleModels.VARIANTS.has(variant) or (hostile and kind == "armored_car"):
+			if VehicleModels.VARIANTS.has(variant) or (hostile and kind == "armored_car"):
 				member.add_child(VehicleModels.build(variant,hostile))
 			else:
 				member.add_child(TechnicalVisual.new(variant if variant != "" else "technical",hostile))
@@ -1806,7 +1807,10 @@ func _still(view: Dictionary, unit: Dictionary, delta: float) -> bool:
 		view.erase("still")
 		return false
 	var signature := [unit.position,unit.get("watch_direction"),unit.get("aim"),unit.get("volleys",0),unit.get("hp"),
-		float(unit.get("reload",0.0)) > 0.000001,unit.get("gun_deployment",0.0),unit.get("landed",false),altitude < MODEL_CUTOFF]
+		float(unit.get("reload",0.0)) > 0.000001,unit.get("gun_deployment",0.0),unit.get("landed",false),altitude < MODEL_CUTOFF,unit.get("drones",{}).size(),unit.get("cargo",[]).size()]
+	if float(unit.get("drone_defense_cooldown",0.0)) > 0.0: # Keep the drone-defense turret slewing and flashing.
+		view.erase("still")
+		return false
 	if view.get("still") != signature:
 		view["still"] = signature
 		view["still_for"] = 0.0
@@ -2005,12 +2009,17 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			visual.pace = pace
 			visual.kneeling = kneeling
 			visual.update_motion(walking,member.visible,0 if unit.kind == "mortar" else volleys,delta)
-		elif visual is TechnicalVisual and visual.player != null:
-			visual.update_motion(at+offset,member.visible,volleys,aim,delta)
+		elif visual is TechnicalVisual:
+			if visual.player != null: visual.update_motion(at+offset,member.visible,volleys,aim,delta)
+			_drone_defense_turret(visual,unit,false,delta)
+			_ammo_cache_crates(visual,unit,false)
 		elif visual is VehicleVisual:
 			if unit.has("artillery"): visual.set_gun_deployment(float(unit.get("gun_deployment",0.0)))
 			if unit.get("cargo_truck",false): visual.set_cargo_visible(not unit.get("freight",{}).is_empty())
 			visual.update_motion(at+offset,member.visible,volleys,aim,delta)
+			_drone_defense_turret(visual,unit,true,delta)
+			_ammo_cache_crates(visual,unit,true)
+			_scout_launch_box(visual,unit,delta)
 		elif visual is DroneVisual:
 			member.position.y += DRONE_HEIGHT
 			if unit.get("jammer_dropped",false): visual.release("jammer_mount")
@@ -2020,6 +2029,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		elif visual is AircraftVisual:
 			if flying: member.position.y += DRONE_HEIGHT
 			visual.set_upgrades(forces.technology(unit,"jet_payload"),forces.technology(unit,"jet_survivability"),forces.technology(unit,"helicopter_ew"))
+			if unit.get("variant","") == "chinook": visual.set_sling(_sling_variant(unit),flying)
 			visual.animate(delta,flying)
 	view["yawed"] = true
 	view.ring.position.y = DRONE_HEIGHT if flying else 0.15
@@ -2030,6 +2040,41 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		if marker.visible:
 			var next_text := "▼ SUPPRESSED %d%%" % maxi(1,roundi(meter/5.0)*5)
 			if marker.text != next_text: marker.text = next_text
+
+# Active Drone Defense roof turret (planning/tech-tree-art.md #18), fitted once the faction has the research.
+# Towed artillery also shoots drones under the rules but has no roof to carry it.
+func _drone_defense_turret(visual: Node3D, unit: Dictionary, front_minus_z: bool, delta: float) -> void:
+	if visual.hull == null or unit.has("artillery") or unit.get("helicopter",false) or not Forces.AntiAir.drone_defense_enabled(unit,forces): return
+	var turret: Node3D = visual.hull.find_child("DroneDefenseTurret",true,false)
+	if turret == null:
+		var gun_turret: Node3D = visual.turret if visual is VehicleVisual and visual.spin_speed == 0.0 else null
+		turret = DroneDefenseTurret.mount(visual.hull,front_minus_z,gun_turret,visual.slides[0] if visual is VehicleVisual and not visual.slides.is_empty() else null)
+	var shot := {}
+	if float(unit.get("drone_defense_cooldown",0.0)) > 0.0:
+		for candidate: Dictionary in forces.shots:
+			if candidate.get("drone_defense",false) and candidate.id == unit.id: shot = candidate
+	turret.update(shot,null if shot.is_empty() else ground(shot.to,DRONE_HEIGHT),delta)
+
+# Vehicle Ammunition Cache crates (planning/tech-tree-art.md #22): shown while the spare reload is still aboard.
+func _ammo_cache_crates(visual: Node3D, unit: Dictionary, front_minus_z: bool) -> void:
+	if visual.hull == null: return
+	var crates: Node3D = visual.hull.get_node_or_null("AmmoCacheCrates")
+	var carried := int(unit.get("spare_reloads",0)) > 0
+	if crates == null and carried: crates = AmmoCacheCrates.mount(visual.hull,front_minus_z,visual.turret)
+	if crates != null: crates.visible = carried
+
+# Bradley/Abrams Scout Drone launch box (planning/tech-tree-art.md #21): lid open while the ISR drone is up.
+func _scout_launch_box(visual: Node3D, unit: Dictionary, delta: float) -> void:
+	if visual.turret == null or unit.get("variant","") not in forces.SCOUT_DRONE_VEHICLES or not forces.technology(unit,"vehicle_scout"): return
+	var box: Node3D = visual.turret.get_node_or_null("ScoutLaunchBox")
+	if box == null: box = ScoutLaunchBox.mount(visual.turret,true,visual.slides[0] if not visual.slides.is_empty() else null)
+	box.update(unit.get("drones",{}).has("isr"),delta)
+
+# Chinook Vehicle Transport (planning/tech-tree-art.md #19): variant of the carried vehicle formation, or "".
+func _sling_variant(unit: Dictionary) -> String:
+	for passenger: Dictionary in unit.get("cargo",[]):
+		if Forces.is_vehicle_payload(passenger): return passenger.variant
+	return ""
 
 # Drone research shown on the airframe (planning/tech-tree-art.md #11-15).
 func _drone_addons(unit: Dictionary) -> Array:

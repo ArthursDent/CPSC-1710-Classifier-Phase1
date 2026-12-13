@@ -24,4 +24,5 @@
   - `heavy_howitzer.glb` ← `M777.fbx` + `M777.png`
   - `breacher.glb` / `breacher_lod1.glb` ← `Leopard.fbx` hull kitbashed with mine plow + `Leopard.png`
   - `bulldozer.glb` / `bulldozer_lod1.glb` ← `Armoured vehicle.fbx` hull kitbashed with combat dozer blade + `Armoured_vehicle.png`
+  - `mobile_radar.glb` / `mobile_radar_lod1.glb` ← `Truck.fbx` chassis (tent removed) kitbashed with shelter, generator, jacks and a turning planar-array head (`MR_Turret`) + `Truck.png`; rebuild with `art_source/vehicles/mobile_radar_build.py` (2026-12-12)
 - **Processing:** Converted in Blender 5.3 (`outputs/military_pack_work/convert_pack.py` + `gen_pbr_maps.py`): ≤ 4k tris LOD0, ≤ 1.3k tris LOD1, merged hull/wheel surfaces, 2K Albedo + derived Normal + ORM maps.

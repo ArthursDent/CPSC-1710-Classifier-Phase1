@@ -133,7 +133,7 @@ func _play(name: String, limit: float, record := true) -> Dictionary:
 
 func _personalities() -> void:
 	# Rush: early infantry waves, extra Miners, no works, trade or heavy units.
-	var rush := _play("rush",200.0)
+	var rush := _play("rush",300.0) # At workbook infantry pace the first wave reaches the base ~200 s; the second leaves ~240 s.
 	var orders := _orders_of(rush.folder)
 	var attacks := orders.filter(func(o): return o.order.type == "attack_objective")
 	var products := {}

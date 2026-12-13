@@ -25,6 +25,7 @@ var wheels: Array[Node3D] = [] # Roll about x.
 var wheel_radius := 0.7
 var cargo_node: Node3D
 var traverse_speed := 3.0 # Radians per second.
+var spin_speed := 0.0 # Radians per second; a non-zero value spins the turret (radar) instead of aiming it.
 var recoil_distance := 0.5
 var previous_position: Variant = null
 var last_shot_count := 0
@@ -88,7 +89,9 @@ func update_motion(at: Vector2, alive: bool, shot_count: int, aim_world: Variant
 		hull.rotation.z = lerpf(hull.rotation.z,sin(travelled*2.4)*0.012 if moving else 0.0,blend)
 		hull.rotation.x = lerpf(hull.rotation.x,sin(travelled*1.7)*0.008 if moving else 0.0,blend)
 	var fired := alive and shot_count > last_shot_count
-	if turret != null:
+	if turret != null and spin_speed != 0.0:
+		if alive: turret.rotation.y = wrapf(turret.rotation.y+spin_speed*dt,-PI,PI)
+	elif turret != null:
 		var desired := 0.0
 		if aim_world is Vector3:
 			var aim: Vector3 = turret.get_parent().to_local(aim_world)-turret.position

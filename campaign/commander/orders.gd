@@ -1239,6 +1239,11 @@ func _work(id: String, order: Dictionary, observation: Dictionary, side: Diction
 		return "No economy"
 	var site := site_of(order.site,observation)
 	var point: Vector2 = site.position
+	if forces.built_at(point) == order.work: # Finished after the (staged) observation: nothing left to build.
+		orders[id] = {"id":id,"type":"build_work","units":[],"target":"site:"+site.id,"site":site.id,"work":order.work,"point":point,
+			"status":"accepted","issued":time,"ended":-1.0,"reason":"","cost":0.0}
+		_end(id,"completed","already built",time)
+		return ""
 	var cost := 0.0
 	if site.state == "empty":
 		var blocked: String = forces.work_error(order.work,point,faction)

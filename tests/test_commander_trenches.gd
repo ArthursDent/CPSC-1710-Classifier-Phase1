@@ -33,6 +33,9 @@ func exercise(c, side: String) -> void:
 	book.track(c.forces,5.0)
 	check(c.forces.built_at(site.position) == "trench","Trench completes for "+side)
 	check(book.orders.has(record.order) and book.orders[record.order].status == "completed","Completion tracked for "+side)
+	var paid: float = bank.gold
+	var stale := book.execute({"type":"build_work","units":[id],"work":"trench","site":site.id},seen,c.forces,5.5,{"economy":bank})
+	check(stale.status == "accepted" and book.orders[stale.order].status == "completed" and bank.gold == paid,"Order from a stale view of a now-finished trench completes unpaid for "+side+": "+str(stale))
 	var bad := book.execute({"type":"build_work","units":[id],"work":"trench","site":"unknown"},seen,c.forces,6.0,{"economy":bank})
 	check(bad.status == "rejected","Unknown trench site rejected for "+side)
 

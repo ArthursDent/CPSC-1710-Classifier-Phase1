@@ -4,6 +4,8 @@ extends SceneTree
 # recoil and flash on a shot, and wheels roll with distance travelled.
 const VehicleModels = preload("res://world/vehicle_models.gd")
 const TechnicalVisual = preload("res://prototype3d/technical_visual.gd")
+const DroneDefenseTurret = preload("res://world/drone_defense_turret.gd")
+const AmmoCacheCrates = preload("res://world/ammo_cache_crates.gd")
 var failures := 0
 
 func check(ok: bool, message: String) -> void:
@@ -35,7 +37,7 @@ func _run() -> void:
 		var same_team := VehicleModels.build(variant)
 		check(model.hull.get_node("TeamMarking").material_override == same_team.hull.get_node("TeamMarking").material_override,"Team material cached for "+variant)
 		same_team.free()
-		if model.turret != null:
+		if model.turret != null and model.spin_speed == 0.0:
 			model.position = Vector3(15,0,-12)
 			model.rotation.y = 0.73
 			var shot := 0
@@ -81,6 +83,31 @@ func _run() -> void:
 	var dist_stopped: float = miner.travelled
 	miner.update_motion(Vector2(3,0),true,0,null,0.1)
 	check(miner.travelled == dist_stopped,"Distance stops with the truck")
+
+	# Mobile Radar: the head spins continuously without aiming and stops when the vehicle is destroyed.
+	var radar = VehicleModels.build("mobile_radar")
+	root.add_child(radar)
+	check(radar.turret != null and radar.turret.name == "MR_Turret" and radar.muzzle == null,"Mobile Radar has a turning head and no gun")
+	radar.update_motion(Vector2.ZERO,true,0,Vector3(30,0,0),0.5)
+	var spun: float = radar.turret.rotation.y
+	check(absf(spun-0.8) < 0.01,"Radar head spins at its own rate, ignoring the aim point: %.2f" % spun)
+	radar.update_motion(Vector2.ZERO,false,0,null,0.5)
+	check(radar.turret.rotation.y == spun,"Destroyed radar head stops turning")
+	check(radar.turret.global_position.y > 2.5,"Radar head sits above the truck bed")
+	radar.free()
+
+	# Active Drone Defense turret (art #18): rides a main gun turret's roof and aims up at a drone.
+	var ifv = VehicleModels.build("bradley")
+	root.add_child(ifv)
+	var dd = DroneDefenseTurret.mount(ifv.hull,true,ifv.turret,ifv.slides[0])
+	check(dd.get_parent() == ifv.turret and dd.global_position.y > 2.0,"Drone-defense turret sits on the Bradley's turret roof")
+	var drone_at: Vector3 = dd.global_position+Vector3(-30,40,10)
+	for i in 40: dd.update({"id":"x"},drone_at,0.05)
+	var barrel_dir: Vector3 = (dd.muzzle.global_position-dd.pitch_node.global_position).normalized()
+	check(barrel_dir.dot((drone_at-dd.pitch_node.global_position).normalized()) > 0.98,"Drone-defense gun aims at the drone")
+	var crates = AmmoCacheCrates.mount(ifv.hull,true,ifv.turret)
+	check(crates.position.z > 0.5 and crates.position.y > 0.8 and crates.position.y < 2.0,"Ammo cache crates sit on the Bradley's rear deck: z %.2f y %.2f" % [crates.position.z,crates.position.y])
+	ifv.free()
 
 	# A howitzer has no turret but still recoils.
 	var gun = VehicleModels.build("heavy_howitzer")
@@ -178,6 +205,9 @@ func test_batches() -> void:
 	var loaded_mesh = VehicleModels.Visual.Batches.prepare(truck,true)[0]
 	check(loaded_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() > empty_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size(),"Loaded truck batch includes freight; empty truck does not")
 	truck.free()
+	var radar = VehicleModels.build("mobile_radar")
+	check(VehicleModels.Visual.Batches.prepare(radar,false).size() == 2 and VehicleModels.Visual.Batches.meshes.has("mobile_radarfalse_lod1"),"Mobile Radar batches hull + spinning head at LOD0 and LOD1")
+	radar.free()
 	check(vehicles.all(func(v): return v.batched and not v.get_node("VehicleBody").visible),"Far vehicles hide original part meshes")
 	var tank = vehicles[0]
 	tank.update_motion(Vector2.ZERO,true,0,null,0.0)

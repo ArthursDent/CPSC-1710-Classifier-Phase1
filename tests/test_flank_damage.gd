@@ -23,6 +23,7 @@ func volley(f: Forces, shooter: Dictionary, target: Dictionary, from: Vector2, a
 	f.rounds.clear()
 	for i in 20: # Same dice for every direction.
 		f.combat_rng.seed = i
+		shooter.basic_ammo = shooter.basic_ammo_max.duplicate() # Measure damage, not the basic load running dry.
 		if area: f._fire_area(shooter,target.position)
 		else: f._fire(shooter,target,"blue",1.0)
 	for flying: Dictionary in f.rounds:

@@ -678,7 +678,7 @@ func set_training_factor(id: String, factor: float) -> bool:
 	building["training_factor"] = factor
 	return true
 
-# Infantry kits (Javelin, SA-7, Jammer): one per squad, recruited with it or fitted near a Barracks.
+# Infantry kits (Javelin, SA-7, Jammer): one per squad, recruited with it or fitted near a Barracks; all need Specialist Weapons research.
 static func kit_cost(kit: String) -> float:
 	if kit == "jammer": return float(Data.SETTINGS.jammer_cost)
 	return float((Data.JAVELIN_UPGRADE if kit == "javelin" else Data.SA7_UPGRADE).cost)
@@ -691,7 +691,7 @@ static func kit_munitions(kit: String) -> int:
 	return 1 if kit == "sa7" else 0
 
 func kit_queue_error(kit: String, id: String, gold: float, stockpiles: Dictionary = {}, population: float = INF) -> String:
-	if research != null and kit in ["javelin","sa7"] and not research.has("specialist"): return "Research Specialist Weapons"
+	if research != null and kit in ["javelin","sa7","jammer"] and not research.has("specialist"): return "Research Specialist Weapons"
 	var building: Dictionary = buildings.get(id,{})
 	if building.is_empty() or building.kind != "barracks":
 		return "Wrong building"
@@ -906,7 +906,7 @@ func _foundry_ready(building: Dictionary, recipe: Dictionary, economy) -> bool:
 		return int(Hauling.stored(building,good) if hauled and good != "fuel" else economy.stockpiles.get(good,0)) >= int(recipe[good]))
 
 func kit_training_error(kit: String, unit_id: String, forces, gold: float, stockpiles: Dictionary = {}) -> String:
-	if research != null and kit in ["javelin","sa7"] and not research.has("specialist"): return "Research Specialist Weapons"
+	if research != null and kit in ["javelin","sa7","jammer"] and not research.has("specialist"): return "Research Specialist Weapons"
 	var unit: Dictionary = forces.controlled_units().get(unit_id,{})
 	var label: String = forces.KITS[kit]
 	if unit.has("equipment_order"): return "Equipment training in progress"

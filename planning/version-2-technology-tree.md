@@ -145,7 +145,7 @@ Proposed gate behavior: a project's tier threshold and prerequisite technologies
 - Right-click the landed Chinook with the vehicle selected to board. Normal flight carries its complete state; land, then use Unload or the vehicle's cargo card. Raider/Fast-Rope never permit airborne vehicle unloading. Drop positions use the vehicle's passability and avoid walls within about 83 m; an unload with no legal position keeps the vehicle aboard. A crash uses the existing 50% HP spill rule; if no nearby passable vehicle position exists, the cargo is lost. The payload UI reads 1/1 and vehicle cargo never enters infantry rope state. Global Settings row 111 holds the provisional cost. Eligibility, formation-sized payload and this capacity replacement require playtesting.
 - Existing Chinook/vehicle models are reused without adding transport art or animations; the other session owns art creation and integration. Scripted commanders do not research or plan vehicle airlifts yet.
 - Switching between infantry and vehicle projects retains progress. Both factions' active project, progress and completion use the existing research save state; vehicle payloads, scout/operator links, flight state, defense cooldowns and combat RNG round-trip with the world. Save v129, no migration.
-- Mobile Radar follows Active Drone Defense: provisional Tier 3 / 120 RP and 1,500 combat score. Research unlocks a separate vehicle at Vehicle Factory Level 2 (150g, one Steel from the factory store, 30 s, two personnel; one vehicle, 100 HP). It is unarmed and uses the existing EW vehicle model provisionally, with a dedicated radar production icon and held-Shift detection-range ring. No new art assets. Both factions use the same rules.
+- Mobile Radar follows Active Drone Defense: provisional Tier 3 / 120 RP and 1,500 combat score. Research unlocks a separate vehicle at Vehicle Factory Level 2 (150g, one Steel from the factory store, 30 s, two personnel; one vehicle, 100 HP). It is unarmed and has its own truck model with a turning radar head (2026-12-12, art #16), with a dedicated radar production icon and held-Shift detection-range ring. No new art assets. Both factions use the same rules.
 - Radar operates while moving or stopped. Airborne manned aircraft and UAVs are shared faction contacts within 2.5x the radar vehicle's normal sight (baseline about 1,042 m). Radar ignores smoke, terrain and ground sight blockers; parked aircraft and ground units retain ordinary sight rules. Hills do not multiply radar range. Destroyed radars stop sensing.
 - Each hostile mortar/105/155 mm HE or smoke salvo within radar range creates or refreshes a 30 s report at the exact firing position. Reports do not reveal a ground-unit contact, follow a moved gun, or automatically target it. The player can use normal ground bombardment on the marked position. Purple world rings and minimap markers show only the player faction's reports; the world label identifies radar and counts down. Reports persist after a radar is lost until expiry. No false reports, detection delay or radar countermeasures in this provisional slice.
 - Workbook: Vehicle Information Sheet rows 92–94 hold the new vehicle; Global Settings rows 122–124 hold RP cost, sight multiplier and report lifetime. All existing cells/styles are preserved. World saves are v131, development-only, no migration; research progress, queued/deployed radars and both factions' report positions/lifetimes are saved.
@@ -154,6 +154,10 @@ Proposed gate behavior: a project's tier threshold and prerequisite technologies
 ## Aircraft transport research (2026-12-12, user decision: gate for now)
 
 Provisional chain in the Aircraft tab: **Airstrip** (Tier 1, 60 RP) → **C-130 Transport** (Tier 2, 90 RP) → **Paratroopers** (Tier 3, 120 RP). Airstrip research is required to build an Airstrip, C-130 research to queue a C-130, and Paratroopers to order a paradrop: forces rule, commander observation (`paradrop` is false until researched) and the transport button (which unloads a landed C-130 instead). The combined-arms start grants all research, so its pre-loaded C-130s still drop. Global Settings rows 132–134; save v149. Tiers and costs are placeholders.
+
+## Infantry Jammer gating (2026-12-12, user decision)
+
+The infantry Jammer kit belongs under **Specialist Weapons** with no node of its own: recruiting a Jammer squad at a Barracks or fitting one in the field returns "Research Specialist Weapons" until it is researched, the same as Javelin and SA-7. Cost, timers, the one-kit rule and the on/off switch are unchanged. Starts that grant all research are unaffected. Covered by `test_training`.
 
 ## Open design decisions
 
@@ -189,7 +193,6 @@ Provisional chain in the Aircraft tab: **Airstrip** (Tier 1, 60 RP) → **C-130 
 - How machine-gun and close-quarters damage bonuses combine, and which attacks receive the close-quarters bonus.
 - Raider movement benefit, helicopter compatibility and drone operation details.
 - Sniper reveal duration versus ongoing enemy vision, and interactions with other equipment.
-- Whether the jammer named in the original diagram receives its own research node or belongs under Specialist Weapons. Only Javelin and Stinger unlocks have been agreed there.
 - Other military branches and shared technology prerequisites.
 
 ## Next design action

@@ -193,6 +193,42 @@ func _run() -> void:
 	check(game.forces.submit_move(dozer,manual_goal),"Bulldozer accepts a new manual order")
 	game._advance_build_queues()
 	check(builder.destination == manual_goal,"Automatic building exit preserves a newer manual move")
+	# An attack through the world control approaches a shared observed target.
+	forces._units.clear()
+	forces._enemies.clear()
+	forces.rounds.clear()
+	production.buildings.clear()
+	forces.set_world_buildings({})
+	var start := open_point(Vector2(300,270))
+	var attacker: String = forces.add_product("technical",start)
+	var hunter: Dictionary = forces._units[attacker]
+	var target_id: String = forces.add_enemy_product("technical",start+Vector2(80,0))
+	var mark: Dictionary = forces._enemies[target_id]
+	mark.unarmed = true
+	mark.hp = 100000.0
+	mark.max_hp = mark.hp
+	hunter.sight = 1000.0
+	forces._update_observations()
+	game.select_unit(attacker)
+	look_at(mark.position,900.0)
+	check(game.attack_at_screen(game.screen_position(mark.position)),"World attack control accepts target beyond weapon range")
+	check(hunter.destination != null and hunter.focus == target_id,"Attack creates a route while retaining its target")
+	for i in 1800:
+		forces.step(1.0/30.0)
+		if hunter.get("volleys",0) > 0: break
+	check(hunter.position.distance_to(start) > 5.0 and hunter.get("volleys",0) > 0 and hunter.destination == null,"Attack advances into range and stops to fire: at=%s target=%s dest=%s volleys=%s reach=%s" % [hunter.position,mark.position,hunter.destination,hunter.get("volleys",0),forces.direct_reach(hunter,mark.position)])
+	mark.position += Vector2(40,0)
+	forces._update_observations()
+	forces.step(1.0/30.0)
+	check(hunter.destination != null,"Attack follows a target that leaves weapon range")
+	check(game.save_game("user://test_attack_chase.dat") and game.load_game("user://test_attack_chase.dat"),"Active attack approach survives normal save/load")
+	forces = game.forces
+	hunter = forces._units[attacker]
+	check(hunter.get("focus","") == target_id and hunter.destination != null,"Restored attack keeps target and route")
+	check(forces.submit_move(attacker,start),"Manual move replaces attack approach")
+	forces.step(1.0/30.0)
+	check(not hunter.has("focus") and hunter.destination == start,"Attack pursuit does not overwrite a newer move")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_attack_chase.dat"))
 
 	game.free()
 	current_scene = null

@@ -39,7 +39,7 @@ Blue economic hub — Blue outpost — Neutral objective — Red outpost — Red
   northern mountain and clear of trench channels and construction pads.
 
 Orientation, dimensions, exact ridge geometry and approach widths are implementation
-choices. Each outpost hill rises about 42 m, with its crest about 390 m north of
+choices. Each outpost hill rises about 42 m, with its crest about 1,170 m north of
 the outpost. The central northern mountain rises about 230 m.
 
 ## Confirmed gameplay and implementation choices
@@ -64,7 +64,7 @@ This separate scenario has independent terrain data and identity. Existing Front
 and immutable experiment sources remain intact. Rendering, movement, sight and
 minimap use the shared authoritative terrain kernel. Player control, enemy commander,
 neutral capture/contesting and scenario-aware save/load are integrated. Development
-save version is **151**; old saves are not migrated.
+save version is **152**; old saves are not migrated.
 
 Acceptance checks:
 
@@ -91,3 +91,33 @@ export were not run for this map. Human terrain and economy balance playtest is 
 
 Terrain can be regenerated with `node tools/generate_ridge_pass.js`. Export filters
 include the independent terrain files, and export source hashes include JSON/bin.
+
+2026-12-12 terrain/playability follow-up: both outpost hills moved three times
+farther north (390 → 1,170 m from their outposts), with eight additional hills
+(17 total) and eight additional woodland polygons (14 total, plus inherited rear
+woods). Flat build pads and main approach lanes remain usable. The authored Blue
+Export Hub clearing/link now matches the playable building at the far west edge;
+the Red equivalent stays mirrored at the east edge. The building already spawned
+at that edge; the obsolete forward clearing/link was the part that needed moving.
+Terrain grid, map definition and generator agree. Inspected normal-entry renders:
+`outputs/ridge-pass-polish-20261212/` (overview, both hills, west Export Hub,
+vehicle explosion and lingering smoke).
+
+The same follow-up makes explicit attack targets drive movement into weapon range,
+stop on firing, and resume pursuit when an observed target moves away. New Move
+and Recover Guns orders override pursuit; active target/route survives save/load.
+Destroyed ground vehicles emit an observed-only explosion, flash, scorch and
+lasting smoke through the shared batched effects renderer. Cosmetic events expire
+and do not replay during repeated view syncs. Infantry and aircraft retain their
+existing weapon rules; artillery approaches and lays its guns for the explicit attack.
+
+Focused verification: 14 unique suites pass across the map/combat batches:
+`test_two_site_rules`, `test_two_site_fronts`, `test_world_save`,
+`test_world_armor_artillery`, `test_anti_air`, `test_movement`,
+`test_battlefield_feedback`, `test_combat_rules`, `test_combat_accuracy`,
+`test_world_orders`, `test_artillery_deployment`, `test_direct_combat_visuals`,
+`test_world_targeting`, `test_projectile_visuals`. Final six-suite combat rerun:
+6/6 in 39 s. The approach test uses the world attack control and checks pursuit,
+stopping, renewed chase, save/load and manual override; destruction is exercised
+through normal damage and verifies visibility, deduplication and expiry. Full
+regression, soak and a new export were not run for this follow-up.

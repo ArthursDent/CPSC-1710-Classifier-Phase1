@@ -279,7 +279,7 @@ func _stopped_fire_and_stale_targets() -> void:
 		check(int(shooter.get("volleys",0)) > 0,"Normal combat entry fires %s" % product)
 		var at: Vector2 = shooter.position
 		f.step(1.0/30.0)
-		check(shooter.position == at and shooter.destination != null,"Direct fire halts %s while retaining its route" % product)
+		check(shooter.position == at and shooter.destination == null and shooter.get("focus","") == id,"Direct attack stops %s at weapon range and retains its target" % product)
 		var fired := int(shooter.get("volleys",0))
 		check(f.submit_move(shooter.id,at+Vector2(-20,0)),"Normal Move accepted out of %s combat" % product)
 		f.step(0.2)

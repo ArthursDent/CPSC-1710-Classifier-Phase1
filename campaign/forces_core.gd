@@ -2413,6 +2413,7 @@ func _compute_route(unit: Dictionary, from: Vector2, target: Vector2) -> PackedV
 	var points := PackedVector2Array([target])
 	var movement_kind: String = unit.get("move_kind",unit.kind)
 	var along_trench := trench_path(from,target) if movement_kind == "rifle" and theatre else PackedVector2Array()
+	var roaded := false
 	if not along_trench.is_empty():
 		points = along_trench
 	elif movement_kind != "large_drone":
@@ -2421,8 +2422,10 @@ func _compute_route(unit: Dictionary, from: Vector2, target: Vector2) -> PackedV
 			var by_road := _main_road_route(from, target, movement_kind) if movement_kind != "rifle" else PackedVector2Array()
 			if not by_road.is_empty():
 				points = by_road
+				roaded = true
 			elif (_is_road_hauler(unit) or unit.get("builder",false)) and not field.road_cells.is_empty():
 				points = field.road_preferred_route(from, target, ROAD_SEARCH_CELLS)
+				roaded = not points.is_empty()
 				if points.is_empty() and from != target:
 					points = World.route(from, target, movement_kind, field)
 			else:
@@ -2434,7 +2437,11 @@ func _compute_route(unit: Dictionary, from: Vector2, target: Vector2) -> PackedV
 	if points.is_empty() and from != target:
 		return PackedVector2Array()
 	if movement_kind != "large_drone" and along_trench.is_empty():
-		points = avoid_buildings(from,points,movement_kind)
+		var avoided := avoid_buildings(from,points,movement_kind)
+		if avoided.is_empty() and roaded and from != target: # The combined building/rock search can reject a road leg; try the ordinary route.
+			var plain := World.route(from, target, movement_kind, field)
+			if not plain.is_empty(): avoided = avoid_buildings(from,plain,movement_kind)
+		points = avoided
 	return points
 
 # Vehicles ride the wide roads when that is cheaper than the straight line, off-road distance counting
@@ -2732,6 +2739,7 @@ func _credit_commanders(source: String) -> void:
 # Removes a dead unit; an embedded Commander steps out where it fell.
 func _remove_unit(id: String) -> void:
 	var unit: Dictionary = _units.get(id,{})
+	_vehicle_death(unit,"blue")
 	_units.erase(id)
 	var record: Dictionary = unit.get("commander",{})
 	_hand_on_flank(id,record if not record.is_empty() else unit.get("orphan_script",{}))
@@ -2742,10 +2750,18 @@ func _remove_unit(id: String) -> void:
 
 func _remove_enemy_unit(id: String) -> void:
 	var unit: Dictionary = _enemies.get(id,{})
+	_vehicle_death(unit,"red")
 	_enemies.erase(id)
 	if unit.has("claimed_deposit"): lost_claims.append(unit)
 	if unit.get("structure",false): _detonate_ammo_cache(unit)
 	_hand_on_flank(id,unit.get("orphan_script",{}),"red")
+
+func _vehicle_death(unit: Dictionary, side: String) -> void:
+	if unit.is_empty() or float(unit.get("hp",1.0)) > 0.0 or unit.get("structure",false): return
+	if unit.get("kind","") not in ["technical","armored_car","delivery_truck"] and not unit.get("aircraft",false): return
+	shots.append({"id":unit.id,"from":unit.position,"to":unit.position,"side":side,
+		"remaining":0.8,"impact":"vehicle_death","visual_radius":9.0 if armor_of(unit) > 0.0 else 6.0,
+		"observed":side == "blue" or _observed(unit)})
 
 # A flank order outlives whoever holds it: a surviving member of the group takes it on (`orphan_script`).
 func _hand_on_flank(lost: String, record: Dictionary, side := "blue") -> void:
@@ -4271,12 +4287,44 @@ func _march_holds_fire(unit: Dictionary) -> bool:
 		and unit.destination != null and String(unit.get("focus","")) == "" and not unit.get("attack_move",false)
 
 func _advance_with_fuel(unit: Dictionary, delta: float, red: bool) -> void:
+	_approach_attack_target(unit)
 	var was: Vector2 = unit.position
 	if float(unit.get("halt_s",0.0)) > 0.0: unit.halt_s = float(unit.halt_s)-delta
 	elif _freight_move_clear(unit): _advance(unit,delta)
 	if burns_fuel(unit):
 		var used := delta*(Fuel.FUEL_PER_MIN if not was.is_equal_approx(unit.position) else Fuel.FUEL_IDLE_PER_MIN)*float(unit.get("fuel_scale",1.0))
 		_burn_fuel(unit,used,red)
+
+# The explicit target owns movement until another order replaces it. Reuse the
+# saved focus and route; refresh only after the target leaves the firing area.
+func _approach_attack_target(unit: Dictionary) -> void:
+	if not unit.has("focus") or unit.get("immobile",false) or unit.get("structure",false) or unit.get("drone_role","") != "" or unit.get("has_drone",false) or unit.has("ammo_resupply_target"): return
+	var target := _focus(unit)
+	if target.is_empty():
+		_flank_stop(unit)
+		return
+	if not (red_sees(target) if _enemies.has(unit.id) else _observed(target)): return
+	var reach := direct_reach(unit,target.position)
+	if unit.get("aircraft",false):
+		reach = 0.0
+		for weapon: Dictionary in unit.get("weapons",[]):
+			if _weapon_can_hit(weapon,target): reach = maxf(reach,float(weapon.range))
+	elif not unit.has("artillery"):
+		if not _has_primary_ammo(unit) or armor_factor(armor_of(target),unit.get("armor_pen",0.0)) <= 0.0: reach = 0.0
+		var second := ground_secondary(unit,target.position)
+		if not second.is_empty() and armor_factor(armor_of(target),second.get("armor_pen",unit.get("armor_pen",0.0))) > 0.0:
+			reach = maxf(reach,float(second.range))
+	if reach <= 0.0: return
+	var distance: float = unit.position.distance_to(target.position)
+	var clear: bool = unit.has("artillery") or unit.get("aircraft",false) or _line_of_fire(unit.position,target.position,target.id)
+	if distance <= reach and clear:
+		_flank_stop(unit)
+		if unit.has("artillery") and float(unit.get("gun_deployment",0.0)) < 1.0: unit["gun_action"] = "lay"
+		return
+	var stand_off := reach*0.9 if distance > reach else distance*0.5
+	var goal: Vector2 = target.position+target.position.direction_to(unit.position)*stand_off
+	if unit.destination == null or unit.destination.distance_to(goal) > maxf(3.0,reach*0.2):
+		_assign_route(unit,goal)
 
 const STRANDED_CRAWL := 0.25
 const ROAD_HAULER_SCALE := 1.5      # +50% speed on built roads for Cargo Trucks, Miners and Bulldozers.
@@ -4750,12 +4798,14 @@ func submit_attack(id: String, enemy_id: String) -> String:
 		return "Target not observed"
 	if unit.has("artillery") and not _artillery_opposes(unit,_combatant(enemy_id)):
 		return "Artillery needs an opposing ground unit or building"
+	if not unit.get("aircraft",false): submit_stop(id)
 	unit["focus"] = enemy_id
 	unit.erase("suppress_at")
 	unit.erase("retro")
 	unit.erase("disengage")
 	unit.erase("ammo_resupply_target")
 	unit.erase("ammo_return_pos")
+	_approach_attack_target(unit)
 	return ""
 
 
@@ -5107,6 +5157,7 @@ func submit_gun_order(id: String, action: String) -> String:
 	var unit: Dictionary = _units.get(id,_enemies.get(id,{}))
 	if not unit.has("artillery") or float(unit.get("hp",0.0)) <= 0.0: return "Select living artillery"
 	if action not in ["lay","recover"]: return "Unknown gun order"
+	if action == "recover": unit.erase("focus")
 	unit.erase("fire_mission")
 	unit.destination = null
 	unit.route = PackedVector2Array()
@@ -5406,6 +5457,7 @@ func _fire(shooter: Dictionary, target: Dictionary, side: String, per_hit: float
 		shots_count = maxi(used_p,used_s)
 		if shots_count <= 0: return
 	if per_hit > 0.0: shooter["halt_s"] = fire_interval()+0.2 # Ground formations stop through the next volley, retaining their route.
+	if String(shooter.get("focus","")) == String(target.id): _flank_stop(shooter)
 	_mark_woods_fire(shooter)
 	if int(shooter.get("grenades_ammo",0)) > 0 and shooter.position.distance_to(target.position)*World.METRES_PER_UNIT <= 25.0 and float(shooter.get("grenade_ready",0.0)) <= combat_clock:
 		shooter.grenades_ammo -= 1

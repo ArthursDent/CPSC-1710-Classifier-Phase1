@@ -123,7 +123,7 @@ func _simulation() -> void:
 	f.add_garrison("G",STONE,34.0)
 	check(f.raid() and f._enemies.size() == 3,"Raid adds two raiders beside the garrison")
 	var seconds := 0
-	while f.raiding and seconds < 120:
+	while f.raiding and seconds < 300: # Raiders march at the sheet infantry pace (~220 s from the spawns).
 		ticks(f,60)
 		seconds += 1
 	check(not f.raiding and f.raid_status == "Outpost breached","Undefended outpost is breached (%d s)" % seconds)
@@ -181,6 +181,8 @@ func _world() -> void:
 	while f._enemies.has("Stonecross garrison") and seconds < 600.0: # Doubled target health, 80% damage, long-range accuracy.
 		game._physics_process(TICK)
 		seconds += TICK
+		if f.out_of_ammo(f._units[technical]): # Basic load lasts ~120 s of fire and no depot is near; this check covers range, not logistics.
+			f._units[technical].basic_ammo = f._units[technical].basic_ammo_max.duplicate()
 		var observed: bool = f._visible.has("Stonecross garrison")
 		seen = seen or observed
 		if observed and game.enemy_nodes.has("Stonecross garrison"):

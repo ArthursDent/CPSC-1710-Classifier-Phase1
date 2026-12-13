@@ -287,6 +287,11 @@ func research_rules() -> void:
 	f._step_infantry_equipment(30)
 	check(f._units[rifle].grenades_ammo == Forces.Combat.alive_members(f._units[rifle]),"One grenade per soldier")
 	p.research = f.research.blue
+	check(p.kit_queue_error("jammer",barracks,e.gold) == "Research Specialist Weapons","Jammer squad recruitment needs Specialist Weapons")
+	check(p.kit_training_error("jammer",rifle,f,e.gold) == "Research Specialist Weapons","Jammer field fit needs Specialist Weapons")
+	f.research.blue.completed.specialist = true
+	check(p.kit_queue_error("jammer",barracks,e.gold) == "","Specialist Weapons unlocks Jammer squad recruitment")
+	f.research.blue.completed.erase("specialist")
 	check(p.queue_error(barracks,"sniper_team",e.gold) == "Research Sniper Teams","Standalone Sniper Team recruitment is research gated")
 	f.research.blue.completed.sniper = true
 	check(p.queue(barracks,"sniper_team",e),"Unlocked Barracks recruits a standalone Sniper Team")

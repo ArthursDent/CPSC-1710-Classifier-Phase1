@@ -27,6 +27,7 @@ static func build(variant: String, hostile := false) -> Node3D:
 	var v: Visual = Visual.new()
 	var key := variant if SCENES.has(variant) else "f18"
 	v.variant_key = key
+	v.hostile = hostile
 	var body: Node3D = SCENES[key].instantiate()
 	body.name = "Airframe"
 	body.rotation.y = PI # Exports face +Z; world movement and aiming face -Z.

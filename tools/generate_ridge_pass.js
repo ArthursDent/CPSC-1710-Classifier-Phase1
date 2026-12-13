@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, '..');
 const read = name => JSON.parse(fs.readFileSync(path.join(root, 'shared', name), 'utf8'));
 const write = (name, value) => fs.writeFileSync(path.join(root, 'shared', name), JSON.stringify(value, null, 1) + '\n');
 const map = read('two_site_map.json');
-map.revision = 'ridge_pass_v1';
+map.revision = 'ridge_pass_v2';
 map.provenance = {
  generator: 'tools/generate_ridge_pass.js',
  design: 'planning/ridge-pass-map.md',
@@ -26,7 +26,10 @@ const edit = map.placement.map_edit_20261126;
 edit.mountains = [{proposed_mountain_extent_m: [925, -460, 1905, 660]}];
 edit.woods_m = [];
 edit.export_hubs = edit.export_hubs.filter(s => s.site.endsWith('_north'));
-for (const hub of edit.export_hubs) { hub.extent_m[1] += 1750; hub.extent_m[3] += 1750; }
+for (const hub of edit.export_hubs) {
+ const x = hub.site.startsWith('blue') ? -3547.5 : 6377.5;
+ hub.extent_m = [x-30,1645,x+30,1855];
+}
 for (const id of Object.keys(edit.added_base_oil_m)) if (id.endsWith('_south')) delete edit.added_base_oil_m[id];
 map.placement.neutral_nodes = [];
 map.placement.starting_rare_earth_relocation_option.edge_outcrops_by_site = {};
@@ -51,8 +54,8 @@ const branches = [
  [[1415,100],[1415,-450],[1250,-1000]],
 ];
 const hills = [
- {center_m:[-80,1360],radii_m:[280,280],height_m:42,role:'blue_outpost_north'},
- {center_m:[2910,1360],radii_m:[280,280],height_m:42,role:'red_outpost_north'},
+ {center_m:[-80,580],radii_m:[280,280],height_m:42,role:'blue_outpost_north'},
+ {center_m:[2910,580],radii_m:[280,280],height_m:42,role:'red_outpost_north'},
  {center_m:[520,2620],radii_m:[620,480],height_m:30},
  {center_m:[2310,2620],radii_m:[620,480],height_m:30},
  {center_m:[1415,3300],radii_m:[730,520],height_m:36},
@@ -60,6 +63,14 @@ const hills = [
  {center_m:[3730,350],radii_m:[600,420],height_m:24},
  {center_m:[-950,3150],radii_m:[650,540],height_m:27},
  {center_m:[3780,3150],radii_m:[650,540],height_m:27},
+ {center_m:[390,2070],radii_m:[220,210],height_m:25},
+ {center_m:[2440,2070],radii_m:[220,210],height_m:25},
+ {center_m:[650,1250],radii_m:[270,250],height_m:32},
+ {center_m:[2180,1250],radii_m:[270,250],height_m:32},
+ {center_m:[350,3650],radii_m:[370,300],height_m:30},
+ {center_m:[2480,3650],radii_m:[370,300],height_m:30},
+ {center_m:[-1400,2300],radii_m:[360,280],height_m:24},
+ {center_m:[4230,2300],radii_m:[360,280],height_m:24},
 ];
 const roads = [...hubs.roads_m.map(r=>r.line_m), [[0,1750],[1415,1750]], [[1415,1750],[2830,1750]], [[300,1850],[650,2250]], [[650,2250],[2180,2250]], [[2180,2250],[2530,1850]]];
 const pads = [...hubs.hubs.map(h=>[...h.center,300]), ...map.layout.sites.map(s=>[...s.center,300])];
@@ -70,6 +81,14 @@ const woods = [
  [[2230,2700],[1980,2580],[1750,2730],[1710,2960],[1960,3070],[2240,2960]],
  [[560,390],[730,290],[950,480],[920,730],[750,860],[540,690]],
  [[2270,390],[2100,290],[1880,480],[1910,730],[2080,860],[2290,690]],
+ [[170,1150],[340,1040],[520,1190],[510,1420],[290,1480],[140,1340]],
+ [[2660,1150],[2490,1040],[2310,1190],[2320,1420],[2540,1480],[2690,1340]],
+ [[60,2160],[270,2070],[480,2220],[430,2440],[190,2510],[20,2350]],
+ [[2770,2160],[2560,2070],[2350,2220],[2400,2440],[2640,2510],[2810,2350]],
+ [[-1360,2220],[-1140,2110],[-900,2260],[-910,2500],[-1190,2590],[-1390,2450]],
+ [[4190,2220],[3970,2110],[3730,2260],[3740,2500],[4020,2590],[4220,2450]],
+ [[150,3470],[400,3390],[620,3540],[590,3780],[310,3870],[100,3680]],
+ [[2680,3470],[2430,3390],[2210,3540],[2240,3780],[2520,3870],[2730,3680]],
 ];
 const width=1000,height=600,cell=10,cells=width*height;
 const bytes=Buffer.alloc(cells*5);

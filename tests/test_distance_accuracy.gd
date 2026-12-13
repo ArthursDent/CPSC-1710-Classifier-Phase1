@@ -11,6 +11,7 @@ func hit_rate(f: Forces, shooter: Dictionary, target: Dictionary, share: float, 
 	var hits := 0
 	for i in 600:
 		f.combat_rng.seed = i
+		shooter.basic_ammo = shooter.basic_ammo_max.duplicate() # 600 volleys outlast the basic load.
 		if area: f._fire_area(shooter,target.position)
 		else: f._fire(shooter,target,"blue",1.0)
 		var landed: Array = f.shots.back().rounds

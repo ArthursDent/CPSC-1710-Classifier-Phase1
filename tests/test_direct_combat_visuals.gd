@@ -126,6 +126,36 @@ func run() -> void:
 	# F5/F9 rebuilds figures without replaying saved shots at an absent last-known target.
 	f._units.clear()
 	f._enemies.clear()
+	f.rounds.clear()
+	f.shots.clear()
+	fx.reset()
+	var doomed: String = f.add_product("abrams",BASE)
+	var killer: String = f.add_enemy_product("abrams",BASE+Vector2(20,0))
+	f._units[doomed].hp = 1.0
+	f._units[doomed].unarmed = true
+	f._update_observations()
+	game.focus = World.to_metres(BASE)
+	game.altitude = 180.0
+	game._update_camera()
+	for i in 300:
+		game._physics_process(1.0/60.0)
+		if not f._units.has(doomed): break
+	check(not f._units.has(doomed) and fx.count("fireball") == 1,"Destroyed vehicle produces an explosion through normal combat")
+	check(fx.scorched == 1 and fx.count("blast_smoke") > 6,"Vehicle destruction leaves a scorch and sustained smoke")
+	await snap("vehicle-explosion")
+	game._sync_units(0.0)
+	check(fx.count("fireball") == 1,"Vehicle explosion displays exactly once")
+	f._enemies[killer].unarmed = true
+	step(2.0)
+	check(fx.count("fireball") == 0 and fx.count("blast_smoke") > 0,"Vehicle smoke outlasts the fireball")
+	await snap("vehicle-smoke")
+	step(6.0)
+	check(fx.effects.is_empty(),"Vehicle death effects expire")
+	f.shots.append({"id":"hidden-vehicle","from":BASE,"to":BASE,"side":"red","remaining":0.8,"impact":"vehicle_death","observed":false})
+	game._sync_units(0.0)
+	check(fx.effects.is_empty(),"Hidden vehicle deaths stay hidden")
+	f._units.clear()
+	f._enemies.clear()
 	var ghost: String = f.add_enemy_product("infantry",BASE)
 	f._enemies[ghost]["volleys"] = 20
 	f._enemies[ghost]["aim"] = BASE+Vector2(20,0)

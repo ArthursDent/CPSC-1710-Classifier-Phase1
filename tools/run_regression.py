@@ -33,6 +33,7 @@ SMOKE = '''
 '''.split()
 
 # Multi-minute full-match play-outs (100-575 s each in the last full run). Milestone-only.
+SOAK_TIMEOUT = 2400  # Full-match play-outs: policy_lift alone needs ~1,520 s; six in parallel run slower.
 SOAK = '''
     commander_external commander_policy_lift commander_air commander_personalities
     two_site_commander_review hard_fieldcraft combat_playtest
@@ -447,7 +448,7 @@ def main(argv=None):
     try:
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futures = [
-                pool.submit(run_suite, s, available[s], out_dir, ROOT, args.timeout, GODOT, args.fail_fast, active_jobs, jobs_lock)
+                pool.submit(run_suite, s, available[s], out_dir, ROOT, max(args.timeout, SOAK_TIMEOUT) if is_soak(s) else args.timeout, GODOT, args.fail_fast, active_jobs, jobs_lock)
                 for s in schedule
             ]
             for future in as_completed(futures):

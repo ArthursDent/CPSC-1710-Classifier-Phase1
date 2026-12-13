@@ -81,7 +81,15 @@ func rules() -> void:
 		focus(f,c,red)
 		fire(f,c,c.opposing[c.far].position,"Named contact overrides nearer enemy")
 		c.opposing[c.far].position = BASE+Vector2(500,0)
-		fire(f,c,c.opposing[c.near].position,"Out-of-range focus falls back to nearest")
+		# An observed explicit target drives the guns into range (ridge-pass follow-up 2026-12-12); an unobserved one falls back to the nearest.
+		if f.red_sees(c.opposing[c.far]) if red else f._observed(c.opposing[c.far]):
+			f.step(1.0/60)
+			check(c.battery.destination != null and c.battery.get("gun_action","") == "recover","Observed out-of-range focus: artillery recovers guns to approach")
+			f.submit_gun_order(c.gun,"lay")
+			c.battery.gun_deployment = 1.0 # Re-laid in place for the danger-close check.
+			c.battery.gun_action = ""
+		else:
+			fire(f,c,c.opposing[c.near].position,"Unobserved out-of-range focus falls back to nearest")
 		check(c.battery.focus == c.far,"Temporary range loss retains focus")
 		c.opposing[c.far].position = BASE+Vector2(150,0)
 		var friend := recruit(f,"drone_infantry",BASE+Vector2(150,1),red)
@@ -188,6 +196,27 @@ func world() -> void:
 		await process_frame
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("res://planning/media/world-faction-artillery.png")
+	# Artillery research tab (planning/M1.md): both nodes shown with their chain, nothing from other branches.
+	var lab: String = game.production_view.production.add_building("research_facility",BASE+Vector2(40,30),true)
+	f.set_world_buildings(game.production_view.production.buildings)
+	f.research.blue.completed.erase("artillery_range")
+	f.research.blue.completed.erase("gps_munition")
+	game.production_view.select(lab)
+	game.production_view.open_research()
+	var panel = game.production_view.research_panel
+	panel.branches.current_tab = 4
+	panel.refresh()
+	var shown: Array = panel.rows.keys().filter(func(id): return panel.rows[id].visible)
+	shown.sort()
+	check(panel.branches.get_tab_title(4) == "Artillery" and shown == ["artillery_range","gps_munition"],"Artillery tab lists only its two nodes: %s" % [shown])
+	check(not panel.rows.artillery_range.disabled and panel.rows.gps_munition.disabled and panel.rows.gps_munition.text.contains("From: Artillery Range Extension"),"Range Extension is selectable; GPS-Guided waits on it")
+	panel.rows.artillery_range.pressed.emit()
+	panel.refresh()
+	check(f.research.blue.active == "artillery_range" and panel.rows.artillery_range.text.contains("ACTIVE"),"Artillery tab starts Range Extension")
+	if "render" in OS.get_cmdline_user_args():
+		for i in 4: await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/tech-tree-art/artillery-tab.png")
 	game.free()
 	await process_frame
 

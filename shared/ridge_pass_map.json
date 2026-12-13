@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "revision": "ridge_pass_v1",
+ "revision": "ridge_pass_v2",
  "translation_m": [
   3585,
   1250
@@ -839,18 +839,18 @@
     {
      "site": "blue_north",
      "extent_m": [
-      -1567,
+      -3577.5,
       1645,
-      -1147,
+      -3517.5,
       1855
      ]
     },
     {
      "site": "red_north",
      "extent_m": [
-      3977,
+      6347.5,
       1645,
-      4397,
+      6407.5,
       1855
      ]
     }

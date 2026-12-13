@@ -234,7 +234,7 @@ func _run() -> void:
 		root.push_input(click,true)
 	check(view.build_category == "economy" and view.build_buttons.refinery.visible and view.work_buttons.road.visible and not view.build_buttons.helo_factory.visible,"Clicking Economy shows economy buildings and the road/pipeline works")
 	view.category_tabs.defense.pressed.emit()
-	check(shown.call() == ["antiair_battery"] and not view.work_buttons.road.visible,"Defense tab shows the Anti-Air Battery")
+	check(shown.call() == ["antiair_battery","ammo_cache"] and not view.work_buttons.road.visible,"Defense tab shows the Anti-Air Battery and Ammo Cache: %s" % [shown.call()])
 	var listed := []
 	for category: String in view.BUILD_CATEGORIES: listed.append_array(view.BUILD_CATEGORIES[category])
 	check(view.BUILD_ORDER.all(func(k): return k in listed) and listed.has("road") and listed.has("pipeline"),"Every build card belongs to a category")

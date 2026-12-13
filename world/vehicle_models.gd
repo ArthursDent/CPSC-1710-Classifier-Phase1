@@ -7,7 +7,7 @@ const B = preload("res://world/building_details.gd")
 const Visual = preload("res://world/vehicle_visual.gd")
 const STEEL := Color("#3d403c")
 
-const VARIANTS := ["bulldozer","breacher","miner","cargo_truck","bmp2","apc","bradley","abrams","ew_vehicle","s300"]
+const VARIANTS := ["bulldozer","breacher","miner","cargo_truck","bmp2","apc","bradley","abrams","ew_vehicle","s300","mobile_radar"]
 const SCENES := {
 	"bulldozer":preload("res://assets/models/vehicles/bulldozer.glb"),
 	"breacher":preload("res://assets/models/vehicles/breacher.glb"),
@@ -19,10 +19,11 @@ const SCENES := {
 	"abrams":preload("res://assets/models/vehicles/abrams.glb"),
 	"ew_vehicle":preload("res://assets/models/vehicles/ew_vehicle.glb"),
 	"s300":preload("res://assets/models/vehicles/s300.glb"),
+	"mobile_radar":preload("res://assets/models/vehicles/mobile_radar.glb"),
 	"howitzer":preload("res://assets/models/vehicles/howitzer.glb"),
 	"heavy_howitzer":preload("res://assets/models/vehicles/heavy_howitzer.glb"),
 }
-const PREFIXES := {"bulldozer":"BD","breacher":"BV","miner":"MN","cargo_truck":"CT","bmp2":"BM","apc":"AP","bradley":"BR","abrams":"AB","ew_vehicle":"EW","s300":"S3","howitzer":"HW","heavy_howitzer":"HH"}
+const PREFIXES := {"bulldozer":"BD","breacher":"BV","miner":"MN","cargo_truck":"CT","bmp2":"BM","apc":"AP","bradley":"BR","abrams":"AB","ew_vehicle":"EW","s300":"S3","mobile_radar":"MR","howitzer":"HW","heavy_howitzer":"HH"}
 static var team_paints := {}
 
 # `variant` is a product id, or "howitzer" / "heavy_howitzer" for the artillery guns.
@@ -38,6 +39,9 @@ static func build(variant: String, hostile := false) -> Node3D:
 	if key in ["abrams","bmp2","bradley","apc"]:
 		v.turret = body.find_child(prefix+"_Turret",true,false)
 		v.traverse_speed = {"abrams":1.6,"bmp2":2.6,"bradley":2.6,"apc":3.0}[key]
+	if key == "mobile_radar":
+		v.turret = body.find_child("MR_Turret",true,false)
+		v.spin_speed = 1.6 # Radar head turns continuously (about one revolution per 4 s).
 	# S-300's named Turret is an erector hinge, not a yawing gun turret.
 	var barrel: Node3D = body.find_child(prefix+"_Barrel",true,false)
 	if barrel != null:
@@ -97,5 +101,5 @@ static func _team_mark(v: Visual, key: String, hostile: bool) -> void:
 	box.size = Vector3(0.4,0.035,0.8)
 	mark.mesh = box
 	mark.material_override = team_paints[hostile]
-	mark.position = {"bulldozer":Vector3(0,2.28,0.4),"breacher":Vector3(0.0,2.10,0.25),"miner":Vector3(0,3.18,-2.6),"cargo_truck":Vector3(0,2.85,-2.0),"bmp2":Vector3(0,1.81,2.0),"apc":Vector3(0,1.98,-0.35),"bradley":Vector3(0,2.10,2.0),"abrams":Vector3(0,1.48,2.9),"ew_vehicle":Vector3(0,2.48,-2.1),"s300":Vector3(0.8,2.98,-2.7),"howitzer":Vector3(0,1.18,1.0),"heavy_howitzer":Vector3(0,1.18,1.0)}[key]
+	mark.position = {"bulldozer":Vector3(0,2.28,0.4),"breacher":Vector3(0.0,2.10,0.25),"miner":Vector3(0,3.18,-2.6),"cargo_truck":Vector3(0,2.85,-2.0),"bmp2":Vector3(0,1.81,2.0),"apc":Vector3(0,1.98,-0.35),"bradley":Vector3(0,2.10,2.0),"abrams":Vector3(0,1.48,2.9),"ew_vehicle":Vector3(0,2.48,-2.1),"s300":Vector3(0.8,2.98,-2.7),"mobile_radar":Vector3(0,2.93,-0.25),"howitzer":Vector3(0,1.18,1.0),"heavy_howitzer":Vector3(0,1.18,1.0)}[key]
 	v.hull.add_child(mark)

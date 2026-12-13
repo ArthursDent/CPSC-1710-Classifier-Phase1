@@ -147,6 +147,14 @@ func update(shots: Array, observed: Callable, ground: Callable, _camera: Camera3
 	_advance(delta,ground)
 
 func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
+	if shot.get("impact","") == "vehicle_death":
+		var at: Vector3 = ground.call(shot.to,1.0)
+		var radius := float(shot.get("visual_radius",6.0))
+		_spawn_explosion(at,radius)
+		scorch(shot.to,radius,ground)
+		for i in 10:
+			_add("blast_smoke",{"at":at+Vector3.UP*radius*0.5,"life":5.0,"age":-float(i)*0.22,"radius":radius*0.65,"drift":Vector3(radius*0.3,radius*2.5,0)})
+		return
 	if shot.get("anti_air",false):
 		spawned_volleys += 1
 		var start: Vector3 = ground.call(shot.from,4.0)

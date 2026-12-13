@@ -245,6 +245,7 @@ func _command_red() -> void:
 	var seen := _seen_by_red()
 	if test == "maneuver":
 		for unit: Dictionary in game.forces._enemies.values():
+			unit["immobile"] = true # Defenders hold their posts; a focus now pursues out-of-range targets.
 			var target := _nearest(unit.position,seen.filter(func(t): return game.forces._can_see(unit,t)))
 			if target.is_empty(): unit.erase("focus")
 			else: unit["focus"] = target.id

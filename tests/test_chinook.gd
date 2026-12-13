@@ -177,15 +177,33 @@ func vehicle_airlift_world() -> void:
 	f._units[ch_id].cargo.clear()
 	f.research.blue.completed.erase("vehicle_airlift")
 	check(Save.restore(game,loaded) == "" and f.research.blue.has("vehicle_airlift") and f._units[ch_id].cargo[0].id == id and not f._units[ch_id].landed,"World save preserves the vehicle payload, flight and research")
+	# Sling load (art #19): the carried vehicle hangs under the flying Chinook, then stands behind it once landed.
+	look_at(f._units[ch_id].position,100)
+	game._sync_units(0.1)
+	var heli = game.unit_nodes[ch_id].members[0].get_child(0)
+	var lines: Array = [] if heli.sling == null else heli.sling.get_children().filter(func(n): return n.has_meta("corner"))
+	check(heli.sling != null and heli.sling.visible and heli.sling_vehicle.global_position.y < heli.global_position.y-6.0 and lines.size() == 4 and lines.all(func(l): return l.visible),
+		"Airborne Chinook carries its vehicle on four sling lines")
+	if "render" in OS.get_cmdline_user_args():
+		game.set_fog(false)
+		look_at(f._units[ch_id].position,60)
+		for i in 8: await process_frame
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png("res://outputs/vehicle-airlift/sling-flight.png")
 	game.select_unit(ch_id)
 	view.refresh()
 	view.unload_button.pressed.emit()
 	check(not f._units.has(id),"World unload button cannot drop vehicles while airborne")
 	view.land_button.pressed.emit()
 	view.refresh()
+	game._sync_units(0.1)
+	heli = game.unit_nodes[ch_id].members[0].get_child(0)
+	check(heli.sling.visible and heli.to_local(heli.sling_vehicle.global_position).z > 5.0 and absf(heli.sling_vehicle.position.y) < 0.01 and not heli.sling.get_children().any(func(n): return n.has_meta("corner") and n.visible),
+		"Landed Chinook stands its vehicle on the ground behind the ramp, lines stowed")
 	view.cargo_box.get_child(0).pressed.emit()
 	check(f._units.has(id) and f._units[ch_id].cargo.is_empty(),"Cargo card unloads the vehicle once the Chinook lands")
 	game._sync_units(0.0)
+	check(not heli.sling.visible,"Sling load disappears once the vehicle is unloaded")
 	check(f._passable(f._units[id].position,"technical") and not game._hover_cargo.has(id) and not game.unit_nodes[id].has("rope"),"Unloaded vehicle stands on passable ground without infantry rope state")
 	if "render" in OS.get_cmdline_user_args():
 		look_at(f._units[ch_id].position,100)

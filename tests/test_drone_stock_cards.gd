@@ -107,6 +107,13 @@ func vehicle_scout_world() -> void:
 		view.drone_buttons.isr_small.pressed.emit()
 		var drone: String = f._units[id].drones.get("isr","")
 		check(drone != "" and game.economy.stockpiles.uas_small_isr == 0,"Vehicle launch card spends one ISR from stock")
+		# Launch box (art #21) on the turret roof: lid open while the drone is up.
+		game.focus = World.to_metres(f._units[id].position)
+		game.altitude = 100.0
+		game._update_camera()
+		for i in 10: game._sync_units(0.1)
+		var box = game.unit_nodes[id].members[0].get_child(0).turret.get_node_or_null("ScoutLaunchBox")
+		check(box != null and box.lid.rotation.x > 1.5 and not box.stowed.visible,"Scout vehicle opens its launch box while the ISR drone is up")
 		var saved: Dictionary = Save.snapshot(game)
 		f._units[id].drones.clear()
 		f._units.erase(drone)
@@ -123,6 +130,9 @@ func vehicle_scout_world() -> void:
 		check(f._units[drone].mode == "returning","Active vehicle scout card recalls its drone")
 		for i in 10: game._physics_process(1)
 		check(not f._units.has(drone) and f._units[id].drones.is_empty() and game.economy.stockpiles.uas_small_isr == 1,"World recovery releases the vehicle and returns stock")
+		for i in 10: game._sync_units(0.1)
+		box = game.unit_nodes[id].members[0].get_child(0).turret.get_node_or_null("ScoutLaunchBox") # The save restore rebuilt the views.
+		check(box != null and box.lid.rotation.x < 0.05 and box.stowed.visible,"Launch box closes once the drone is recovered")
 		check(f.submit_move(id,f._units[id].position+Vector2(5,0)),"Recovered vehicle accepts movement again")
 		f._units[id].destination = null
 		f._units[id].route = PackedVector2Array()
