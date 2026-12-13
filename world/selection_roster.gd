@@ -6,7 +6,7 @@ const Icons = preload("res://world/product_icons.gd")
 const Data = preload("res://campaign/production_data.gd")
 const SteelTheme = preload("res://world/steel_theme.gd")
 const CARD_SIZE := Vector2(44,44)
-const HEIGHT := 112.0
+var expand := Button.new()
 
 var world
 var commands: Control
@@ -28,18 +28,24 @@ func _init(theatre, command_panel: Control) -> void:
 	commands = command_panel
 	name = "SelectedUnits"
 	theme = SteelTheme.build()
-	add_theme_stylebox_override("panel",SteelTheme.inset(Color("#252c2cf5"),Color("#626c68"),6))
+	add_theme_stylebox_override("panel",SteelTheme.inset(Color("#171e24f5"),Color("#56616a"),1))
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation",3)
+	column.add_theme_constant_override("separation",0)
 	add_child(column)
 	var header := HBoxContainer.new()
 	column.add_child(header)
 	heading.add_theme_font_size_override("font_size",13)
 	heading.add_theme_color_override("font_color",Color("#f2d16b"))
-	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(heading)
+	heading.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation",1)
+	strip.add_child(heading)
+	expand.toggle_mode = true
+	expand.focus_mode = Control.FOCUS_NONE
+	expand.add_theme_font_size_override("font_size",11)
+	strip.add_child(expand)
 	heading.tooltip_text = "Click to select one · Shift-click to remove · Scroll for more"
 	heading.mouse_filter = Control.MOUSE_FILTER_PASS
 	var shapes := Label.new()
@@ -47,7 +53,7 @@ func _init(theatre, command_panel: Control) -> void:
 	shapes.text = "Formation"
 	shapes.add_theme_font_size_override("font_size",11)
 	shapes.modulate = Color("#aeb8b0")
-	header.add_child(shapes)
+	strip.add_child(shapes)
 	for shape: String in world.Formations.ORDER:
 		var pick := Button.new()
 		pick.name = "Formation_"+shape
@@ -113,12 +119,20 @@ func _init(theatre, command_panel: Control) -> void:
 			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT: world.delete_trained_formation(i))
 		trained.add_child(slot)
 		trained_buttons.append(slot)
-	scroll.custom_minimum_size.y = 52
+	header.hide()
+	trained.hide()
+	expand.toggled.connect(func(on):
+		header.visible = on
+		trained.visible = on
+		_layout())
+	column.add_child(strip)
+	scroll.custom_minimum_size.y = 44
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
-	column.add_child(scroll)
-	row.add_theme_constant_override("separation",4)
+	strip.add_child(scroll)
+	row.add_theme_constant_override("separation",0)
 	scroll.add_child(row)
 
 func _process(_delta: float) -> void:
@@ -126,9 +140,12 @@ func _process(_delta: float) -> void:
 
 func _layout() -> void:
 	# Keep the roster above the current command panel as its mode/height changes.
-	size = Vector2(maxf(200.0,world.get_viewport().get_visible_rect().size.x-world.MINIMAP_RESERVE-8.0),HEIGHT)
-	var bottom: float = commands.get_global_rect().position.y-6.0 if commands.visible else world.get_viewport().get_visible_rect().size.y-42.0
-	position = Vector2(8,bottom-size.y)
+	var view: Vector2 = world.get_viewport().get_visible_rect().size
+	var limit: float = view.x-world.MINIMAP_RESERVE
+	var width := minf(limit,get_combined_minimum_size().x+row.get_combined_minimum_size().x+1)
+	size = Vector2(limit if expand.button_pressed else width,0)
+	var bottom := commands.get_global_rect().position.y if commands.visible else view.y
+	position = Vector2(0,bottom-size.y)
 
 static func icon_key(unit: Dictionary) -> String:
 	if unit.get("drone_role","") != "":
@@ -150,6 +167,7 @@ func sync() -> void:
 			ids.append(id)
 	visible = ids.size() > 1 and not world.spectator_mode
 	if not visible:
+		expand.button_pressed = false
 		# Clear the signature so a recalled group starts at its first icon.
 		_signature.clear()
 		return
@@ -167,6 +185,9 @@ func sync() -> void:
 	var warn := Color("#ff9b57")
 	var chosen_needs: bool = (world.Formations.needs_commander(world.formation) or world.Formations.is_trained(world.formation)) and not has_commander
 	formation_label.text = "No Commander · Line" if chosen_needs else "Formation"
+	formation_label.visible = chosen_needs
+	expand.text = str(world.Formations.SHORT.get(world.formation,"Custom"))+(" ▾" if expand.button_pressed else " ▴")
+	expand.tooltip_text = "Formations and saved layouts"
 	formation_label.modulate = warn if chosen_needs else Color("#aeb8b0")
 	formation_label.tooltip_text = "This formation needs a Commander riding in the group (select a Commander and press Ctrl+G); until then the group forms a plain Line." if chosen_needs else ""
 	for shape: String in formation_buttons:
@@ -186,12 +207,12 @@ func sync() -> void:
 		trained_buttons[i].set_pressed_no_signal(has_layout and world.formation == world.Formations.TRAINED[i])
 		trained_buttons[i].modulate = warn if has_layout and not has_commander and not trained_buttons[i].disabled else Color.WHITE
 		trained_buttons[i].tooltip_text = "Right-drag forms the group in this layout (needs a Commander in the group) · right-click to delete" if has_layout else "Save a layout to fill this slot"
-	heading.text = "SELECTED UNITS · %d" % ids.size()
+	heading.text = " ×%d" % ids.size()
 	# No single unit stands out in a mixed group (user, 2026-11-26).
 	var mixed: bool = world.production_view.mode() == "group"
 	for id in ids:
 		var lead_here: bool = id == world.selected_id and not mixed
-		var style := SteelTheme.inset(Color("#20292b"),Color("#f2d16b") if lead_here else Color("#626c68"),5)
+		var style := SteelTheme.inset(Color("#20292b"),Color("#f2d16b") if lead_here else Color("#56616a"),1)
 		if lead_here: style.set_border_width_all(2)
 		entries[id].button.add_theme_stylebox_override("normal",style)
 	for id in ids:
@@ -222,14 +243,14 @@ func _add_card(id: String) -> void:
 		button.add_theme_color_override(state,Color.TRANSPARENT)
 	button.icon = Icons.icon(key)
 	button.expand_icon = true
-	button.add_theme_constant_override("icon_max_width",38 if key == "cargo_truck" else 30)
+	button.add_theme_constant_override("icon_max_width",40)
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
-	var normal := SteelTheme.inset(Color("#20292b"),Color("#f2d16b") if id == world.selected_id else Color("#626c68"),5)
+	var normal := SteelTheme.inset(Color("#20292b"),Color("#f2d16b") if id == world.selected_id else Color("#56616a"),5)
 	if id == world.selected_id: normal.set_border_width_all(2)
 	button.add_theme_stylebox_override("normal",normal)
-	button.add_theme_stylebox_override("hover",SteelTheme.inset(Color("#35413e"),Color("#f2d16b"),5))
-	button.add_theme_stylebox_override("pressed",SteelTheme.inset(Color("#423e2b"),Color("#f2d16b"),5))
+	button.add_theme_stylebox_override("hover",SteelTheme.inset(Color("#303e49"),Color("#f2d16b"),5))
+	button.add_theme_stylebox_override("pressed",SteelTheme.inset(Color("#3c382b"),Color("#f2d16b"),5))
 	# Read the modifier from the actual mouse event, including synthetic input.
 	var modifiers := {"shift":false}
 	button.gui_input.connect(func(event: InputEvent):

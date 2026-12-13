@@ -12,6 +12,8 @@ var body := VBoxContainer.new()
 var equipment_grid := GridContainer.new()
 var branches := TabBar.new()
 var _wait := 0.0
+const Icons = preload("res://world/product_icons.gd")
+var meters := {}
 
 func _ready() -> void:
 	name = "ResearchTree"
@@ -60,7 +62,28 @@ func _ready() -> void:
 			var node: Dictionary = Research.NODES[id]
 			if node.tier != tier: continue
 			var button := Button.new()
-			button.custom_minimum_size = Vector2(220,88)
+			button.custom_minimum_size = Vector2(220,100)
+			var portrait := TextureRect.new()
+			var art := {"machine_gun":"kit_machine_gun","shock":"kit_armour","specialist":"kit_javelin","mobile_radar":"mobile_radar","vehicle_airlift":"chinook","vehicle_scout":"bradley","artillery_range":"artillery_155","gps_munition":"artillery_105"}
+			portrait.texture = Icons.icon(art.get(id,{"Infantry":"infantry","Vehicles":"abrams","Drones":"drone_small_isr","Aircraft":"little_bird","Artillery":"artillery_105"}.get(node.get("branch","Infantry"),"research_facility")))
+			portrait.position = Vector2(6,8)
+			portrait.size = Vector2(58,64)
+			portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			button.add_child(portrait)
+			var meter := ProgressBar.new()
+			meter.position = Vector2(6,88)
+			meter.size = Vector2(208,5)
+			meter.show_percentage = false
+			meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			button.add_child(meter)
+			meters[id] = meter
+			for state in ["normal","hover","pressed","disabled"]:
+				var surface := SteelTheme._box("button_"+state+".png",4,4)
+				surface.content_margin_left = 68
+				button.add_theme_stylebox_override(state,surface)
+			button.add_theme_font_size_override("font_size",11)
 			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			button.pressed.connect(func(): world.notify(world.forces.select_research(world.player_side(),id)); refresh())
 			column.add_child(button)
@@ -125,6 +148,7 @@ func refresh() -> void:
 		var error: String = research.project_error(id)
 		var required: String = "Starting "+node.get("branch","Infantry").to_lower() if node.requires == "" else Research.NODES[node.requires].name
 		rows[id].text = "%s\n%s\n%s" % [node.name,"RESEARCHED" if research.has(id) else "%d / %d RP%s" % [floori(research.progress.get(id,0.0)),ceili(Research.cost(id))," / ACTIVE" if research.active == id else ""],"From: "+required]
+		meters[id].value = 100.0 if research.has(id) else 100.0*float(research.progress.get(id,0.0))/Research.cost(id)
 		rows[id].disabled = error != "" or facility.is_empty()
 		rows[id].tooltip_text = node.effect+("\n"+error if error != "" else "")
 		rows[id].modulate = Color("#f2d16b") if research.active == id else (Color("#78ba99") if research.has(id) else Color.WHITE)

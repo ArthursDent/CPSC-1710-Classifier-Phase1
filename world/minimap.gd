@@ -216,7 +216,7 @@ func _draw() -> void:
 			draw_rect(Rect2(at-Vector2(2.5,2.5),Vector2(5.0,5.0)),BUILDING_COLOR,true)
 	draw_rect(rect,FRAME_COLOR,false,1.2)
 	draw_rect(Rect2(Vector2.ZERO,size),FRAME_COLOR,false,1.0)
-	_draw_key(rect)
+	_draw_north()
 
 func _draw_enemy(at: Vector2) -> void:
 	var diamond := PackedVector2Array([at+Vector2(0,-3.4),at+Vector2(3.4,0),at+Vector2(0,3.4),at+Vector2(-3.4,0)])
@@ -224,29 +224,12 @@ func _draw_enemy(at: Vector2) -> void:
 	diamond.append(diamond[0])
 	draw_polyline(diamond,MARKER_EDGE,1.2,true)
 
-func _draw_key(rect: Rect2) -> void:
+func _draw_north() -> void:
 	var font := get_theme_default_font()
 	# Use the side gutters; the map itself keeps its full height and true aspect.
 	draw_string(font,Vector2(13,19),"N",HORIZONTAL_ALIGNMENT_LEFT,-1,11,VIEW_COLOR)
 	draw_line(Vector2(17,26),Vector2(17,40),MUTED,1.5,true)
 	draw_colored_polygon(PackedVector2Array([Vector2(17,24),Vector2(13,30),Vector2(21,30)]),VIEW_COLOR)
-	var x := rect.end.x+5
-	for i in 3:
-		var y := size.y-43+i*15
-		var at := Vector2(x,y-3)
-		match i:
-			0:
-				draw_circle(at,2.4,FRIEND_COLOR)
-			1:
-				_draw_enemy(at)
-			2:
-				draw_rect(Rect2(at-Vector2(2.5,2.5),Vector2(5,5)),BUILDING_COLOR)
-		draw_string(font,Vector2(x+6,y),["Own","Foe","Site"][i],HORIZONTAL_ALIGNMENT_LEFT,-1,9,MUTED)
-	var scale_width := 1000.0/(World.BOUNDS.size.x*World.METRES_PER_UNIT)*rect.size.x
-	draw_line(Vector2(6,size.y-11),Vector2(6+scale_width,size.y-11),MUTED,1)
-	draw_line(Vector2(6,size.y-14),Vector2(6,size.y-8),MUTED,1)
-	draw_line(Vector2(6+scale_width,size.y-14),Vector2(6+scale_width,size.y-8),MUTED,1)
-	draw_string(font,Vector2(6,size.y-18),"1 km",HORIZONTAL_ALIGNMENT_LEFT,-1,9,MUTED)
 
 func _draw_marker(position: Vector2, color: Color, radius: float) -> void:
 	if World.BOUNDS.has_point(position):

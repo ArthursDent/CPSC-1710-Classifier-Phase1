@@ -13,7 +13,7 @@ static func _backing(world, node_name: String, at: Vector2, dimensions: Vector2)
 	panel.position = at
 	panel.size = dimensions
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_theme_stylebox_override("panel",SteelTheme.inset(Color("#252c2cf5"),Color("#626c68"),4))
+	panel.add_theme_stylebox_override("panel",SteelTheme.inset(Color("#171e24f5"),Color("#56616a"),4))
 	world.hud.add_child(panel)
 	world.hud.move_child(panel,0)
 	return panel
@@ -25,17 +25,56 @@ static func _button(button: Button, dimensions: Vector2, warning := false) -> vo
 	button.add_theme_color_override("font_hover_color",Color.WHITE)
 	button.add_theme_color_override("font_pressed_color",GOLD)
 	button.add_theme_color_override("font_disabled_color",Color("#7d827f"))
-	button.add_theme_stylebox_override("normal",SteelTheme.inset(Color("#252c2c"),Color("#626c68"),6))
-	button.add_theme_stylebox_override("hover",SteelTheme.inset(Color("#35413e"),accent,6))
-	button.add_theme_stylebox_override("pressed",SteelTheme.inset(Color("#423e2b"),accent,6))
-	button.add_theme_stylebox_override("disabled",SteelTheme.inset(Color("#222727"),Color("#424b47"),6))
+	button.add_theme_stylebox_override("normal",SteelTheme.inset(Color("#171e24"),Color("#56616a"),6))
+	button.add_theme_stylebox_override("hover",SteelTheme.inset(Color("#303e49"),accent,6))
+	button.add_theme_stylebox_override("pressed",SteelTheme.inset(Color("#3c382b"),accent,6))
+	button.add_theme_stylebox_override("disabled",SteelTheme.inset(Color("#12181d"),Color("#303b44"),6))
 	var focus := SteelTheme.inset(Color.TRANSPARENT,GOLD,0)
 	focus.set_border_width_all(2)
 	button.add_theme_stylebox_override("focus",focus)
 	# Refit after entering the tree, when the inherited font metrics are known.
 	button.size = dimensions
 
+static func _scenario_menu(world, armored_button: Button) -> void:
+	var game: MenuButton = world.hud.get_node("NewMap")
+	game.tooltip_text = "Start a new game"
+	if OS.has_feature("commercial"): return
+	var menu := PopupMenu.new()
+	menu.name = "ScenarioTesting"
+	game.get_popup().add_separator()
+	game.get_popup().add_submenu_node_item("Scenario testing",menu,2)
+	for picker: OptionButton in [world.commander_focus,world.commander_style]:
+		var choices := PopupMenu.new()
+		for i in picker.item_count: choices.add_radio_check_item(picker.get_item_text(i),i)
+		choices.about_to_popup.connect(func():
+			for i in picker.item_count: choices.set_item_checked(i,i == picker.selected))
+		choices.id_pressed.connect(func(id): picker.select(id))
+		choices.hide_on_checkable_item_selection = false
+		choices.id_pressed.connect(func(id):
+			for i in picker.item_count: choices.set_item_checked(i,i == id))
+		menu.add_submenu_node_item("Focus" if picker == world.commander_focus else "Personality",choices)
+	var actions := [world.commander_button,world.duel_button,world.raid_button,armored_button,world.fog_button]
+	for i in actions.size():
+		if i == 4: menu.add_check_item("Fog",i+10)
+		else: menu.add_item(actions[i].text,i+10)
+	menu.about_to_popup.connect(func():
+		for i in actions.size():
+			var index := menu.get_item_index(i+10)
+			menu.set_item_disabled(index,actions[i].disabled)
+			menu.set_item_text(index,actions[i].text)
+		menu.set_item_checked(menu.get_item_index(14),world.fog_button.button_pressed))
+	menu.id_pressed.connect(func(id):
+		if world.spectator_mode or id < 10 or id >= 10+actions.size(): return
+		var action: Button = actions[id-10]
+		if action.disabled: return
+		if action == world.fog_button: action.button_pressed = not action.button_pressed
+		else: action.pressed.emit())
+
 static func install(world, armored_button: Button) -> void:
+	_scenario_menu(world,armored_button)
+	for control: Control in [world.commander_focus,world.commander_style,world.duel_button,
+			world.raid_button,armored_button,world.fog_button,world.commander_button]:
+		control.hide()
 	_backing(world,"SaveLoadToolbar",Vector2(4,44),Vector2(186,36))
 	_backing(world,"CommanderToolbar",Vector2(4,82),Vector2(570,38))
 	_backing(world,"CommanderReadout",Vector2(4,120),Vector2(1176,26)).visible = false
@@ -57,8 +96,8 @@ static func install(world, armored_button: Button) -> void:
 		var popup := picker.get_popup()
 		popup.add_theme_font_size_override("font_size",13)
 		popup.add_theme_color_override("font_color",INK)
-		popup.add_theme_stylebox_override("panel",SteelTheme.inset(Color("#252c2c"),Color("#626c68")))
-		popup.add_theme_stylebox_override("hover",SteelTheme.inset(Color("#35413e"),GOLD,4))
+		popup.add_theme_stylebox_override("panel",SteelTheme.inset(Color("#171e24"),Color("#56616a")))
+		popup.add_theme_stylebox_override("hover",SteelTheme.inset(Color("#303e49"),GOLD,4))
 	world.fit_button.tooltip_text = "Fit the entire theatre in the camera view."
 	world.raid_button.tooltip_text = "Development test: launch an infantry raid."
 	armored_button.tooltip_text = "Development test: launch an armored raid outside a commander match."
@@ -70,7 +109,7 @@ static func install(world, armored_button: Button) -> void:
 	world.commander_style.tooltip_text = "Personality for the scripted enemy commander."
 	world.commander_button.tooltip_text = "Start or restart a commander test using these settings."
 	world.duel_button.tooltip_text = "Start a spectator duel using the configured local commander helpers."
-	world.duel_pause.tooltip_text = "Pause or resume the spectator match · Space"
+	world.duel_pause.tooltip_text = "Pause or resume · Space"
 	world.duel_rate.tooltip_text = "Spectator match speed."
 	world.commander_label.add_theme_font_size_override("font_size",12)
 	world.commander_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -79,18 +118,19 @@ static func install(world, armored_button: Button) -> void:
 static func refresh(world) -> void:
 	# A spectator watches: player and development controls go, except an enabled restart (Original-map duels).
 	var watching: bool = world.spectator_mode
-	for control: Control in [world.save_button,world.load_button,world.hud.get_node("SaveLoadToolbar"),world.commander_focus,
-			world.commander_style,world.duel_button,world.raid_button,world.hud.get_node("ArmoredRaid"),world.fog_button,
-			world.hud.get_node("StockPanel")]:
+	for control: Control in [world.save_button,world.load_button,world.hud.get_node("SaveLoadToolbar"),world.hud.get_node("StockPanel")]:
 		if control.visible == watching: control.visible = not watching
-	world.commander_button.visible = not watching or not world.commander_button.disabled
-	if OS.has_feature("commercial"):
-		for control: Control in [world.commander_focus,world.commander_style,world.commander_button,
-				world.duel_button,world.raid_button,world.hud.get_node("ArmoredRaid")]:
-			control.visible = false
+	world.commander_button.visible = watching and not world.commander_button.disabled and not OS.has_feature("commercial")
+	var popup: PopupMenu = world.hud.get_node("NewMap").get_popup()
+	if popup.item_count > 2:
+		popup.set_item_disabled(popup.get_item_index(2),watching)
+	world.hud.get_node("CommanderToolbar").visible = watching
+	world.duel_pause.position = Vector2(8,86) if watching else Vector2(1030,5)
+	world.duel_rate.visible = watching
 	# The visible toolbar controls sit left to right, and the backing fits them.
 	var x := 8.0
-	for control: Control in [world.commander_focus,world.commander_style,world.commander_button,world.duel_button,world.duel_pause,world.duel_rate]:
+	for control: Control in [world.commander_button,world.duel_pause,world.duel_rate]:
+		if not watching: break
 		if not control.visible: continue
 		control.position.x = x
 		x += control.size.x+8.0

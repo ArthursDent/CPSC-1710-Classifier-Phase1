@@ -16,7 +16,7 @@ func fits(label: String, max_height := 240.0) -> Rect2:
 	var rect: Rect2 = view.panel.get_global_rect()
 	var stock: Rect2 = game.hud.get_node("StockPanel").get_global_rect()
 	check(view.panel.visible and rect.size.is_equal_approx(view.panel.get_combined_minimum_size()),label+" panel fits its contents: %s" % rect)
-	check(rect.position.x <= 10.0 and rect.end.x < stock.position.x and rect.end.y <= root.get_visible_rect().size.y-30.0 and rect.size.y <= max_height,
+	check(rect.position.x == 0.0 and rect.end.x < stock.position.x and is_equal_approx(rect.end.y,root.get_visible_rect().size.y) and rect.size.y <= max_height,
 		label+" panel is compact and clear of the stock column: %s" % rect)
 	for card: Node in view.cards.find_children("*","Button",true,false):
 		if card.is_visible_in_tree():
@@ -63,7 +63,7 @@ func run() -> void:
 	fits("Barracks")
 	check(not view.detail.text.contains("Click a card") and view.decommission_button.visible and view.decommission_button.size.x <= 30.0,"Recruit instructions are gone and Decommission is a corner icon")
 	var card: Button = view.product_buttons.infantry
-	check(card.size.x <= 64.0 and card.size.y <= 64.0 and card.tooltip_text.begins_with("Infantry"),"Recruit cards fit a 24px model portrait and are named on hover: %s" % card.size)
+	check(card.size.x <= 64.0 and card.size.y <= 74.0 and card.tooltip_text.begins_with("Infantry"),"Recruit cards fit a title and model portrait: %s" % card.size)
 	check(view.queue_slots.size() == 5 and view.queue_slots[0].size.x <= 42.0 and view.queue_slots[0].tooltip_text.contains("Infantry"),"The queue is five small squares")
 	game.economy.gold = 0.0
 	await settle()

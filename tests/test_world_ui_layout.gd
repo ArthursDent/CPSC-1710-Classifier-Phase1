@@ -25,6 +25,9 @@ func panel_bounds() -> void:
 		if button.is_visible_in_tree(): inside(view.panel,button,"Visible command button fits: "+str(button.name))
 	for button: Button in view.product_buttons.values()+view.build_buttons.values():
 		if not button.is_visible_in_tree(): continue
+		var content: Array = button.get_meta("construction_content")
+		check(content[0].visible and content[0].get_global_rect().end.y <= content[3].global_position.y,"Title above model "+button.name)
+		check(content[3].texture.get_image().get_pixel(0,0).a == 0,"Transparent model corner "+button.name)
 		for label: Node in button.find_children("*","Label",true,false):
 			inside(button,label,"Card label fits: "+button.text)
 	if view.training_controls.frame.visible:
@@ -32,6 +35,21 @@ func panel_bounds() -> void:
 		check(not view.cards.get_global_rect().intersects(view.training_controls.frame.get_global_rect()),"Cards clear training controls")
 
 func toolbar_bounds() -> void:
+	if not game.spectator_mode:
+		var menu: MenuButton = game.hud.get_node("NewMap")
+		check(not game.hud.has_node("DeveloperTools") and not game.hud.get_node("CommanderToolbar").visible,"No test toolbar during play")
+		check(not game.commander_button.visible and not game.raid_button.visible and not game.fog_button.visible,"Testing actions stay off the HUD")
+		check(not menu.get_global_rect().intersects(game.duel_pause.get_global_rect()),"Game menu clears pause")
+		var popup := menu.get_popup()
+		var scenarios := popup.get_item_submenu_node(popup.get_item_index(2))
+		scenarios.about_to_popup.emit()
+		scenarios.get_item_submenu_node(0).id_pressed.emit(1)
+		check(game.commander_focus.selected == 1,"Scenario menu selects commander focus")
+		var fog: bool = game.fog_button.button_pressed
+		scenarios.id_pressed.emit(14)
+		check(game.fog_button.button_pressed != fog,"Scenario menu toggles fog")
+		scenarios.id_pressed.emit(14)
+		return
 	var controls: Array = [game.commander_focus,game.commander_style,game.commander_button,game.duel_button,game.duel_pause,game.duel_rate]
 	var backing: Control = game.hud.get_node("CommanderToolbar")
 	for i in controls.size():
@@ -55,6 +73,13 @@ func _run() -> void:
 	game.economy.gold = 5000
 	game._refresh()
 	toolbar_bounds()
+	check(not game.status.visible and not game.treasury.visible,"Player HUD has no footer or duplicate text counters")
+	for counter: Button in game.counters:
+		check(counter.visible and counter.icon != null and counter.get_global_rect().end.y <= 40,"Pictorial counter in top row")
+		check(counter.get_node("PerMinute").text.ends_with("/min"),"Rate beside "+counter.name)
+	var frame: Rect2 = game.hud.get_node("MinimapFrame").get_global_rect()
+	check(game.hud.get_node("StockPanel").get_global_rect().end.x == frame.position.x,"Stocks touch minimap")
+	check(game.dozer_button.icon != null and game.dozer_button.get_global_rect().end.y == frame.position.y,"Dozer portrait touches minimap")
 	inside(game.hud.get_node("ResourceReadout"),game.treasury,"Treasury fits resource backing")
 	check(game.treasury.get_global_rect().end.x < game.fit_button.position.x,"Treasury clears camera control")
 	for key: String in game.stock_labels:
@@ -69,6 +94,21 @@ func _run() -> void:
 	mouse(game.screen_position(f._units[dozer].position),MOUSE_BUTTON_LEFT)
 	await settle()
 	check(view.mode() == "dozer","Normal Bulldozer selection opens construction")
+	var deck: Array = view._deck_buttons()
+	var first_enabled := -1
+	for index in mini(deck.size(),view.DECK_KEYS.size()):
+		if not deck[index].disabled:
+			first_enabled = index
+			break
+	check(first_enabled >= 0,"Construction deck exposes an available keyboard action")
+	if first_enabled >= 0:
+		var shortcut := InputEventKey.new()
+		shortcut.keycode = view.DECK_KEYS[first_enabled]
+		shortcut.alt_pressed = true
+		shortcut.pressed = true
+		root.push_input(shortcut,true)
+		check(view.placing != "","Alt shortcut activates a visible construction card")
+		view.placing = ""
 	for category: String in view.BUILD_CATEGORIES:
 		mouse(view.category_tabs[category].get_global_rect().get_center(),MOUSE_BUTTON_LEFT)
 		await settle()
@@ -94,6 +134,8 @@ func _run() -> void:
 	game._sync_units(0)
 	game._refresh()
 	await snapshot("world-hud-final-unit.png")
+	check(not game.unit_nodes[rifle].symbol.visible,"Selected unit has no floating name")
+	check(not view.training_controls.frame.visible and not view.equip_box.visible and not view.cards.get_node("InfantryEquipment").visible,"Field infantry has no Barracks actions")
 	for kind: String in ["barracks","vehicle_factory","uav_factory","construction_center","helo_factory","air_factory","artillery_factory"]:
 		var id: String = production.add_building(kind,Vector2(380,333),true)
 		game.select_unit("")
@@ -101,6 +143,9 @@ func _run() -> void:
 		game._refresh()
 		await settle()
 		panel_bounds()
+		if kind == "uav_factory":
+			check(view.portrait.visible and not view.title.visible and not view.detail.text.contains("HP"),"Factory portrait replaces ID and numeric health")
+			check(view.condition.visible and view.condition.value == 100.0 and view.upgrade_button.size.y >= 48,"Factory health and larger upgrade action")
 		if kind in ["barracks","vehicle_factory","uav_factory"]:
 			await snapshot("world-hud-final-"+kind+".png")
 	# Explicit mock-only helpers ensure the spectator UI check never uses API keys.

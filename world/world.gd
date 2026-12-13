@@ -184,6 +184,8 @@ var notice_time := 0.0
 
 var hud := CanvasLayer.new()
 var treasury := RichTextLabel.new()
+var counters := []
+var rate_labels: Array[Label] = []
 # Population (planning/population.md): Total and Working-Age pool readout under the top bar.
 var population_label := Label.new()
 var title_label := Label.new() # Top-left: the theatre and the game date (one minute is one month).
@@ -905,11 +907,12 @@ func _build_hud() -> void:
 	title_label.text = "THEATRE  ·  produced units"
 	title_label.name = "TheatreTitle"
 	title_label.position = Vector2(10,8)
+	title_label.add_theme_font_size_override("font_size",14)
 	hud.add_child(title_label)
 	var resource_back := Panel.new()
 	resource_back.name = "ResourceReadout"
-	resource_back.position = Vector2(250,2)
-	resource_back.size = Vector2(498,36)
+	resource_back.position = Vector2(192,2)
+	resource_back.size = Vector2(560,36)
 	resource_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var resource_style := StyleBoxFlat.new()
 	resource_style.bg_color = Color("#252c2c")
@@ -927,8 +930,8 @@ func _build_hud() -> void:
 	hud.add_child(treasury)
 	var population_back := Panel.new()
 	population_back.name = "PopulationReadout"
-	population_back.position = Vector2(310,44)
-	population_back.size = Vector2(688,32)
+	population_back.position = Vector2(584,2)
+	population_back.size = Vector2(168,36)
 	population_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var population_style := StyleBoxFlat.new()
 	population_style.bg_color = Color("#252c2cf5")
@@ -936,8 +939,33 @@ func _build_hud() -> void:
 	population_style.border_color = Color("#626c68")
 	population_back.add_theme_stylebox_override("panel",population_style)
 	hud.add_child(population_back)
-	population_label.position = Vector2(320,51)
-	population_label.size = Vector2(668,20)
+	population_label.hide()
+	for i in 4:
+		var key: String = ["gold","steel","fuel","people"][i]
+		var counter := Button.new()
+		counter.name = key.capitalize()+"Counter"
+		counter.position = Vector2([192,326,450,584][i],2)
+		counter.size = Vector2([134,124,134,168][i],36)
+		counter.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		counter.focus_mode = Control.FOCUS_NONE
+		counter.icon = ProductIcons.resource_icon(key)
+		counter.add_theme_constant_override("icon_max_width",24)
+		counter.add_theme_font_size_override("font_size",13)
+		counter.add_theme_color_override("font_color",Color("#f2d16b") if i == 0 else Color("#e5e8df"))
+		counter.flat = true
+		counter.mouse_default_cursor_shape = Control.CURSOR_ARROW
+		hud.add_child(counter)
+		counters.append(counter)
+		var rate := Label.new()
+		rate.name = "PerMinute"
+		rate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rate.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		rate.offset_right = -5
+		rate.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		rate.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		rate.add_theme_font_size_override("font_size",10)
+		counter.add_child(rate)
+		rate_labels.append(rate)
 	population_label.clip_text = true
 	population_label.add_theme_font_size_override("font_size",12)
 	population_label.add_theme_color_override("font_color",Color("#e5e8df"))
@@ -1012,14 +1040,15 @@ func _build_hud() -> void:
 	hud.add_child(load_button)
 	var new_map := MenuButton.new()
 	new_map.name = "NewMap"
-	new_map.text = "New map"
+	new_map.text = "Game"
 	new_map.flat = false
 	new_map.tooltip_text = "Start a new single-player game: Fronts or Ridge Pass"
-	new_map.position = Vector2(620,86)
+	new_map.position = Vector2(908,5)
 	new_map.custom_minimum_size = Vector2(110,30)
 	new_map.get_popup().add_item("Fronts",0)
 	new_map.get_popup().add_item("Ridge Pass",1)
-	new_map.get_popup().id_pressed.connect(func(id): new_skirmish.call_deferred("fronts" if id == 0 else "ridge_pass"))
+	new_map.get_popup().id_pressed.connect(func(id):
+		if id in [0,1]: new_skirmish.call_deferred("fronts" if id == 0 else "ridge_pass"))
 	hud.add_child(new_map)
 	smoke_button.text = "Fire smoke"
 	smoke_button.position = Vector2(192,48)
@@ -1044,28 +1073,16 @@ func _build_hud() -> void:
 	fog_button.toggled.connect(set_fog)
 	hud.add_child(fog_button)
 	HUDControls.install(self,armored_button)
-	var footer := Panel.new()
-	footer.theme = SteelTheme.build()
-	# The footer and the command bar stop short of the minimap square at the bottom right.
-	var footer_width := 1184.0-MINIMAP_RESERVE
-	footer.position = Vector2(0,718)
-	footer.size = Vector2(footer_width,34)
-	hud.add_child(footer)
-	status.position = Vector2(10,724)
-	status.size = Vector2(footer_width-20,22)
-	status.clip_text = true
+	# Keep the detailed readout available on hover without reserving a footer.
+	status.hide()
 	hud.add_child(status)
 	var help := controls_help
 	help.tooltip_text = "Select all at this site:\nCtrl+I Infantry · Ctrl+C Armor · Ctrl+D Drones\nCtrl+R Artillery · Ctrl+H Aviation · Ctrl+B Dozers"
 	help.text = "Click or drag to select · Right-click move/target · M T F C orders · Wheel zoom · Middle-drag pan · Ctrl+middle-drag tilt · F6 balance"
-	help.position = Vector2(10,720)
-	help.size = Vector2(footer_width-20,22)
 	help.clip_text = true
 	help.visible = false # The control hints are the status line's tooltip.
 	status.mouse_filter = Control.MOUSE_FILTER_PASS
 	hud.add_child(help)
-	help.size = Vector2(footer_width-20,22) # Again after entering the tree, so the text clips before the stock panel.
-	status.size = Vector2(footer_width-20,22)
 	var Minimap = load("res://world/minimap.gd")
 	var frame := Panel.new() # Steel surround, part of the bottom bar.
 	frame.name = "MinimapFrame"
@@ -1087,7 +1104,7 @@ func _build_stock_panel(Minimap) -> void:
 	panel.theme = SteelTheme.build()
 	panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	panel.offset_right = -(Minimap.MARGIN+Minimap.SIZE+6.0+8.0)
+	panel.offset_right = -(Minimap.MARGIN+Minimap.SIZE+6.0)
 	panel.offset_left = panel.offset_right-(STOCK_PANEL_WIDTH-8.0)
 	panel.offset_bottom = -Minimap.MARGIN+6.0
 	panel.offset_top = -Minimap.MARGIN-Minimap.SIZE-6.0 # Same height as the minimap frame.
@@ -1146,12 +1163,15 @@ func _build_stock_panel(Minimap) -> void:
 	# Above the minimap: one button that cycles the selection through the player's Bulldozers.
 	dozer_button.name = "BulldozerCycle"
 	dozer_button.theme = SteelTheme.build()
+	dozer_button.icon = ProductIcons.icon("bulldozer")
+	dozer_button.add_theme_constant_override("icon_max_width",30)
+	dozer_button.add_theme_font_size_override("font_size",13)
 	dozer_button.focus_mode = Control.FOCUS_NONE
 	dozer_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	dozer_button.offset_left = -Minimap.MARGIN-Minimap.SIZE-6.0
 	dozer_button.offset_right = -Minimap.MARGIN+6.0
-	dozer_button.offset_bottom = -Minimap.MARGIN-Minimap.SIZE-10.0
-	dozer_button.offset_top = dozer_button.offset_bottom-32.0
+	dozer_button.offset_bottom = -Minimap.MARGIN-Minimap.SIZE-6.0
+	dozer_button.offset_top = dozer_button.offset_bottom-40.0
 	dozer_button.tooltip_text = "Select the next Bulldozer and centre the camera on it"
 	dozer_button.pressed.connect(cycle_bulldozer)
 	hud.add_child(dozer_button)
@@ -1401,7 +1421,7 @@ func _apply_detail() -> void:
 	# side-coloured marker above it.
 	var compact: bool = spectator_mode and map_template == "fronts"
 	var glyphs: bool = compact and show_models and altitude >= GLYPH_MIN
-	var hide_unit_labels: bool = compact and show_models and not glyphs
+	var hide_unit_labels: bool = show_models and (not spectator_mode or (compact and not glyphs))
 	var mine := player_units()
 	var picked := _selected_set()
 	for id: String in unit_nodes:
@@ -1426,7 +1446,7 @@ func _apply_detail() -> void:
 			if not unit.is_empty(): _pose(view,unit,0.0)
 		if view.group.visible != (show_models and seen): view.group.visible = show_models and seen
 		if view.symbol.visible != (seen and not hide_unit_labels): view.symbol.visible = seen and not hide_unit_labels
-		var tag := (_role_glyph(forces._enemies.get(id,{})) if glyphs else "▮") if compact else "✕ "+(_symbol_id(id) if not show_models else id)
+		var tag := (_role_glyph(forces._enemies.get(id,{})) if glyphs else "▮") if compact else ("✕ "+id if spectator_mode else "✕")
 		if view.symbol.text != tag: view.symbol.text = tag
 		var size := 44 if glyphs else (30 if show_models else 22)
 		if view.symbol.font_size != size: view.symbol.font_size = size
@@ -1439,15 +1459,15 @@ func _apply_detail() -> void:
 			if not unit.is_empty(): _pose(view,unit,0.0)
 		if view.group.visible != (show_models and seen): view.group.visible = show_models and seen
 		if view.symbol.visible != (seen and not hide_unit_labels): view.symbol.visible = seen and not hide_unit_labels
-		var tag := "◇ "+(_symbol_id(id) if not show_models else id)
+		var tag := "◇ "+id if spectator_mode else "◇"
 		if view.symbol.text != tag: view.symbol.text = tag
 		var size := 30 if show_models else 22
 		if view.symbol.font_size != size: view.symbol.font_size = size
 		_set_label_alpha(view.symbol,lerpf(0.25,1.0,symbol_alpha))
 	for id: String in stale_symbols:
 		var label: Label3D = stale_symbols[id]
-		if label.visible != (not hide_unit_labels): label.visible = not hide_unit_labels
-		var tag := "? "+(_symbol_id(id) if not show_models else id)
+		label.visible = true
+		var tag := "? "+id if spectator_mode else "?"
 		if label.text != tag: label.text = tag
 		var size := 26 if show_models else 20
 		if label.font_size != size: label.font_size = size
@@ -1487,6 +1507,7 @@ static func _symbol_id(id: String) -> String:
 	return s
 
 func _player_symbol_text(unit: Dictionary, chosen: bool, show_models: bool) -> String:
+	if not spectator_mode and not show_models: return _role_glyph(unit)
 	if spectator_mode and map_template == "fronts": return _role_glyph(unit) if show_models and altitude >= GLYPH_MIN else "▮"
 	var led: bool = unit.has("commander") # A Commander rides inside: gold-shifted symbol and a CDR tag.
 	var label_id: String = unit.id if (show_models or chosen) else _symbol_id(unit.id)
@@ -2296,11 +2317,23 @@ func revealers() -> Dictionary:
 		if unit.get("drone_role","") != "":
 			sight = unit.sight
 		result[unit.id] = {"at":World.to_metres(unit.position),"sight":sight*World.METRES_PER_UNIT}
-	for id: String in production_view.production.buildings:
-		var building: Dictionary = production_view.production.buildings[id]
+	_add_building_sight(result,production_view.production)
+	return result
+
+func _add_building_sight(result: Dictionary, production) -> void:
+	for id: String in production.buildings:
+		var building: Dictionary = production.buildings[id]
 		if building.hp > 0.0:
 			result[id] = {"at":World.to_metres(building.position),
-				"sight":maxf(forces.building_sight(),Forces.AntiAir.sight(building) if production_view.production.operational(id) else 0.0)*World.METRES_PER_UNIT}
+				"sight":maxf(forces.building_sight(),Forces.AntiAir.sight(building) if production.operational(id) else 0.0)*World.METRES_PER_UNIT}
+
+# Tab chooses the economy to manage. Terrain illumination belongs to the whole side.
+func _fog_sources() -> Dictionary:
+	if registry == null: return revealers()
+	var result := revealers().duplicate()
+	for site: String in registry.records:
+		if site != registry.active and registry.holds(site):
+			_add_building_sight(result,registry.records[site].production)
 	return result
 
 # revealers() as [positions, sight radii] in metres, for the per-tick oil discovery without its ~100 dictionaries.
@@ -2408,7 +2441,7 @@ func _sync_units(delta: float) -> void:
 		oil_view.sync()
 		rail_view.sync()
 	if fog_enabled:
-		fog.sync(revealers())
+		fog.sync(_fog_sources())
 	_sync_revealers = null
 	projectiles.size_scale = clampf(altitude/80.0,1.0,16.0)
 	projectiles.round_budget = clampi(roundi(1200.0/maxf(altitude,1.0)),2,12) # Fewer tracers per volley as the camera rises.
@@ -3219,12 +3252,11 @@ func _refresh() -> void:
 					commander.result if commander.result != "" else "Take both enemy outposts",
 					commander.blue_name,commander.blue_decision,commander.fronts_name,commander.decision]
 	_update_commander_cards()
-	var income: float = economy.income_per_minute+mining.baseline_rate(production_view.production)*60.0+_capture_rates().gold_per_min
+	var rates := _resource_rates()
 	treasury.text = "[color=#f2d16b]Gold %d[/color]    Steel %d    [color=%s]Fuel %d%s[/color]\n[font_size=11][color=#aeb8b0]Gold +%.1f/min    ·    Fuel +%.0f / −%.1f per min[/color][/font_size]" % [
 		floori(economy.gold),economy.stockpiles.get("steel",0),"#ff8270" if site_out_of_fuel() else "#e5e8df",
-		economy.stockpiles.get("fuel",0)," EMPTY" if site_out_of_fuel() else "",income,Fuel.production_per_minute(production_view.production),
-		fuel.burn_rate*60.0+diplomacy.standing_quantity("export","fuel")*60.0/Diplomacy.MONTH_SECONDS] # Burn plus standing exports.
-	_update_population()
+		economy.stockpiles.get("fuel",0)," EMPTY" if site_out_of_fuel() else "",rates.gold,rates.supply,rates.burn]
+	_update_population(rates)
 	var stock: Dictionary = economy.stockpiles
 	var drones := 0
 	for key: String in stock:
@@ -3321,6 +3353,7 @@ func _refresh() -> void:
 	if spectator_mode:
 		status.text = "Watching | Camera %s | Blue %d formations / Red %d formations | Commanders control armies" % [scale_text,commander._red_units("blue").size(),commander._red_units().size()]
 		treasury.text = "BLUE Gold %d · Fuel %d  |  RED Gold %d · Fuel %d" % [floori(economy.gold),economy.stockpiles.get("fuel",0),floori(commander.red_economy.gold),commander.red_economy.stockpiles.get("fuel",0)]
+	title_label.tooltip_text += "\n"+status.text+"\n"+status.tooltip_text
 	HUDControls.refresh(self)
 
 # ---------------------------------------------------------------- input
@@ -3400,7 +3433,7 @@ func _click_select(screen: Vector2) -> void:
 # Screen distance from the cursor to the nearest drawn figure (unless hidden under a roof) or visible symbol.
 func _figure_distance(view: Dictionary, screen: Vector2, roofed: bool) -> float:
 	var points: Array[Vector3] = []
-	if view.symbol.modulate.a > 0.1: points.append(view.symbol.global_position)
+	if view.symbol.visible and view.symbol.modulate.a > 0.1: points.append(view.symbol.global_position)
 	if view.group.visible and not roofed:
 		for member: Node3D in view.members:
 			if member.visible: points.append(member.global_position+Vector3.UP)
@@ -3501,21 +3534,56 @@ func _fronts_status() -> String:
 		parts.append(label)
 	return "Outposts: "+" · ".join(parts)+" · Take both enemy outposts"
 
-func _capture_rates() -> Dictionary:
-	return capture_points.site_rates(registry.active if registry != null else map_site_id,production_view.production)
+func _resource_rates() -> Dictionary:
+	var shared: bool = registry != null and registry.shared_economy
+	var held: int = registry.held_outposts() if shared else 0
+	var rates := {"gold":economy.income_per_minute+held*economy.outpost_gold_rate(),
+		"population":held*float(ProductionView.Data.SETTINGS.get("outpost_population",10.0)),
+		"steel":0.0,"supply":0.0,"burn":0.0}
+	var sites: Array = registry.records.keys() if shared else [registry.active if registry != null else map_site_id]
+	for site: String in sites:
+		if shared and not registry.holds(site): continue
+		var p = registry.records[site].production if shared else production_view.production
+		var tank = registry.records[site].fuel if shared else fuel
+		var trade = registry.records[site].diplomacy if shared else diplomacy
+		var capture: Dictionary = capture_points.site_rates(site,p)
+		rates.gold += mining.baseline_rate(p)*60.0+capture.gold_per_min
+		rates.population += capture.population_per_min
+		rates.supply += Fuel.production_per_minute(p)
+		rates.burn += tank.burn_rate*60.0+trade.standing_quantity("export","fuel")*60.0/Diplomacy.MONTH_SECONDS
+		for mill: Dictionary in p.buildings.values():
+			if mill.kind != Mining.STEEL_MILL or not p.operational(mill.id): continue
+			if mill.get("ore",0.0) < Mining.ORE_PER_STEEL-0.000001: continue
+			if p.hauled and Mining.Hauling.output(mill) >= Mining.Hauling.output_cap(): continue
+			rates.steel += 60.0*ProductionView.Production.staff_speed(mill)/Mining.STEEL_SECONDS
+	return rates
 
-func _update_population() -> void:
+func _update_population(rates := {}) -> void:
+	if rates.is_empty(): rates = _resource_rates()
 	title_label.text = "SPECTATOR" if spectator_mode else "SKIRMISH" if OS.has_feature("commercial") else "MAP DEVELOPMENT" if Map.enabled else "THEATRE  ·  %s" % diplomacy.date_text()
 	title_label.tooltip_text = "Game clock: one minute is one month. Standing imports and exports place one shipment a month."
 	title_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	hud.get_node("PopulationReadout").visible = not spectator_mode
-	population_label.visible = not spectator_mode
+	treasury.visible = spectator_mode
 	var base_rate := float(ProductionView.Data.SETTINGS.get("population_growth",20.0))
-	var growth: float = base_rate*(2.0 if economy.subsidize_remaining > economy.TIMER_EPSILON else 1.0)+_capture_rates().population_per_min
+	var growth: float = base_rate*(2.0 if economy.subsidize_remaining > economy.TIMER_EPSILON else 1.0)+rates.population
 	var sub_note := "  ·  Birthrate 2x (%ds)" % ceili(economy.subsidize_remaining) if economy.subsidize_remaining > economy.TIMER_EPSILON else ""
 	population_label.text = "Population %d (+%.0f/min)  ·  Working-Age %d (+%.0f/min)%s" % [
 		floori(economy.population+0.000001),growth,economy.working_age_count(),growth*0.5,sub_note]
 	population_label.tooltip_text = population_label.text
+	var amounts := [str(floori(economy.gold)),str(economy.stockpiles.get("steel",0)),
+		"EMPTY" if site_out_of_fuel() else str(economy.stockpiles.get("fuel",0)),
+		"%d  /  %d%s" % [floori(economy.population+0.000001),economy.working_age_count()," ×2" if sub_note != "" else ""]]
+	var changes := [rates.gold,rates.steel,rates.supply-rates.burn,growth]
+	for i in counters.size():
+		counters[i].visible = not spectator_mode
+		counters[i].text = amounts[i]
+		counters[i].tooltip_text = population_label.text if i == 3 else treasury.get_parsed_text()
+		var change: float = snappedf(changes[i],0.1)
+		rate_labels[i].text = ("+" if change > 0 else "")+String.num(change,1)+"/min"
+		rate_labels[i].modulate = Color("#89e6be") if change > 0 else (Color("#ff9485") if change < 0 else Color("#b7c3c9"))
+	counters[1].tooltip_text = "Steel · active mill output per minute before hauling"
+	counters[2].modulate = Color("#ff8270") if site_out_of_fuel() else Color.WHITE
 
 func _unhandled_input(event: InputEvent) -> void:
 	if spectator_mode:

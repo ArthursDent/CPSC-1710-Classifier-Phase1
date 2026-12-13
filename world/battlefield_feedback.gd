@@ -161,6 +161,7 @@ func _draw() -> void:
 		for side: float in [-1.0,1.0]:
 			_line(b,b-direction.rotated(side*0.5)*10.0,ATTACK,2.0)
 	for badge: Dictionary in experience:
+		if not world.ranges_held: break
 		var at: Variant = _screen(badge.at)
 		if at == null: continue
 		var font := get_theme_default_font()

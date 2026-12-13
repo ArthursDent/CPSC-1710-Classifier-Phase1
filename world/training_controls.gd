@@ -84,6 +84,7 @@ func refresh() -> void:
 	var unit: Dictionary = view._lead()
 	var is_building: bool = building.get("kind","") == "barracks" and p.operational(view.selected)
 	var is_unit: bool = view.selected == "" and unit.get("variant","") in Training.PRODUCTS
+	if is_unit: is_unit = Training._nearest(p,unit.position,1.0) != ""
 	box.visible = (is_building or is_unit) and view.mode() != "group"
 	frame.visible = box.visible
 	if not box.visible:

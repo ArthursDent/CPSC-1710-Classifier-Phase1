@@ -63,6 +63,10 @@ func ridge_pass_case() -> void:
 	check(game.registry.records.keys() == ["blue_hub","blue_north","red_north"],"Ridge Pass has one forward outpost per side and one player hub")
 	check(game.registry.outposts.size() == 2 and game.capture_points.points.size() == 1,"Two forward outposts and one central neutral objective")
 	check(game.player_side() == "blue" and game.commander != null,"Normal Ridge Pass launch has player control and active enemy commander")
+	game._sync_units(0.0)
+	for site: String in ["blue_north","blue_hub"]:
+		var buildings: Dictionary = game.registry.records[site].production.buildings
+		check(not buildings.is_empty() and buildings.keys().all(func(id): return game.fog.circles.has(id)),"Friendly site illuminated before Tab: "+site)
 	check(game.hud.get_node("NewMap").get_popup().get_item_text(1) == "Ridge Pass","New map menu exposes Ridge Pass")
 	check(not game.hud.get_node("NewMap").get_global_rect().intersects(game.fog_button.get_global_rect()),"New map selector remains clear of Fog controls")
 	for side: String in ["blue","red"]:

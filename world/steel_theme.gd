@@ -15,17 +15,22 @@ static func inset(fill: Color, border: Color, padding := 8) -> StyleBoxFlat:
 	box.set_content_margin_all(padding)
 	return box
 
-static func _box(file: String, edge: int, content: int) -> StyleBoxTexture:
-	var box := StyleBoxTexture.new()
-	box.texture = load(DIR+file)
-	box.texture_margin_left = edge
-	box.texture_margin_right = edge
-	box.texture_margin_top = edge
-	box.texture_margin_bottom = edge
-	box.content_margin_left = content
-	box.content_margin_right = content
-	box.content_margin_top = content
-	box.content_margin_bottom = content
+static func _box(file: String, edge: int, content: int) -> StyleBoxFlat:
+	var fill := Color("#171e24")
+	var border := Color("#56616a")
+	if file.contains("hover"):
+		fill = Color("#303e49")
+		border = Color("#d8b46a")
+	elif file.contains("pressed"):
+		fill = Color("#3c382b")
+		border = Color("#e7bd65")
+	elif file.contains("disabled"):
+		fill = Color("#12181d")
+		border = Color("#303b44")
+	var box := inset(fill,border,content)
+	box.border_width_top = 2
+	box.shadow_color = Color(0,0,0,0.45)
+	box.shadow_size = 3 if file == "panel.png" else 0
 	return box
 
 static func build() -> Theme:

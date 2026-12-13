@@ -7,6 +7,23 @@ const EDGE := Color("#101719")
 const METAL := Color("#d9e1d7")
 const SIGNAL := Color("#f2d16b")
 static var _cache := {}
+static var _cutouts := {}
+
+# Catalogue thumbnails were composited over BG. Key that matte out once at
+# native resolution, before the UI scales or tints the portrait.
+static func cutout(texture: Texture2D) -> Texture2D:
+	if texture == null: return null
+	if not _cutouts.has(texture):
+		var pixels := texture.get_image()
+		if pixels.is_compressed(): pixels.decompress()
+		pixels.convert(Image.FORMAT_RGBA8)
+		for y in pixels.get_height():
+			for x in pixels.get_width():
+				if pixels.get_pixel(x,y).to_rgba32() == BG.to_rgba32():
+					pixels.set_pixel(x,y,Color.TRANSPARENT)
+		pixels.fix_alpha_edges()
+		_cutouts[texture] = ImageTexture.create_from_image(pixels)
+	return _cutouts[texture]
 
 static func icon(product: String) -> Texture2D:
 	if not _cache.has(product):
@@ -71,6 +88,29 @@ static func _draw_resource(resource: String) -> Image:
 	var image := Image.create(SIZE,SIZE,false,Image.FORMAT_RGBA8)
 	image.fill(BG)
 	match resource:
+		"gold":
+			for stack: Vector2i in [Vector2i(13,2),Vector2i(26,4)]:
+				for i: int in stack.y:
+					var y := 31-i*6
+					_rect(image,Rect2i(stack.x-9,y-4,18,6),Color("#ac641b"))
+					_rect(image,Rect2i(stack.x-9,y-5,18,4),Color("#ffbf32"))
+					_rect(image,Rect2i(stack.x-6,y-6,12,2),Color("#fff29e"))
+					_rect(image,Rect2i(stack.x-5,y-3,3,4),Color("#ffdf64"))
+		"fuel":
+			_rect(image,Rect2i(10,5,13,9),Color("#e79653"))
+			_rect(image,Rect2i(13,8,7,4),BG)
+			_rect(image,Rect2i(26,7,6,6),METAL)
+			_rect(image,Rect2i(7,12,26,24),Color("#ac412e"))
+			_rect(image,Rect2i(8,12,23,21),Color("#dc623c"))
+			for i in 15:
+				for x in [13+i,27-i]: _rect(image,Rect2i(x,15+i,2,2),Color("#ffac69"))
+		"people":
+			for x in [9,31,20]:
+				var y := 10 if x == 20 else 14
+				var shade := Color("#f1e7c6") if x == 20 else Color("#89b6c1")
+				_circle(image,Vector2(x,y),5,shade)
+				_rect(image,Rect2i(x-6,y+6,13,13),shade)
+				_rect(image,Rect2i(x-4,y+16,9,7),shade)
 		"steel": # Stacked ingots.
 			for row in 3:
 				for col in 3-row:
