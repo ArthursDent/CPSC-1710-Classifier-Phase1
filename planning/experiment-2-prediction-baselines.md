@@ -1,5 +1,7 @@
 # Model-identity prediction versus baselines
 
+> **Scoring defect (2026-12-13):** test scoring ran without `model.eval()`, so dropout was active and the numbers below carry dropout noise. Deterministic rescoring and replacement figures: [rescored results](experiment-2-frozen-primary.md#scoring-defect-found-in-the-december-12-follow-ups).
+
 Authorized December 12, 2026. Separate follow-up after E2 country-policy and
 four-model classification test results were already exposed. No new paid calls,
 collection, deployment or modifications to the original experiment artifacts.

@@ -1,6 +1,6 @@
 ﻿# Independent Phase 0 review
 
-Reviewed 2026-12-12 against `planning/assignment-commercial-review.md`. Original build: `outputs/commercial-builds/20261212T045848Z/`; isolated player copy: `outputs/commercial-smoke/20261212T050213Z/player/`. This review did not modify source gameplay, exports, experiment files or existing build packages.
+Reviewed 2026-12-12 against `planning/archive/assignments/assignment-commercial-review.md`. Original build: `outputs/commercial-builds/20261212T045848Z/`; isolated player copy: `outputs/commercial-smoke/20261212T050213Z/player/`. This review did not modify source gameplay, exports, experiment files or existing build packages.
 
 ## Findings and disposition
 

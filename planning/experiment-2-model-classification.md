@@ -1,5 +1,7 @@
 # Four-model classification follow-up
 
+> **Scoring defect (2026-12-13):** test scoring ran without `model.eval()`, so dropout was active and the numbers below carry dropout noise. Deterministic rescoring and replacement figures: [rescored results](experiment-2-frozen-primary.md#scoring-defect-found-in-the-december-12-follow-ups).
+
 Authorized December 12, 2026. Classify the recorded GPT-OSS 20B, GLM 5.3 Flash,
 DeepSeek V4.1 Flash and Gemma 3 27B IT systems from gameplay history. This is a
 separate follow-up after related E2 country/policy results were exposed. No
