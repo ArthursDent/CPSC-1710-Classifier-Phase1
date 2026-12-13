@@ -199,6 +199,18 @@ func mobile_radar_world() -> void:
 			await process_frame
 			await process_frame
 			root.get_texture().get_image().save_png("res://outputs/mobile-radar/report.png")
+			# Radar On/Off switch on the selected radar's HUD (2026-12-13).
+			game.select_unit(radar.id)
+			game.focus = World.to_metres(radar.position)
+			game.altitude = 120
+			game._update_camera()
+			for state: String in ["on","off"]:
+				game.production_view.refresh()
+				await process_frame
+				await process_frame
+				root.get_texture().get_image().save_png("res://outputs/mobile-radar/button-%s.png" % state)
+				if state == "on": game.production_view.jammer_button.pressed.emit()
+			game.production_view.jammer_button.pressed.emit()
 		game._physics_process(30)
 		check(not f.radar_reports.blue.has(gun),"World tick expires radar report after restore")
 	game.queue_free()

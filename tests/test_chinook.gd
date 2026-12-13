@@ -429,6 +429,7 @@ func _run() -> void:
 		f.step(1.0/60)
 		if plane.landed: break
 	check(plane.landed and plane.position.distance_to(stand) < 1.0 and f.on_pad(plane),"The C-130 lands back on the Airstrip stand")
+	check(plane.watch_direction == Vector2.DOWN,"It parks along the north-south runway")
 
 	# Rotatable Airstrip (2026-12-13): R turns the runway east-west while placing; footprint, stand and model follow.
 	f.add_product("bulldozer",open_point(Vector2(300,260)))
@@ -460,6 +461,21 @@ func _run() -> void:
 		check(f.pad_position(ew).is_equal_approx(Data.airstrip_stand(ew.position,Vector2i.RIGHT)) and not f.pad_position(ew).is_equal_approx(Data.airstrip_stand(ew.position)),"The C-130 stand turns with the runway")
 		view.sync(0.0)
 		check(view.nodes.has(ew_strip) and is_equal_approx(view.nodes[ew_strip].root.rotation.y,PI*0.5),"The Airstrip model is turned east-west")
+		view.cancel_placing()
+		ew.build_remaining = 0.0
+		var parked: String = f.add_product("c130",f.pad_position(ew)+(ew.position-production.buildings[strip].position).normalized()*30.0) # Beyond the N-S strip, so this one is nearest.
+		f._units[parked].landed = false
+		f._units[parked].watch_direction = Vector2.DOWN
+		check(f.return_to_base(parked) == "","The C-130 is sent to land")
+		for i in 1800:
+			f.step(1.0/60)
+			if f._units[parked].landed: break
+		check(f._units[parked].landed and f._units[parked].position.distance_to(f.pad_position(ew)) < 1.0 and f._units[parked].watch_direction == Vector2.RIGHT,"A C-130 landing on the east-west Airstrip parks along the runway")
+		if "render" in OS.get_cmdline_user_args():
+			game.select_unit("")
+			look_at(ew.position,260.0)
+			await snap("world-airstrip-east-west.png")
+		f._units.erase(parked)
 		var turned := Save.snapshot(game)
 		ew.axis = Vector2i.DOWN
 		check(Save.restore(game,turned) == "" and game.production_view.production.buildings[ew_strip].axis == Vector2i.RIGHT,"Save restores the Airstrip axis")

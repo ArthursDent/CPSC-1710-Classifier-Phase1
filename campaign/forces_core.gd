@@ -1324,6 +1324,7 @@ func _step_aircraft_each(delta: float) -> void:
 					unit.position = unit_pad(unit,site)
 					unit["landed"] = true
 					unit["rearm"] = 0.0
+					if site.kind == "airstrip": unit["watch_direction"] = Vector2(site.get("axis",Vector2i.DOWN)) # Park along the runway.
 			if not unit.get("landed",false) or not on_pad(unit):
 				continue
 			unit.hp = minf(float(unit.max_hp),float(unit.hp)+float(unit.max_hp)*delta/maxf(0.1,float(ProductionData.SETTINGS.get("aircraft_repair_seconds",AIR_REPAIR_SECONDS))))
