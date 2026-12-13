@@ -1,5 +1,7 @@
 # E1 pre-training and E2 fine-tuning comparison
 
+> **Scoring defect (2026-12-13):** test scoring ran without `model.eval()`, so dropout was active and the numbers below carry dropout noise. See [frozen primary report](experiment-2-frozen-primary.md#scoring-defect-found-in-the-december-12-follow-ups). Deterministic rescoring and replacement figures: [rescored results](experiment-2-frozen-primary.md#scoring-defect-found-in-the-december-12-follow-ups).
+
 Authorized December 12, 2026. Separate follow-up experiment; original collection,
 analysis plans, recordings, checkpoints and budget ledgers remain immutable.
 Implementation: `tools/experiments/e1_e2_transfer.py`. Evidence directory:
