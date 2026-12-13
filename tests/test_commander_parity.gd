@@ -438,3 +438,34 @@ func _test_scripted_research() -> void:
 	if not hover_dec.is_empty():
 		var dropped_off: Dictionary = orders.execute(hover_dec[0],hover_view,f,100.0,side_state)
 		check(dropped_off.status == "accepted" and f.transport_load(f._enemies[bird]) == 0 and not f._enemies[bird].landed and f._enemies.has(hurt_co),"Hover unload puts the company down while the Little Bird stays airborne: %s" % dropped_off.reason)
+	# Little Bird avoids known air defence; the C-130 does not (user).
+	f._enemies[bird].position = open_near(helo_pad+Vector2(5,0))
+	f._enemies[bird].landed = true
+	f._enemies[bird].destination = null
+	var second_hurt: String = f.add_enemy_product("infantry",open_near(f._enemies[bird].position+Vector2(4,4)))
+	f._enemies[second_hurt].hp = f._enemies[second_hurt].max_hp*0.4
+	check(f.submit_board(second_hurt,bird) == "","A second depleted company boards the Little Bird")
+	for i in 120: f.step(1.0/30.0)
+	var aa_cmd := Scripted.new({"name":"balanced","air":true})
+	var bird_order := func(view: Dictionary) -> Array: return aa_cmd.decide(view,Orders.available(view),{"events":[]}).orders.filter(func(o): return bird in o.get("units",[]) and o.type == "defend_position")
+	var clear_view := m.observation(side,null,orders)
+	var line: Vector2 = Orders.resolve("launch_line",clear_view)
+	var clear_go: Array = bird_order.call(clear_view)
+	check(clear_go.size() == 1 and clear_go[0].target == "launch_line","With no known air defence the Little Bird flies to the launch line: %s" % [clear_go])
+	var sa7_reach: float = float(Data.SA7_UPGRADE.sheet.range)/Data.SHEET_UNITS_PER_MAP_UNIT*float(Data.SETTINGS.range_scale)*1.2
+	var sa7_view := m.observation(side,null,orders)
+	sa7_view.reports.append({"id":"aa-sa7","kind":"rifle","type":"unit","product":"infantry","anti_air":true,"position":line,"age":0.0,"hp_fraction":1.0})
+	var detour: Array = bird_order.call(sa7_view)
+	var detour_ok := detour.is_empty() # Holding is acceptable when every candidate is covered.
+	if detour.size() == 1 and str(detour[0].target).begins_with("point:"):
+		detour_ok = Vector2(Orders.resolve(detour[0].target,sa7_view)).distance_to(line) > sa7_reach
+	check(detour_ok,"With an SA-7 on the launch line the Little Bird drops outside its reach (%.0f) or holds: %s" % [sa7_reach,detour])
+	var s300_view := m.observation(side,null,orders)
+	var rear: Vector2 = line+line.direction_to(s300_view.home)*120.0 # Second battery covers the rear drop candidates.
+	for at: Vector2 in [line,rear]:
+		s300_view.reports.append({"id":"aa-s300-%d" % s300_view.reports.size(),"kind":"s300","type":"unit","product":"s300","anti_air":true,"position":at,"age":0.0,"hp_fraction":1.0})
+	check(bird_order.call(s300_view).is_empty(),"S-300s covering every drop keep the Little Bird on its pad")
+	var stale_view := m.observation(side,null,orders)
+	stale_view.reports.append({"id":"aa-old","kind":"rifle","type":"unit","product":"infantry","anti_air":true,"position":line,"age":1000.0,"hp_fraction":1.0})
+	var stale_go: Array = bird_order.call(stale_view)
+	check(stale_go.size() == 1 and stale_go[0].target == "launch_line","An old air-defence report is ignored: %s" % [stale_go])

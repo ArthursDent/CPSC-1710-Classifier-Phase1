@@ -1,7 +1,6 @@
 extends "res://campaign/commander/scripted_commander.gd"
 
 # Fronts tactics use the same paid production and structured orders as the player.
-const Orders = preload("res://campaign/commander/orders.gd")
 var _air_threat := false
 var _fuel_needed := false # Derived from own stock and aircraft at every decision.
 var _smoke_until := 0.0

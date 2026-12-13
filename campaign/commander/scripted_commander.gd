@@ -64,6 +64,7 @@ var _wave_strength := 0.0
 var _wave_target := "" # The objective the current wave was sent at.
 var _boarding := {} # rider id -> Chinook id while the company walks to it
 var _sent_home := {} # aircraft id -> true until it lands
+var _drops := {} # Little Bird id -> drop point chosen clear of known air defence, until back on the pad
 var _hover_tried := {} # Little Bird id -> true once a hover unload was ordered on this trip
 var gold_left := 0.0 # Gold the last decision had not committed to orders.
 var _expander := "" # the company sent to hold an expansion site
@@ -289,6 +290,8 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 # units reported within ODDS_RADIUS of the target in the last ODDS_AGE seconds.
 const ODDS_RADIUS := 120.0 # About 500 m.
 const ODDS_AGE := 240.0
+const AA_MARGIN := 1.2 # Reports carry no training level, so pad the sheet reach.
+const DROP_STEP := 60.0 # About 250 m between Little Bird drop candidates.
 const UNCOUNTED := ["delivery_truck"]
 # Works (user 2026-11-29, after turtle won 9/9): attacks into held works lost 3-6 units per kill, so an enemy unit within
 # WORKS_REACH of a trench or bunker cell the objective lists ("works", positions) counts WORKS_WEIGHT. Empty works add nothing.
@@ -396,10 +399,12 @@ func _air(observation: Dictionary, by_id: Dictionary, garrisoned: Dictionary, no
 					at_pad = true
 			var walking: bool = _boarding.values().has(unit.id)
 			if load <= 0.0: _hover_tried.erase(unit.id)
-			if load > 0.0 and unit.landed and not at_pad and unit.position.distance_to(front) <= 40.0:
+			if load <= 0.0 and at_pad: _drops.erase(unit.id)
+			var drop: Vector2 = _drops.get(unit.id,front)
+			if load > 0.0 and unit.landed and not at_pad and unit.position.distance_to(drop) <= 40.0:
 				out.append({"type":"unload","units":[unit.id]})
 				notes.append("%s unloads at the launch line." % unit.id)
-			elif load > 0.0 and not unit.landed and unit.position.distance_to(front) <= 20.0:
+			elif load > 0.0 and not unit.landed and unit.position.distance_to(drop) <= 20.0:
 				# Raider: hover and unload once stopped; still loaded afterwards (woods without Fast-Rope) means land instead.
 				var hover: bool = unit.product == "little_bird" and "raider" in observation.own.economy.get("research",{}).get("completed",[]) and not _hover_tried.has(unit.id)
 				if hover and not unit.moving:
@@ -409,8 +414,16 @@ func _air(observation: Dictionary, by_id: Dictionary, garrisoned: Dictionary, no
 				elif not hover:
 					out.append({"type":"land","units":[unit.id]})
 			elif load > 0.0 and unit.landed and at_pad and not walking:
-				out.append({"type":"defend_position","units":[unit.id],"target":"launch_line"})
-				notes.append("%s lifts a company to the launch line." % unit.id)
+				var target := "launch_line"
+				if unit.product == "little_bird": # Only the Little Bird routes around air defence (user: not the C-130).
+					var safe: Variant = _safe_drop(unit.position,observation)
+					if safe == null:
+						notes.append("%s holds: known air defence covers every drop." % unit.id)
+						continue
+					_drops[unit.id] = safe
+					if safe != front: target = "point:%.1f,%.1f" % [safe.x,safe.y]
+				out.append({"type":"defend_position","units":[unit.id],"target":target})
+				notes.append("%s lifts a company to %s." % [unit.id,target])
 			elif load <= 0.0 and not at_pad and not _sent_home.has(unit.id) and order_type != "defend_position":
 				_sent_home[unit.id] = true
 				out.append({"type":"return_to_base","units":[unit.id]})
@@ -428,11 +441,35 @@ func _air(observation: Dictionary, by_id: Dictionary, garrisoned: Dictionary, no
 	# Companies set down at the launch line join the next push.
 	for unit: Dictionary in observation.own.units:
 		if (unit.product == "infantry" or unit.get("airlift",false)) and unit.role == "combat" and not garrisoned.has(unit.id) and not wave.has(unit.id) \
-				and unit.position.distance_to(front) <= 90.0 and unit.order.get("type","") not in ["attack_objective","scout_area"] and not unit.moving \
+				and ([front]+_drops.values()).any(func(p): return unit.position.distance_to(p) <= 90.0) and unit.order.get("type","") not in ["attack_objective","scout_area"] and not unit.moving \
 				and not unit.get("descending",false): # 90: paradropped companies land spread out.
 			out.append({"type":"attack_objective","units":[unit.id],"target":_objective(observation)})
 			notes.append("%s, lifted forward, attacks." % unit.id)
 	return out
+
+# Recently reported launchers that can hit a helicopter: [position, padded reach].
+func _air_threats(observation: Dictionary) -> Array:
+	var out := []
+	for report: Dictionary in observation.reports:
+		if not report.get("anti_air",false) or float(report.get("age",0.0)) > ODDS_AGE: continue
+		var variant: String = report.get("product","") if report.get("product","") != "" else report.get("kind","")
+		var spec: Dictionary = AntiAir.sheet({"variant":variant,"sa7":variant not in ["s300","antiair_battery"]})
+		out.append([report.position,float(spec.range)/Data.SHEET_UNITS_PER_MAP_UNIT*float(Data.SETTINGS.range_scale)*AA_MARGIN])
+	return out
+
+# First drop near the launch line whose point and straight flight from the pad stay outside every known launcher's reach, or null.
+func _safe_drop(start: Vector2, observation: Dictionary) -> Variant:
+	var front: Vector2 = Orders.resolve("launch_line",observation)
+	var back: Vector2 = front.direction_to(observation.home)
+	var side := back.orthogonal()*DROP_STEP
+	var bounds: Array = Orders.position_bounds(observation)
+	var area := Rect2(bounds[0],bounds[1],bounds[2],bounds[3])
+	var threats := _air_threats(observation)
+	for offset: Vector2 in [Vector2.ZERO,side,-side,back*DROP_STEP,back*DROP_STEP+side,back*DROP_STEP-side,back*DROP_STEP*2.0]:
+		var at: Vector2 = front+offset
+		if area.has_point(at) and threats.all(func(t): return Geometry2D.get_closest_point_to_segment(t[0],start,at).distance_to(t[0]) > t[1]):
+			return at
+	return null
 
 # Idle home infantry companies that fit the free seats, in roster order; size is alive members, as boarding counts them.
 func _lift_riders(observation: Dictionary, garrisoned: Dictionary, room: int) -> Array:
@@ -783,6 +820,8 @@ func _garrison(observation: Dictionary, garrisoned: Dictionary, notes: Array) ->
 	return orders
 
 const Data = preload("res://campaign/production_data.gd")
+const AntiAir = preload("res://campaign/anti_air.gd")
+const Orders = preload("res://campaign/commander/orders.gd")
 
 # Keep the Miners and engineers up, then buy the personality's mix, cheapest gap first.
 # A gap that waits for materials (Steel on the road) is saved for, not skipped.
