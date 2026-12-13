@@ -279,6 +279,9 @@ func research_rules() -> void:
 	f.credit_research_damage(f._units[rifle],100,rifle)
 	f.credit_research_damage(p.buildings[lab],100,enemy)
 	check(f.research.blue.combat_score == score and f.research.red.combat_score == 0,"Friendly damage and structures give no score")
+	f._strike_damage(f._enemies[enemy],10,rifle,true)
+	check(f.research.blue.combat_score == score+10,"Infantry-operated drone strike scores 1x")
+	score = f.research.blue.combat_score
 	f.remove_equipment(rifle,"machine_gun")
 	f.remove_equipment(rifle,"body_armour")
 	f.research.blue.completed.grenades = true

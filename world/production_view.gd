@@ -30,6 +30,7 @@ const BUILD_CATEGORIES := {
 	"defense":["antiair_battery","ammo_cache","wall","trench","bunker","minefield"],
 }
 const CATEGORY_NAMES := {"military":"Military","economy":"Economy","defense":"Defense"}
+const TURNABLE := ["rail_station","airstrip"] # R turns these a quarter while placing.
 const BUILD_ORDER := ["research_facility","barracks","vehicle_factory","helo_factory","air_factory","airstrip","antiair_battery","ammo_cache","artillery_factory","uav_factory","training_complex","gold_mine","iron_mine","steel_mill","rare_earth_mine","chip_factory","oil_well","refinery","basic_munitions_facility","munitions_foundry","logistics_center","embassy","construction_center","rail_station"]
 const SELECT := Color("#f2d16b")
 const SLOT := Vector2(40,34) # One queue slot.
@@ -532,7 +533,7 @@ func _rail_anchor_error(point: Vector2) -> String:
 
 func begin_placing(kind: String) -> void:
 	if world != null and world.has_method("clear_box_select"): world.clear_box_select()
-	work_facing = Vector2i.DOWN if kind == "rail_station" else Vector2i.RIGHT
+	work_facing = Vector2i.DOWN if kind in TURNABLE else Vector2i.RIGHT
 	wall_anchor = null
 	wall_preview.clear()
 	_wall_shape.clear()
@@ -610,7 +611,7 @@ func begin_placing(kind: String) -> void:
 		ghost_body.position = Vector3(x_shift,spec.size.y*0.5,0.0)
 		ghost_footprint.position = Vector3(x_shift,0.2,0.0)
 		(ghost_footprint.mesh as PlaneMesh).size = Vector2(spec.size.x+4.0,spec.size.z+4.0)
-		if kind == "rail_station":
+		if kind in TURNABLE:
 			ghost.rotation.y = PI*0.5 if work_facing == Vector2i.RIGHT else 0.0
 		ghost_label.text = "%s · %dg" % [spec.name,spec.cost] if Production.is_unstaffed(kind) else "%s · %dg · %d workers" % [spec.name,spec.cost,Production.staff_required()]
 		ghost_label.position.y = spec.size.y+5.0
@@ -632,13 +633,14 @@ func rotate_work() -> bool:
 		preview_breach(world.get_viewport().get_mouse_position())
 		world.notify("Bridge turned %s" % ("east-west" if breach_axis == Vector2i.RIGHT else "north-south"))
 		return true
-	if placing not in ["wall","trench","rail_station"]:
+	if placing not in ["wall","trench"]+TURNABLE:
 		return false
 	work_facing = Vector2i.DOWN if work_facing == Vector2i.RIGHT else Vector2i.RIGHT
 	_wall_shape.clear()
-	if placing == "rail_station":
+	if placing in TURNABLE:
 		ghost.rotation.y = PI*0.5 if work_facing == Vector2i.RIGHT else 0.0
 	hover(world.get_viewport().get_mouse_position())
+	if placing == "airstrip": refresh() # The hint names the runway direction.
 	return true
 
 func cancel_placing() -> void:
@@ -733,7 +735,7 @@ func hover(screen: Vector2) -> void:
 		if placing == "oil_well":
 			var oil_site := production.oil.site_at(target,true)
 			if not oil_site.is_empty(): target = oil_site.position
-		ghost.rotation.y = (PI*0.5 if work_facing == Vector2i.RIGHT else 0.0) if placing == "rail_station" else 0.0
+		ghost.rotation.y = (PI*0.5 if work_facing == Vector2i.RIGHT else 0.0) if placing in TURNABLE else 0.0
 	ghost.position = world.ground(target)
 	(ghost_footprint.material_override as StandardMaterial3D).albedo_color = GHOST_OK if ok else GHOST_BAD
 	ghost.visible = true
@@ -833,7 +835,7 @@ func try_place(screen: Vector2, queued := false, remove_pipe := false) -> bool:
 		world.notify(error)
 		return false
 	var kind := placing
-	var axis := work_facing if kind == "rail_station" else Vector2i.DOWN
+	var axis := work_facing if kind in TURNABLE else Vector2i.DOWN
 	var id := production.place(kind,target,world.economy,world.mining,world.player_side(),axis,world.height_at)
 	if id != "" and (kind == "oil_well" or Data.BUILDINGS[kind].get("deposit","") != ""):
 		target = production.buildings[id].position # Builders drive to the deposit the mine claimed.
@@ -933,6 +935,12 @@ func _update_jammer(lead: Dictionary) -> void:
 		jammer_button.text = "EW ON" if lead.get("ew_active",true) else "EW OFF"
 		jammer_button.tooltip_text = "Click to switch emission. While on, intercepts small drones and reveals this vehicle to enemy EW receivers within twice their sight range. GPS resistance and fiber-FPV immunity apply."
 		return
+	if lead.get("variant","") == "mobile_radar":
+		jammer_button.visible = true
+		jammer_button.disabled = false
+		jammer_button.text = "Radar ON" if lead.get("ew_active",true) else "Radar OFF"
+		jammer_button.tooltip_text = "Click to switch the radar. While on, it tracks aircraft and reports enemy firing positions, but enemy EW and radar locate it within twice their sight range. Off, it senses nothing and cannot be located."
+		return
 	jammer_button.visible = _kit_open(lead,"jammer")
 	if not jammer_button.visible: return
 	var remaining := float(lead.get("jammer_training_remaining",0.0))
@@ -949,6 +957,10 @@ func press_jammer() -> void:
 	if lead.get("electronic_warfare",false):
 		world.forces.toggle_ew_vehicle(lead.id)
 		world.notify("EW on" if lead.get("ew_active",true) else "EW off")
+		world._sync_units(0.0)
+	elif lead.get("variant","") == "mobile_radar":
+		world.forces.toggle_ew_vehicle(lead.id)
+		world.notify("Radar on" if lead.get("ew_active",true) else "Radar off")
 		world._sync_units(0.0)
 	elif lead.get("ew",false):
 		world.forces.toggle_jammer(lead.id)
@@ -1065,7 +1077,7 @@ func _update_orders() -> void:
 		detail.text += "\nEW %s · Launch reports: %d" % ["ON" if lead.get("ew_active",true) else "OFF",world.forces.ew_reports.size()]
 		detail.tooltip_text = "Pair: stopped, %d+ units apart. Both EW vehicles must be in range of the same observed UAV. Purple rings estimate its original launch area and do not reveal its pilot." % Data.SETTINGS.get("ew_pair_baseline",20)
 	elif lead.get("variant","") == "mobile_radar":
-		detail.text += "\nRadar: %d m / %d firing reports" % [roundi(world.forces.radar_range(lead)*world.World.METRES_PER_UNIT),world.forces.radar_reports[world.player_side()].size()]
+		detail.text += "\nRadar %s: %d m / %d firing reports" % ["ON" if lead.get("ew_active",true) else "OFF",roundi(world.forces.radar_range(lead)*world.World.METRES_PER_UNIT),world.forces.radar_reports[world.player_side()].size()]
 		detail.tooltip_text = "Detects airborne aircraft and UAVs through terrain and smoke. Purple radar markers show artillery/mortar firing positions for %d seconds, even after guns move. Unarmed." % roundi(Data.SETTINGS.mobile_radar_report_seconds)
 	else:
 		detail.tooltip_text = "Choose an order, then click. Right-click: move / attack."
@@ -1074,7 +1086,7 @@ func _update_orders() -> void:
 	_update_aircraft(lead)
 	javelin_button.visible = _kit_open(lead,"javelin")
 	_update_jammer(lead)
-	equip_box.visible = lead.get("variant","") == "infantry" or lead.get("electronic_warfare",false)
+	equip_box.visible = lead.get("variant","") in ["infantry","mobile_radar"] or lead.get("electronic_warfare",false)
 	if not javelin_button.visible:
 		return
 	if lead.get("javelin",false):
@@ -2248,7 +2260,8 @@ func pick(screen: Vector2) -> String:
 		if world.camera.is_position_behind(at):
 			continue
 		var centre: Vector2 = world.camera.unproject_position(at)
-		var half: Vector3 = Data.BUILDINGS[building.kind].size*0.5
+		var flat: Vector2 = Data.footprint_m(building.kind,building.get("axis",Vector2i.DOWN))*0.5
+		var half := Vector3(flat.x,0.0,flat.y)
 		var reach: float = world.PICK_PIXELS
 		if building.kind == "rail_station":
 			var rect := Rail.station_rect(building.position,building.get("axis",Vector2i.DOWN))
@@ -2421,10 +2434,11 @@ func _create(building: Dictionary) -> void:
 				highest = maxf(highest,h_u)
 		root.rotation.y = PI*0.5 if axis == Vector2i.RIGHT else 0.0
 	else:
-		var half: Vector3 = spec.size*0.5
+		var half: Vector2 = Data.footprint_m(building.kind,axis)*0.5
+		if building.kind == "airstrip": root.rotation.y = PI*0.5 if axis == Vector2i.RIGHT else 0.0
 		for dx in [-1,0,1]:
 			for dz in [-1,0,1]:
-				var sample: Vector2 = World.to_metres(building.position)+Vector2(dx*half.x,dz*half.z)
+				var sample: Vector2 = World.to_metres(building.position)+Vector2(dx*half.x,dz*half.y)
 				lowest = minf(lowest,world.height_at(sample))
 				highest = maxf(highest,world.height_at(sample))
 	var m := World.to_metres(building.position)
@@ -2588,6 +2602,8 @@ func refresh() -> void:
 		hint.text = "Rail Track: click %s · %dg + %d Steel per 25 m · Ctrl+click chains · Esc cancels" % ["start" if rail_anchor == null else "end",int(Rail.section_cost_gold()),int(Rail.section_cost_steel())]
 	elif placing == "rail_station":
 		hint.text = "Place Rail Station (%dg): R rotates track E-W / N-S · click flat passable ground · Esc cancels" % int(Data.BUILDINGS.rail_station.cost)
+	elif placing == "airstrip":
+		hint.text = "Place Airstrip (%dg): R turns the runway E-W / N-S (now %s) · click flat open ground · Esc cancels" % [int(Data.BUILDINGS.airstrip.cost),"E-W" if work_facing == Vector2i.RIGHT else "N-S"]
 	elif placing == "wall":
 		hint.text = "Wall: click %s · Ctrl+drag a line, Ctrl+click to queue more · R rotates a single piece · %sg per 5 m · Esc or right-click cancels" % ["start" if wall_anchor == null else "end",String.num(work_cost("wall"),1)]
 	elif placing == "trench":

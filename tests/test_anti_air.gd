@@ -43,6 +43,29 @@ func mobile_radar_rules() -> void:
 		sensor.hp = 0
 		check(not f._can_see(sensor,targets[uav]),"Destroyed radar stops detecting")
 		sensor.hp = sensor.max_hp
+		sensor.ew_active = false
+		check(f.radar_range(sensor) == 0.0 and not f._can_see(sensor,targets[uav]),"Switched-off radar senses nothing on "+side)
+		sensor.ew_active = true
+		# Exposure: enemy EW and radar locate an active radar within twice their sight, through smoke.
+		var ew: String = f.add_product("ew_vehicle",at) if red else f.add_enemy_product("ew_vehicle",at)
+		var listener: Dictionary = targets[ew]
+		listener.position = at+Vector2(2.0*float(listener.sight)*0.95,0)
+		check(f._can_see(listener,sensor),"Enemy EW locates an active radar on "+side)
+		var enemy_radar: String = f.add_product("mobile_radar",listener.position) if red else f.add_enemy_product("mobile_radar",listener.position)
+		var rival: Dictionary = targets[enemy_radar]
+		rival.position = at+Vector2(2.0*float(rival.sight)*0.95,0)
+		check(f._can_see(rival,sensor),"Enemy active radar locates an active radar")
+		rival.ew_active = false
+		check(not f._can_see(rival,sensor),"Switched-off radar does not receive emissions")
+		rival.ew_active = true
+		listener.position = at+Vector2(2.0*float(listener.sight)+1.0,0)
+		check(not f._can_see(listener,sensor),"Radar emission is hidden beyond twice EW sight")
+		listener.position = at+Vector2(2.0*float(listener.sight)*0.95,0)
+		sensor.ew_active = false
+		check(not f._can_see(listener,sensor) and not f._can_see(rival,sensor),"Switched-off radar cannot be located")
+		sensor.ew_active = true
+		listener.hp = 0
+		rival.hp = 0
 		for product: String in ["mortar_60","artillery_105","artillery_155"]:
 			var gun: String = f.add_product(product,at+Vector2(reach*0.9,0)) if red else f.add_enemy_product(product,at+Vector2(reach*0.9,0))
 			var battery: Dictionary = targets[gun]
@@ -138,6 +161,17 @@ func mobile_radar_world() -> void:
 		view.select("")
 		game.select_unit(radar.id)
 		check(game.hover_text(radar).contains("Radar range"),"Hover displays radar range")
+		game.production_view.refresh()
+		var radar_switch: Button = game.production_view.jammer_button
+		check(radar_switch.is_visible_in_tree() and radar_switch.text == "Radar ON","Selected radar shows its On/Off switch")
+		radar_switch.pressed.emit()
+		check(not radar.ew_active and radar_switch.text == "Radar OFF" and f.radar_range(radar) == 0.0,"HUD switch turns the radar off")
+		var off_state: Dictionary = Save.snapshot(game)
+		radar_switch.pressed.emit()
+		check(radar.ew_active,"HUD switch turns the radar back on")
+		check(Save.restore(game,off_state) == "" and not f._units[radar.id].ew_active,"Save restores radar OFF state")
+		f._units[radar.id].ew_active = true
+		radar = f._units[radar.id]
 		var rings: Dictionary = game.range_rings.collect()
 		check(rings.has(radar.id+":radar") and is_equal_approx(rings[radar.id+":radar"].radius,f.radar_range(radar)),"Selected radar exposes its actual detection range in the held-Shift overlay")
 		var saved: Dictionary = Save.snapshot(game)

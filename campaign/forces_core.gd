@@ -330,8 +330,11 @@ func route_buildings(side := "") -> Dictionary:
 var ew_reports := {} # Approximate launch areas; never visual contacts or attack targets.
 var radar_reports := {"blue":{},"red":{}} # Firing positions at shot time, never tracked contacts.
 
+func emitting(unit: Dictionary) -> bool:
+	return (unit.get("electronic_warfare",false) or unit.get("variant","") == "mobile_radar") and unit.get("ew_active",true) and float(unit.get("hp",0.0)) > 0.0
+
 func radar_range(unit: Dictionary) -> float:
-	if unit.get("variant","") != "mobile_radar" or float(unit.get("hp",0.0)) <= 0.0: return 0.0
+	if unit.get("variant","") != "mobile_radar" or not unit.get("ew_active",true) or float(unit.get("hp",0.0)) <= 0.0: return 0.0
 	return maxf(0.0,float(unit.sight)*float(ProductionData.SETTINGS.mobile_radar_sight_multiplier))
 
 func report_artillery_origin(battery: Dictionary) -> void:
@@ -658,7 +661,9 @@ func add_product(product: String, at: Vector2, crew_only := false) -> String:
 	unit.hp = spec.health
 	unit.max_hp = spec.health
 	unit["variant"] = product
-	if product == "mobile_radar": unit["unarmed"] = true
+	if product == "mobile_radar":
+		unit["unarmed"] = true
+		unit["ew_active"] = true # Radar On/Off shares the EW emission switch.
 	if product == "sniper_team": unit["equipment"] = ["sniper"]
 	unit["members"] = spec.members
 	unit["fuel_scale"] = float(spec.get("fuel_scale",1.0))
@@ -1216,7 +1221,7 @@ func landing_site(unit: Dictionary) -> String:
 # apron east of an Air Factory). Matches world/building_details.gd `_landing_pad`.
 func pad_position(building: Dictionary, slot := 0) -> Vector2:
 	if building.kind == "air_factory": return ProductionData.air_slot(building.position,slot)
-	if building.kind == "airstrip": return ProductionData.airstrip_stand(building.position)
+	if building.kind == "airstrip": return ProductionData.airstrip_stand(building.position,building.get("axis",Vector2i.DOWN))
 	var size: Vector3 = ProductionData.BUILDINGS[building.kind].size
 	return building.position+Vector2(0,size.z*0.5+6.0)/World.METRES_PER_UNIT
 
@@ -1891,7 +1896,7 @@ func _strike(drone: Dictionary, target: Dictionary) -> void:
 		return
 	var charge: float = DroneTech.THERMOBARIC if drone.get("thermobaric",false) else 1.0
 	var target_scale := Combat.FORTIFIED_AIR_DAMAGE_SCALE*charge if target_fort != "" else 1.0
-	_strike_damage(target,base*armor_factor(armor_of(target),pen)*target_scale,operator)
+	_strike_damage(target,base*armor_factor(armor_of(target),pen)*target_scale,operator,true)
 	_add_air_suppression(target,drone)
 	if blast > 0.0:
 		for other: Dictionary in (_units.values() if _enemies.has(drone.id) else _enemies.values()):
@@ -1902,18 +1907,20 @@ func _strike(drone: Dictionary, target: Dictionary) -> void:
 			if other_fort != "" and combat_rng.randf() >= Combat.FORTIFIED_DRONE_HIT:
 				continue
 			var other_scale := Combat.FORTIFIED_AIR_DAMAGE_SCALE*charge if other_fort != "" else 1.0
-			_strike_damage(other,base*(1.0-(1.0-HE_EDGE)*distance/blast)*armor_factor(armor_of(other),pen)*other_scale,operator)
+			_strike_damage(other,base*(1.0-(1.0-HE_EDGE)*distance/blast)*armor_factor(armor_of(other),pen)*other_scale,operator,true)
 			_add_air_suppression(other,drone)
 		damage_rail_in_blast(at,blast,base)
 	_land(drone)
 
-func _strike_damage(target: Dictionary, amount: float, source := "") -> void:
+func _strike_damage(target: Dictionary, amount: float, source := "", drone := false) -> void:
 	if rail.trains.has(target.get("id","")):
 		rail.damage_train(target.id,amount)
 		return
 	if target.hp <= 0.0:
 		return
-	credit_research_damage(target,amount,source)
+	# Drone strikes count 1x even from infantry operators (design decision 2026-12-13).
+	if drone and not _combatant(source).is_empty(): credit_research_damage(target,amount,source,"red" if _enemies.has(source) else "blue",false)
+	elif not drone: credit_research_damage(target,amount,source)
 	target.hp = maxf(0.0,target.hp-amount)
 	if target.hp <= 0.0:
 		_award_kill_xp(target,source)
@@ -1942,7 +1949,7 @@ func _shoot_down_drone(drone: Dictionary, roster: Dictionary, operators: Diction
 
 func toggle_ew_vehicle(id: String) -> bool:
 	var unit: Dictionary = controlled_units().get(id,{})
-	if not unit.get("electronic_warfare",false) or float(unit.get("hp",0.0)) <= 0.0:
+	if not (unit.get("electronic_warfare",false) or unit.get("variant","") == "mobile_radar") or float(unit.get("hp",0.0)) <= 0.0:
 		return false
 	unit["ew_active"] = not unit.get("ew_active",true)
 	_update_observations()
@@ -2096,7 +2103,9 @@ func _can_see(observer: Dictionary, subject: Dictionary, personal := false) -> b
 	var distance := point.distance_squared_to(observer.position)
 	# Passive EW receivers locate an emitting enemy even through terrain/smoke.
 	# Switching off suppresses emission, not passive reception.
-	if observer.get("electronic_warfare",false) and subject.get("electronic_warfare",false) and subject.get("ew_active",true) and float(observer.get("hp",0.0)) > 0.0 and float(subject.get("hp",0.0)) > 0.0:
+	# An active Mobile Radar emits too: enemy EW and active radars locate it (2026-12-13).
+	var receiver: bool = observer.get("electronic_warfare",false) or (subject.get("variant","") == "mobile_radar" and radar_range(observer) > 0.0)
+	if receiver and emitting(subject) and float(observer.get("hp",0.0)) > 0.0:
 		var signal_range := 2.0*float(observer.get("sight",base_sight(observer.kind)))
 		if distance <= signal_range*signal_range: return true
 	var noe_factor := 0.5 if subject.get("helicopter",false) and not subject.get("landed",false) and technology(subject,"nap_of_the_earth") else 1.0
@@ -5582,8 +5591,7 @@ func _mark_stationary() -> void:
 func _footprint(building: Dictionary) -> Rect2:
 	if building.get("kind","") == "rail_station":
 		return Rail.station_rect(building.position,building.get("axis",Vector2i.DOWN))
-	var size: Vector3 = ProductionData.BUILDINGS.get(building.get("kind",""),{}).get("size",Vector3(20,8,16))
-	var half := Vector2(size.x,size.z)*0.5/World.METRES_PER_UNIT
+	var half := ProductionData.footprint_m(building.get("kind",""),building.get("axis",Vector2i.DOWN))*0.5/World.METRES_PER_UNIT
 	return Rect2(building.position-half,half*2.0)
 
 

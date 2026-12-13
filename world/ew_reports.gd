@@ -21,7 +21,7 @@ func sync() -> void:
 		for id: String in roster:
 			var unit: Dictionary = roster[id]
 			var known: bool = own.has(id) or world.spectator_mode or (world.forces._visible.has(id) if world.player_side() == "blue" else world.forces.red_sees(unit))
-			if known and unit.get("electronic_warfare",false) and unit.get("ew_active",true) and float(unit.get("hp",0.0)) > 0.0:
+			if known and world.forces.emitting(unit):
 				reports["emit:"+id] = {"position":unit.position,"radius":2.5,"emission":true}
 	for id: String in nodes.keys():
 		if not reports.has(id):

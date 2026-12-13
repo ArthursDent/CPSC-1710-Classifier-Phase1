@@ -430,6 +430,40 @@ func _run() -> void:
 		if plane.landed: break
 	check(plane.landed and plane.position.distance_to(stand) < 1.0 and f.on_pad(plane),"The C-130 lands back on the Airstrip stand")
 
+	# Rotatable Airstrip (2026-12-13): R turns the runway east-west while placing; footprint, stand and model follow.
+	f.add_product("bulldozer",open_point(Vector2(300,260)))
+	game.economy.gold = 2000.0
+	view.begin_placing("airstrip")
+	check(view.placing == "airstrip" and view.work_facing == Vector2i.DOWN,"Airstrip placement starts north-south")
+	check(view.rotate_work() and view.work_facing == Vector2i.RIGHT and is_equal_approx(view.ghost.rotation.y,PI*0.5),"R turns the Airstrip ghost east-west")
+	check(view.hint.text.contains("now E-W"),"Placement hint names the runway direction")
+	var ew_at := Vector2.INF
+	for ring in 60:
+		for k in 16:
+			var probe: Vector2 = Vector2(300,260)+Vector2.from_angle(TAU*k/16.0)*ring*10.0
+			if production.placement_error("airstrip",probe,null,INF,Vector2i.RIGHT) == "":
+				ew_at = probe
+				break
+		if ew_at.is_finite(): break
+	check(ew_at.is_finite(),"Some flat open ground takes an east-west Airstrip")
+	look_at(ew_at,400.0)
+	view.hover(game.screen_position(ew_at))
+	check(view.try_place(game.screen_position(ew_at)),"Clicking places the east-west Airstrip")
+	var ew_strip := ""
+	for id: String in production.buildings:
+		if production.buildings[id].kind == "airstrip" and id != strip: ew_strip = id
+	check(ew_strip != "" and production.buildings[ew_strip].axis == Vector2i.RIGHT,"Placed Airstrip keeps the east-west axis")
+	if ew_strip != "":
+		var ew: Dictionary = production.buildings[ew_strip]
+		var rect: Rect2 = production.footprint_rect("airstrip",ew.position,ew.axis)
+		check(rect.size.is_equal_approx(Vector2(120,70)/World.METRES_PER_UNIT),"East-west footprint is 120 x 70 m")
+		check(f.pad_position(ew).is_equal_approx(Data.airstrip_stand(ew.position,Vector2i.RIGHT)) and not f.pad_position(ew).is_equal_approx(Data.airstrip_stand(ew.position)),"The C-130 stand turns with the runway")
+		view.sync(0.0)
+		check(view.nodes.has(ew_strip) and is_equal_approx(view.nodes[ew_strip].root.rotation.y,PI*0.5),"The Airstrip model is turned east-west")
+		var turned := Save.snapshot(game)
+		ew.axis = Vector2i.DOWN
+		check(Save.restore(game,turned) == "" and game.production_view.production.buildings[ew_strip].axis == Vector2i.RIGHT,"Save restores the Airstrip axis")
+
 	# Render.
 	var spot := open_point(Vector2(300,260))
 	var r: String = f.add_product("chinook",spot)

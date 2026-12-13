@@ -163,41 +163,30 @@ The infantry Jammer kit belongs under **Specialist Weapons** with no node of its
 
 Scripted commanders already build a Research Facility and pick projects by personality (`campaign/commander/scripted_commander.gd` `_research`). Headless commander matches now wire both factions' Production to research, so research-gated products unlock for commanders as they do in the world (previously stayed "Research X" forever). After Mobile Radar, Little Bird or C-130 research, a commander queues one of that unit and no second while one is owned or queued. Air commanders fly them: the Little Bird shares the Chinook shuttle (board at the helo pad, fly to the launch line, land, unload, return) but seats only companies with 6 or fewer alive members, so full companies wait for the Chinook. Once Paratroopers is researched, a landed C-130 boards idle home companies (up to 48 seats, stopping at 24 loaded), paradrops them on the launch line and returns to base; landed companies within 90 m of the launch line then attack. With Raider Training, the Little Bird stops over the launch line and unloads from the hover; if it is still loaded on the next decision (woodland without Fast-Rope), it lands and unloads as before. The Chinook always lands. The Little Bird also avoids known air defence: it takes the first drop (launch line, then ~250 m either side, then pulled back toward home) whose point and straight flight from the pad stay outside every anti-air report under 240 s old (sheet reach +20%), and holds on its pad if all are covered. Chinook and C-130 ignore air defence (user: not the C-130). Provisional: drops have no timing or air-defence check. When no infantry company is waiting and Chinook Vehicle Transport is researched, the Chinook instead lifts one idle combat light vehicle (Technical/Anti-Armor Technical; airlift-eligible, empty) from home to the launch line, where it joins the attack. Covered in `test_commander_parity`.
 
-## Open design decisions
+## Design decisions (user interview, 2026-12-13)
 
-- Confirm the provisional combat counting, construction costs and equipment rules in the implementation notes below after playtesting. Paused projects retain progress.
-- Drone-tree names and tier placement; Yo-Yo coverage handover range and switching behavior.
-- Eyes Everywhere drone capacity, whether both ISR drones share one operator stock and whether simultaneous launch consumes separate drone stores.
-- GPS-Hardened jamming immunity roll: whether 25% is per jamming pulse or independent resistance, and whether 5-second jamming remains on the protected drone.
-- Mobile Ground Control speed percentage, movement restrictions while airborne drones are controlled, and whether the 50% speed applies to the operator or the drone unit.
-- Improved Thermals range, woodland-only detection rules and interaction with infantry concealment.
-- Radio Relay ISR range bonus, relay duration, FPV link limits and whether relay loss ends the FPV mission.
-- Airborne Jammer payload size, medium/large ISR mount cost, jammer radius/duration and whether the jammer is a separate drone.
-- Fiber-FPV cost, range, control link, damage, anti-air hit behavior and whether jamming has no effect.
-- Thermobaric replacement rules, 50% damage multiplier scope, trench/bunker target set and explosive stock cost.
-- Marsupial carrier qualification, long-range ISR relay, two-FPV launch timing and whether the carried FPVs are reusable or consumable.
-- Equipment prices, supply stock, ammunition capacities, grenade radius and replacement costs.
-- Vehicle and helicopter branch placement, node names, prerequisites, research costs and combat gates for the new vehicle, radar, Chinook, Little Bird, EW and nap-of-the-earth proposals.
-- Playtest the provisional Bradley/Abrams scout-drone stationary operator rule, normal small ISR settings and stock recovery. ISR is unarmed and generates no damage-score multiplier.
-- Playtest Mobile Radar cost, 2.5x range, exact firing-origin reports and 30 s lifetime. Reporting delay, false reports, radar exposure and countermeasures remain deferred.
-- Vehicle ammunition-cache capacity, eligibility, reload time and whether a reload is carried, purchased or resupplied.
-- Playtest the provisional Chinook light-vehicle class list and one-formation/full-payload rule before extending it to heavier vehicles.
-- Little Bird passenger rules for 6 personnel, Split Infantry/Special Forces selection and mixing.
-- Helicopter EW radius, drone types affected, effect duration and radar detectability.
-- Nap-of-the-earth coverage, terrain restrictions and movement penalty at 50% normal radar detection distance.
-- GPS-guided munition eligibility and how 50% improved following is applied to current target dispersion.
-- Jet payload inventory and whether the surface-to-air 50% miss chance applies per shot or per salvo.
-- Airstrip width, length orientation and flat-ground tolerance relative to the current 70 x 60 m Military Training Complex; refueling time and whether landing repairs/reattaches the aircraft.
-- C-130 production building, Steel and Fuel requirements, whether “4 units” means selectable infantry companies, vehicles or either, and whether 4 railcars use a combined or separate payload slot.
-- 3-person Infantry unlock name, contents and Barracks level; paratrooper equipment, drop altitude, landing damage, dispersal and minimum/maximum drop count.
-- Paratroopers remain radar-detectable for the full flight/drop or only during the drop; specify radar origin and reveal time.
-- Machine-gun deployment restrictions, movement reset and training-level mapping; the draft discussion proposed stationary firing but this has not been explicitly settled.
-- Whether equipment training is tracked per soldier or shared by the selectable unit; handling replacements, interruptions and repeat equipping.
-- Equipment switching and storage; whether unequipped items are retained, refunded or discarded.
-- How machine-gun and close-quarters damage bonuses combine, and which attacks receive the close-quarters bonus.
-- Raider movement benefit, helicopter compatibility and drone operation details.
-- Sniper reveal duration versus ongoing enemy vision, and interactions with other equipment.
-- Other military branches and shared technology prerequisites.
+The earlier open list is closed. The drone items were already settled in [drone-research-decisions.md](drone-research-decisions.md). Every other provisional value now in code is accepted as decided until a playtest says otherwise: equipment prices, grenades (5 m, 50 damage), Helicopter EW (120 m, every 2 s, 50%), Nap-of-the-Earth (detection halved), Jet Survivability (50% per surface-to-air shot), Jet Payload (+2 bombs, fixed upgrade), GPS-Guided (half spread against moving units), Vehicle Ammunition Cache (+1 spare reload, refilled at depots), research costs and combat gates.
+
+Kept as implemented:
+
+- Machine gun: +50% damage only after stationary deployment (3/2/1 s by training); movement resets it.
+- Equipment training is tracked per squad and kept when an item is removed or soldiers are lost.
+- Removed equipment is discarded with no refund.
+- Sniper Team: firing reveals it for 5 s; detection is 50% moving / 25% stopped.
+- Little Bird: any whole infantry unit of 6 or fewer people, one unit per flight.
+- Paratroopers need only C-130 research. The "3-person Infantry unlock" is dropped.
+- C-130 carries 48 infantry members only: no vehicles or railcars.
+- Chinook carries light vehicles only (Technicals, EW Vehicle); playtest before heavier classes.
+
+Changes (implemented 2026-12-13, save v153; `test_chinook`, `test_anti_air`, `test_training`, `test_ew_reports`, `test_production`, `test_world_save` and `test_faction_artillery` pass):
+
+1. **Airstrip rotation:** the player can rotate the Airstrip 90° when placing it (north-south or east-west runway). Takeoff, landing and C-130 parking follow the runway. Still built by Bulldozers only. Save the orientation.
+2. **Mobile Radar exposure:** add an On/Off switch, on by default, as on the EW vehicle. An active radar is detectable by enemy EW and radar at 2× their receiver sight, the same rule as EW emissions. When off, it neither senses nor is exposed. Report delay and false reports stay deferred.
+3. **Drone combat score:** infantry-operated drone strikes count 1× toward research combat gates. Only direct infantry fire counts 2×.
+
+Implementation notes: the Airstrip stores `axis` like a Rail Station (`Vector2i.DOWN` N-S, `RIGHT` E-W). Footprint, picking, oil tie-in, the C-130 stand and the model turn with it (`ProductionData.footprint_m`/`airstrip_stand`). Aircraft still fly straight to the stand: there is no runway-aligned approach to turn. Commander and pre-built airstrips stay N-S. The radar switch reuses the EW `ew_active` flag and HUD button (`Radar ON/OFF`). The new helper `forces.emitting()` covers both emitters. Drone strikes pass `drone=true` to `_strike_damage` and score 1x; grenades and gunfire are unchanged.
+
+Still open: other military branches and shared cross-branch prerequisites.
 
 ## Next design action
 

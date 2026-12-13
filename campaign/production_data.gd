@@ -461,8 +461,15 @@ static func airfield_rect(at: Vector2) -> Rect2:
 # The C-130 stand on an Airstrip, in metres from its centre (the AS_Parking0 empty of assets/models/buildings/airstrip.glb
 # after the building model's 180-degree turn).
 const AIRSTRIP_STAND_M := Vector2(-16.0,10.0)
-static func airstrip_stand(at: Vector2) -> Vector2:
-	return at+AIRSTRIP_STAND_M/_MPU
+# axis RIGHT: an east-west runway, the model turned a quarter (root rotation.y = PI/2 maps local (x,z) to (z,-x)).
+static func airstrip_stand(at: Vector2, axis := Vector2i.DOWN) -> Vector2:
+	var offset := AIRSTRIP_STAND_M if axis != Vector2i.RIGHT else Vector2(AIRSTRIP_STAND_M.y,-AIRSTRIP_STAND_M.x)
+	return at+offset/_MPU
+
+# Ground footprint in metres (x, z); only the Airstrip turns with its axis.
+static func footprint_m(kind: String, axis := Vector2i.DOWN) -> Vector2:
+	var size: Vector3 = BUILDINGS.get(kind,{}).get("size",Vector3(20,8,16))
+	return Vector2(size.z,size.x) if kind == "airstrip" and axis == Vector2i.RIGHT else Vector2(size.x,size.z)
 
 static func air_slot(at: Vector2, slot: int) -> Vector2:
 	var size: Vector3 = BUILDINGS.air_factory.size

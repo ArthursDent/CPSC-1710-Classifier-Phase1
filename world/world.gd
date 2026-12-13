@@ -3401,8 +3401,8 @@ func _on_building_ground(id: String, screen: Vector2) -> bool:
 	if building.kind == "rail_station":
 		return forces.rail.station_rect(building.position,building.get("axis",Vector2i.DOWN)).has_point(point)
 	var offset: Vector2 = (World.to_metres(point)-World.to_metres(building.position)).abs()
-	var half: Vector3 = ProductionView.Data.BUILDINGS[building.kind].size*0.5
-	return offset.x <= half.x and offset.y <= half.z
+	var half: Vector2 = ProductionView.Data.footprint_m(building.kind,building.get("axis",Vector2i.DOWN))*0.5
+	return offset.x <= half.x and offset.y <= half.y
 
 # A left press whose release never arrived must not turn a later release into a box selection.
 func clear_box_select() -> void:

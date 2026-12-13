@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 152 # Ridge Pass terrain/layout revision; no migration.
+const VERSION := 153 # Airstrip axis and Mobile Radar on/off; no migration.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces

@@ -290,8 +290,7 @@ func components(production) -> Array:
 # The piece in `pieces` that touches a building (under its footprint or beside it), nearest its centre, or null.
 # bounds, when given, holds every piece: a footprint outside it ties in nowhere.
 static func tie_in(building: Dictionary, pieces: Dictionary, bounds := Rect2i()) -> Variant:
-	var size: Vector3 = Data.BUILDINGS[building.kind].size
-	var half := Vector2(size.x,size.z)*0.5/World.METRES_PER_UNIT+Vector2.ONE*SECTION
+	var half := Data.footprint_m(building.kind,building.get("axis",Vector2i.DOWN))*0.5/World.METRES_PER_UNIT+Vector2.ONE*SECTION
 	var low := cell(building.position-half)
 	var high := cell(building.position+half)
 	if bounds.has_area() and not bounds.intersects(Rect2i(low,high-low+Vector2i.ONE)): return null

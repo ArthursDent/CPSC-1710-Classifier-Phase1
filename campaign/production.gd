@@ -200,6 +200,8 @@ func add_building(kind: String, at: Vector2, built := false, axis := Vector2i.DO
 	if kind == "rail_station":
 		buildings[id]["axis"] = axis
 		buildings[id]["inventory"] = Rail.default_inventory()
+	if kind == "airstrip":
+		buildings[id]["axis"] = Vector2i.RIGHT if axis == Vector2i.RIGHT else Vector2i.DOWN
 	if Map.enabled:
 		buildings[id]["home_site_id"] = home_site_id
 		buildings[id]["credited_site_id"] = home_site_id
@@ -234,8 +236,7 @@ func set_rally(id: String, at: Vector2) -> String:
 static func footprint_rect(kind: String, at: Vector2, axis := Vector2i.DOWN) -> Rect2:
 	if kind == "rail_station":
 		return Rail.station_rect(at,axis)
-	var size: Vector3 = Data.BUILDINGS[kind].size
-	var half := Vector2(size.x,size.z)*0.5/World.METRES_PER_UNIT
+	var half := Data.footprint_m(kind,axis)*0.5/World.METRES_PER_UNIT
 	return Rect2(at-half,half*2.0)
 
 # Empty string when `kind` may be placed at `at`, otherwise the reason. A resource mine (a building with
