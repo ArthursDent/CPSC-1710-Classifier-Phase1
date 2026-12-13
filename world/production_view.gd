@@ -888,10 +888,12 @@ func _order_cards() -> void:
 	order_buttons.clear()
 	# A card shows when any selected unit can use it; the order then goes to every unit that can.
 	var armed := false
+	var attacker := false # Attack hidden when only Mobile Radars are selected: they have no weapon.
 	var infantry := false
 	var artillery := false
 	var drillers := 0
 	for unit: Dictionary in _group():
+		attacker = attacker or unit.get("variant","") != "mobile_radar"
 		drillers += 1 if world.forces.can_fall_back(unit) else 0
 		armed = armed or (world.forces.FIRE_RANGE.has(unit.get("kind","")) and not unit.get("unarmed",false) and not unit.has("artillery"))
 		infantry = infantry or (unit.get("kind","") == "rifle" and unit.get("drone_role","") == "" and not unit.get("engineer",false))
@@ -903,6 +905,7 @@ func _order_cards() -> void:
 		if entry[0] == "breach" and not breacher: continue
 		if entry[0] in ["lay_guns","recover_guns"] and not artillery: continue
 		if entry[0] == "fall_back" and drillers < 2: continue
+		if entry[0] == "attack" and not attacker: continue
 		if entry[0] == "suppress" and not armed or entry[0] in ["capture","call_fire"] and not infantry:
 			continue
 		var card := _card("Order_"+entry[0],"order_"+entry[0],world.begin_order.bind(entry[0]))

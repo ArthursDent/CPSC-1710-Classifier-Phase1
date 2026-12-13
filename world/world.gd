@@ -3690,6 +3690,9 @@ func begin_order(kind: String) -> bool:
 		return false
 	if kind == "breach" and (Map.enabled or not player_units().get(selected_id,{}).get("breacher",false)):
 		return false
+	if kind == "attack" and units.all(func(id): return player_units().get(id,{}).get("variant","") == "mobile_radar"):
+		_notify("Mobile Radar is unarmed")
+		return false
 	if kind == "paradrop" and not units.any(func(id): return forces.paradrop_error(id,player_units().get(id,{}).get("position",Vector2.ZERO)) == ""):
 		_notify("Select a C-130 with troops aboard")
 		return false

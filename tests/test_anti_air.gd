@@ -164,6 +164,12 @@ func mobile_radar_world() -> void:
 		game.production_view.refresh()
 		var radar_switch: Button = game.production_view.jammer_button
 		check(radar_switch.is_visible_in_tree() and radar_switch.text == "Radar ON","Selected radar shows its On/Off switch")
+		check(game.production_view.order_buttons.has("move") and not game.production_view.order_buttons.has("attack"),"Unarmed radar offers Move but no Attack card")
+		var key := InputEventKey.new()
+		key.keycode = KEY_T
+		key.pressed = true
+		game._unhandled_input(key)
+		check(game.pending_order == "","T hotkey gives a lone radar no Attack order")
 		radar_switch.pressed.emit()
 		check(not radar.ew_active and radar_switch.text == "Radar OFF" and f.radar_range(radar) == 0.0,"HUD switch turns the radar off")
 		var off_state: Dictionary = Save.snapshot(game)
