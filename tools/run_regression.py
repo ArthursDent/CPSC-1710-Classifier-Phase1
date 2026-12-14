@@ -38,6 +38,7 @@ SOAK = '''
     fronts_air fronts_strategies fronts_commander
     embassy_standing production terrain_seed commander_economy
     view_throttle_members world_combat
+    two_site_fronts
 '''.split()
 
 
