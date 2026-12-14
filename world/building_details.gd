@@ -81,6 +81,63 @@ static func _shell(body: MeshInstance3D, size: Vector3, top: float) -> void:
 		for i in 3:
 			_box(trim,Vector3(0.22,top*2.0-1.0,0.28),Vector3(side*(size.x*0.5+0.12),0,size.z*(i-1)/3.0),Color("#656d61"))
 
+# Site dressing outside the footprint (user, 2026-12-13: buildings not detailed enough): back-corner light poles, concrete
+# barriers, crate stacks and barrels. One merged render-only mesh per building, seeded by its id so it always looks the same.
+# `ground` maps a local x,z offset in metres to the local ground height there. shortcut: axis-aligned boxes only, no collision.
+static var _dressing_paint: StandardMaterial3D
+const CRATES := [Color("#5f5a3e"),Color("#6b5a3a"),Color("#4d5a47")]
+const BARRELS := [Color("#7a3f2a"),Color("#3f5566"),Color("#5b5f58")]
+
+static func dressing(parent: Node3D, size: Vector3, id: String, ground: Callable) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(id)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hx := size.x*0.5-1.2 # On the pad, which the authored shells do not fill.
+	var hz := size.z*0.5-1.2
+	var put := func(at: Vector2, box: Vector3, color: Color, lift := 0.0) -> void:
+		_solid(st,Vector3(at.x,ground.call(at)-0.1+lift+box.y*0.5,at.y),box,color)
+	for side in [-1.0,1.0]: # Light poles at the back corners.
+		var foot := Vector2(side*hx,-hz)
+		put.call(foot,Vector3(0.35,7.5,0.35),Color("#4a4d4a"))
+		put.call(foot+Vector2(-side*0.5,0),Vector3(2.0,0.35,0.7),Color("#f0e0a0"),7.4)
+	var barriers := maxi(1,int(size.x/5.0))
+	for i in barriers: # Concrete barriers along the back, with gaps.
+		if rng.randf() < 0.25: continue
+		put.call(Vector2(-size.x*0.5+(i+0.5)*size.x/barriers,-hz),Vector3(3.6,1.2,0.9),Color("#8d8f88"))
+	for i in 3: # Crate stacks and barrels beside the long walls.
+		var at := Vector2(hx*(1.0 if rng.randf() < 0.5 else -1.0),rng.randf_range(-size.z*0.35,size.z*0.35))
+		put.call(at,Vector3(1.8,1.5,1.8),CRATES[rng.randi()%CRATES.size()])
+		if rng.randf() < 0.6: put.call(at+Vector2(0,2.0),Vector3(1.8,1.5,1.8),CRATES[rng.randi()%CRATES.size()])
+		if rng.randf() < 0.5: put.call(at+Vector2(0,0),Vector3(1.4,1.2,1.4),CRATES[rng.randi()%CRATES.size()],1.5)
+		for k in rng.randi_range(1,3): put.call(at+Vector2(rng.randf_range(-1.2,1.2)+(0.0),-1.6-0.8*k),Vector3(0.9,1.3,0.9),BARRELS[rng.randi()%BARRELS.size()])
+	if _dressing_paint == null:
+		_dressing_paint = _material(Color.WHITE)
+		_dressing_paint.vertex_color_use_as_albedo = true
+	var node := MeshInstance3D.new()
+	node.name = "SiteDressing"
+	node.mesh = st.commit()
+	node.material_override = _dressing_paint
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(node)
+
+static func _solid(st: SurfaceTool, at: Vector3, size: Vector3, color: Color) -> void:
+	var h := size*0.5
+	for face in [[Vector3.UP,Vector3.RIGHT],[Vector3.DOWN,Vector3.RIGHT],[Vector3.RIGHT,Vector3.UP],[Vector3.LEFT,Vector3.UP],[Vector3.BACK,Vector3.UP],[Vector3.FORWARD,Vector3.UP]]:
+		var n: Vector3 = face[0]
+		var u: Vector3 = (face[1] as Vector3)
+		if absf(n.dot(u)) > 0.5: u = Vector3.FORWARD
+		var v := n.cross(u)
+		var c := at+n*h*n.abs()
+		var du := u*h*u.abs()
+		var dv := v*h*v.abs()
+		var shade := color*(1.0 if n.y > 0.5 else 0.8 if n.y > -0.5 else 0.6)
+		shade.a = 1.0
+		st.set_color(shade)
+		st.set_normal(n)
+		for corner in [c-du-dv,c+du-dv,c+du+dv,c-du-dv,c+du+dv,c-du+dv]:
+			st.add_vertex(corner)
+
 static func _material(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color

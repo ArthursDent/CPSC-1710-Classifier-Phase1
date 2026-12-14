@@ -5700,6 +5700,16 @@ func _track_observations() -> void:
 		if float(building.get("hp",0.0)) <= 0.0: _visible_buildings.erase(id)
 		else: _visible_buildings[id].hp = building.hp
 
+# Fire landing on a unit also pins friendly units sharing its ground (user, 2026-12-13).
+func _suppress_neighbours(victim: Dictionary, flying: Dictionary, from: Vector2) -> void:
+	if float(flying.suppress) <= 0.0: return
+	var roster: Dictionary = _enemies if _enemies.has(victim.id) else (_units if _units.has(victim.id) else (_neutrals if _neutrals.has(victim.id) else {}))
+	var reach2 := Combat.SAME_SPACE_RADIUS*Combat.SAME_SPACE_RADIUS
+	for other: Dictionary in roster.values():
+		if other.id == victim.id or other.id == flying.shooter or float(other.get("hp",0.0)) <= 0.0: continue
+		if other.position.distance_squared_to(victim.position) <= reach2:
+			Combat.add_event(other,combat_clock,float(flying.suppress)*Combat.SAME_SPACE_SHARE,float(flying.get("suppress_rate",1.0)),String(flying.shooter),from)
+
 func _theatre_combat(delta: float) -> void:
 	_step_electronic_warfare(delta)
 	AntiAir.step(delta,self)
@@ -5733,6 +5743,7 @@ func _theatre_combat(delta: float) -> void:
 			victim["threat_from"] = gunner.position
 			victim["threat_at"] = combat_clock
 		Combat.add_event(victim,combat_clock,flying.suppress,float(flying.get("suppress_rate",1.0)),String(flying.shooter),flying.get("source_position",gunner.get("position",victim.position)))
+		_suppress_neighbours(victim,flying,flying.get("source_position",gunner.get("position",victim.position)))
 	for roster: Dictionary in [_units,_enemies,_neutrals]:
 		for unit: Dictionary in roster.values():
 			Combat.step_suppression(unit,combat_clock,delta,fire_interval()*1.25)

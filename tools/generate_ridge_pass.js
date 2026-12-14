@@ -97,6 +97,24 @@ const woods = [
  [[150,3470],[400,3390],[620,3540],[590,3780],[310,3870],[100,3680]],
  [[2680,3470],[2430,3390],[2210,3540],[2240,3780],[2520,3870],[2730,3680]],
 ];
+// More woodland (user, 2026-12-14): irregular groves flanking the main lane (y = 1750) and filling the rear, kept 170+ m
+// off the roads, the outpost pad and the hub. Blue's side is listed once and mirrored about x = 1415; groves with
+// a south twin (y' = 3500 - y) are listed with `south`.
+function grove(cx,cy,rx,ry,seed) {
+ const pts=[];
+ for(let i=0;i<7;i++) { const a=Math.PI*2*i/7+seed, k=1+0.22*Math.sin(3*a+seed*2.1)+0.1*Math.cos(5*a+seed);
+  pts.push([Math.round(cx+Math.cos(a)*rx*k),Math.round(cy+Math.sin(a)*ry*k)]); }
+ return pts;
+}
+const mirror = poly => poly.map(([x,y])=>[2830-x,y]).reverse();
+const extra = [
+ [-1750,1250,170,130],[-1750,2250,170,130],[-1100,1150,150,120],[-1100,2400,150,120],[-2100,950,140,110],[-2100,2550,140,110],
+ [-700,1250,140,100],[-700,2250,140,100],[200,1350,110,90],[1150,1380,130,100],[1000,2020,130,90],[1250,2550,140,100],[-300,2700,160,120],
+ [-1300,-250,200,140,'south'],[-700,-650,170,120,'south'],[700,-300,150,110],[600,3900,170,120],[1100,4100,150,110],
+];
+extra.forEach(([cx,cy,rx,ry,twin],i) => {
+ for (const [x,y] of twin ? [[cx,cy],[cx,3500-cy]] : [[cx,cy]]) { const g=grove(x,y,rx,ry,i*1.7+(y===cy?0:0.9)); woods.push(g,mirror(g)); }
+});
 const width=1000,height=600,cell=10,cells=width*height;
 const bytes=Buffer.alloc(cells*5);
 for(let iy=0;iy<height;iy++) for(let ix=0;ix<width;ix++) {

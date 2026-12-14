@@ -266,10 +266,14 @@ func placement_error(kind: String, at: Vector2, mining = null, working_age: floa
 		if kind != "iron_mine": at = mining.free_deposit(resource,at).position
 	elif not Map.enabled and not Data.BUILDINGS[kind].get("anywhere",false) and at.distance_to(OUTPOST) > BUILD_RADIUS:
 		return "Too far from the outpost"
+	var gold_site := {} # A Gold Mine near a free gold deposit stands on it (user, 2026-12-13).
+	if kind == "gold_mine" and mining != null:
+		gold_site = mining.free_deposit("gold",at,30.0)
+		if not gold_site.is_empty(): at = gold_site.position
 	var rect := footprint_rect(kind,at,axis)
 	if kind in ["gold_mine","iron_mine"] and mining != null:
 		for deposit: Dictionary in mining.deposits:
-			if deposit.get("resource","gold") in ["gold","iron"] and rect.intersects(Rect2(deposit.position-Vector2(14,11)/World.METRES_PER_UNIT,Vector2(28,22)/World.METRES_PER_UNIT)):
+			if deposit.get("id","") != gold_site.get("id","-") and deposit.get("resource","gold") in ["gold","iron"] and rect.intersects(Rect2(deposit.position-Vector2(14,11)/World.METRES_PER_UNIT,Vector2(28,22)/World.METRES_PER_UNIT)):
 				return "Keep the ore deposit clear"
 	if Map.enabled:
 		if Map.excluded_rect(rect):
@@ -341,6 +345,7 @@ func place(kind: String, at: Vector2, economy, mining = null, side := "blue", ax
 	elif kind == "gold_mine" and mining != null:
 		var gold: Dictionary = mining.free_deposit("gold",at,30.0)
 		if not gold.is_empty():
+			at = gold.position
 			gold.owner = side
 			claimed = gold.id
 			if Map.enabled: gold["credited_site_id"] = home_site_id

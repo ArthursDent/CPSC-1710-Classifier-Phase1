@@ -58,14 +58,13 @@ func _run() -> void:
 	await process_frame
 	mouse(game.screen_position(other.position),MOUSE_BUTTON_RIGHT)
 	check(unit.mining.deposit == other.id and unit.mining.load == 7.0,"Right click reassigns without discarding cargo")
-	var before: Dictionary = unit.mining.duplicate(true)
-	var destination: Vector2 = unit.destination
 	chosen.owner = ""
 	point_at(chosen.position)
 	await process_frame
 	mouse(game.screen_position(chosen.position),MOUSE_BUTTON_RIGHT)
-	check(unit.mining == before and unit.destination == destination,"Unowned deposit rejection preserves job and route")
-	check(game.notice.contains("own"),"Rejected site order explains ownership")
+	check(unit.mining.deposit == chosen.id and unit.mining.load == 7.0,"Gold needs no claim: a Miner may work an unowned deposit")
+	var before: Dictionary = unit.mining.duplicate(true)
+	var destination: Vector2 = unit.destination
 	var iron: Dictionary = mining.deposits.filter(func(d): return d.resource == "iron")[0]
 	point_at(iron.position)
 	await process_frame
@@ -75,7 +74,7 @@ func _run() -> void:
 	point_at(other.position+Vector2(10,0))
 	await process_frame
 	mouse(game.screen_position(other.position+Vector2(10,0)),MOUSE_BUTTON_RIGHT)
-	check(unit.destination != destination and unit.mining.deposit == other.id,"Ground move still works and does not erase site choice")
+	check(unit.destination != destination and unit.mining.deposit == chosen.id,"Ground move still works and does not erase site choice")
 	var infantry: String = f.add_product("infantry",Vector2(300,260))
 	game._sync_units(0.0)
 	game.select_unit(infantry)

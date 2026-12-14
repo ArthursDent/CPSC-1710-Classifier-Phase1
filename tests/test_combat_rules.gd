@@ -176,6 +176,12 @@ func _trench_and_suppression() -> void:
 	target.hp = 1.0e6
 	target.max_hp = 1.0e6
 	target["unarmed"] = true
+	var bystander: Dictionary = f._enemies[f.add_enemy_product("infantry", target_pos)]
+	var far_unit: Dictionary = f._enemies[f.add_enemy_product("infantry", target_pos + Vector2(60, 0))]
+	for other: Dictionary in [bystander, far_unit]:
+		other.hp = 1.0e6
+		other.max_hp = 1.0e6
+		other["unarmed"] = true
 	var shooter_out: Dictionary = f._units[f.add_product("infantry", outside_pos)]
 	var shooter_in: Dictionary = f._units[f.add_product("infantry", same_trench_pos)]
 	shooter_in["unarmed"] = true
@@ -188,6 +194,11 @@ func _trench_and_suppression() -> void:
 		r.remaining = 0.0
 	step(f, 1.0)
 	check(absf(target.suppression - 5.0) < 0.5, "Outside shooter suppresses trench unit at 50%% rate (~5.0/s, got %.2f)" % target.suppression)
+	check(bystander.suppression > 0.5 and bystander.suppression <= target.suppression + 0.01, "A unit sharing the target's ground is suppressed too (got %.2f vs %.2f)" % [bystander.suppression, target.suppression])
+	check(float(far_unit.get("suppression", 0.0)) == 0.0, "A unit 60 units away is not suppressed")
+	bystander.suppression = 0.0
+	bystander.fire_events = []
+	far_unit.suppression = 0.0
 
 	target.suppression = 0.0
 	target.fire_events = []

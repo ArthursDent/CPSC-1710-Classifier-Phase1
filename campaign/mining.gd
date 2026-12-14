@@ -503,7 +503,7 @@ func assignment_error(unit: Dictionary, deposit: Dictionary, forces, production)
 	var resource: String = unit.get("resource","gold")
 	if deposit.get("resource","gold") != resource:
 		return "This Miner hauls %s" % RESOURCE_NAMES[resource]
-	if deposit.owner != _side_of(unit,forces): return "You do not own this deposit"
+	if resource != "gold" and deposit.owner != _side_of(unit,forces): return "You do not own this deposit" # Gold needs no claim (user, 2026-12-14).
 	if remaining(deposit) <= 0.0: return "This deposit is mined out"
 	if resource != "gold" and not _has_operational_mine(production,mine_of(resource),deposit.position):
 		return "Build a %s %s this deposit" % [{"iron":"Iron Mine","rare_earth":"Rare Earth Mine"}[resource],"beside" if resource == "iron" else "on"]
@@ -539,7 +539,7 @@ func _go_to_deposit(unit: Dictionary, job: Dictionary, forces, production) -> vo
 	elif resource != "gold":
 		deposit = _worked_deposit(production,resource,mine.position,_side_of(unit,forces))
 	else:
-		deposit = nearest_deposit(mine.position,_side_of(unit,forces),"gold",true)
+		deposit = nearest_deposit(mine.position,"*","gold",true)
 	if deposit.is_empty():
 		return
 	job["site"] = deposit.id

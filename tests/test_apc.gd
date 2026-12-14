@@ -123,6 +123,17 @@ func _run() -> void:
 	check(forces._units[company_a].position.distance_to(forces._units[carrier].position) <= forces.UNLOAD_RADIUS*2.3,"Unloaded company stands beside the APC")
 	view.refresh()
 	check(view.unload_button.disabled,"Unload disabled when empty")
+	# A mixed formation (APC + escort) still offers Unload, and a real click unloads.
+	forces.submit_board(company_a,carrier)
+	step(30.0)
+	game.select_unit(tech_id)
+	game.selected_group.assign([tech_id,carrier])
+	view.refresh()
+	check(view.unload_button.visible and not view.unload_button.disabled,"Unload button shows for an APC inside a mixed selection")
+	view.unload_button.pressed.emit()
+	check(forces._units.has(company_a) and forces.transport_load(forces._units[carrier]) == 0,"Mixed-selection Unload drops the APC's company")
+	game.selected_group.clear()
+	view.refresh()
 
 	# Mixed capacity: engineers are 6 members each.
 	check(forces.submit_board(eng_a,carrier) == "" and forces.submit_board(eng_b,carrier) == "","Two engineer companies are accepted")

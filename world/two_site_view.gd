@@ -597,11 +597,11 @@ func _build_trees(layout: Dictionary) -> void:
 				tree_positions.append(m)
 				var size := rng.randf_range(13,22)
 				transforms.append(Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*size),_position(m)))
-	# The drawn woods: one tree to about 400 square metres.
+	# The drawn woods: one tree to about 250 square metres (user, 2026-12-13: too sparse at 400).
 	for outline: Array in Map.wood_outlines():
 		var box := Rect2(Map.point(outline[0])*METRES_PER_UNIT,Vector2.ZERO)
 		for vertex: Array in outline: box = box.expand(Map.point(vertex)*METRES_PER_UNIT)
-		for i in int(box.get_area()/400.0):
+		for i in int(box.get_area()/250.0):
 			var m := box.position+Vector2(rng.randf(),rng.randf())*box.size
 			if Map.terrain_at(m/METRES_PER_UNIT) != "Woods": continue
 			tree_positions.append(m)

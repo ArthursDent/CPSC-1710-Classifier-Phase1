@@ -1022,10 +1022,15 @@ func _update_transport(lead: Dictionary) -> void:
 
 # A C-130's transport button arms the paradrop order; any other transport unloads.
 func press_unload() -> void:
-	var lead := _lead()
+	var lead := _carrier()
 	if _paradrop(lead): world.begin_order("paradrop")
 	else: world.unload_selected()
 	refresh()
+
+# The selected transport that holds cargo (else any transport, else the lead): a mixed formation can still unload.
+func _carrier() -> Dictionary:
+	var loaded := _first_where(func(u): return world.forces.transport_load(u) > 0)
+	return loaded if world.forces.transport_load(loaded) > 0 else _first_where(func(u): return world.forces.transport_capacity(u) > 0)
 
 func _paradrop(lead: Dictionary) -> bool:
 	return Data.PRODUCTS.get(lead.get("variant",""),{}).get("paradrop",false) and world.forces.technology(lead,"paratroopers") # Unresearched: the button unloads a landed C-130.
@@ -2482,6 +2487,8 @@ func _create(building: Dictionary) -> void:
 		model = FactoryVisual.create(root,spec.size,highest-root.position.y,building.kind)
 	else:
 		BuildingDetails.decorate(body,building.kind,spec.size,box.size.y)
+	if building.kind not in ["rail_station","airstrip","air_factory"]:
+		BuildingDetails.dressing(root,spec.size,building.id,func(offset: Vector2) -> float: return world.height_at(m+offset)-root.position.y)
 	if building.kind == "air_factory":
 		var base: float = root.position.y
 		BuildingDetails.airfield(root,func(offset: Vector2) -> float: return world.height_at(m+offset)+0.35-base)
@@ -2666,9 +2673,10 @@ func refresh() -> void:
 		sa7_button.visible = false
 		javelin_button.visible = false
 		jammer_button.visible = false
-		unload_button.visible = false
 		return_button.visible = false
 		land_button.visible = false
+	if active_mode not in ["orders","group"]:
+		unload_button.visible = false
 		cargo_box.visible = false
 	match active_mode:
 		"building":
@@ -2689,6 +2697,7 @@ func refresh() -> void:
 			title.text = "Formation · %d units" % _group().size()
 			detail.text = ""
 			detail.tooltip_text = "Choose an order, then click. Right-click: move / attack."
+			_update_transport(_carrier())
 			_update_drone_cards()
 		"miner":
 			_update_miner()
@@ -4951,7 +4960,8 @@ func _update_demobilize() -> void:
 func _update_building() -> void:
 	var building: Dictionary = production.buildings[selected]
 	var spec: Dictionary = Data.BUILDINGS[building.kind]
-	upgrade_button.visible = building.kind in ["uav_factory","training_complex"] and production.operational(selected)
+	# Final visibility is set once here: hiding then re-showing a button each refresh cancels a press in progress.
+	upgrade_button.visible = production.operational(selected) and (building.kind in ["uav_factory","training_complex"] or (building.kind in Production.LOGISTICS_UPGRADE_KINDS and not building.get("export_hub",false)))
 	title.text = "%s  (%s)" % [Production.display_name(building),selected]
 	if not production.operational(selected) or building.kind == "antiair_battery":
 		haul_button.visible = false
@@ -5065,7 +5075,7 @@ func _update_building() -> void:
 			var effective: float = production.uav_rates(selected,role)[size]
 			controls.progress.tooltip_text = "Next UAV: %d%% · %.2f/min%s" % [floori(controls.progress.value),effective," · paused" if effective <= 0.0 else ""]
 			controls.rate.tooltip_text = controls.progress.tooltip_text
-	else:
+	elif not (building.kind in Production.LOGISTICS_UPGRADE_KINDS and not building.get("export_hub",false)):
 		upgrade_button.visible = false
 	if building.kind == "munitions_foundry":
 		var seconds: float = Data.SETTINGS.get("munitions_seconds",30.0)

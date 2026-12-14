@@ -67,6 +67,12 @@ func _rules() -> void:
 	for i in 40:
 		mining.step(0.25,Forces.new(),production,economy)
 	check(absf(economy.gold-5.0) < 0.001,"Ten seconds of baseline is 5 gold: %.3f" % economy.gold)
+	# Near a free gold deposit the mine stands on it and claims it.
+	var site: Dictionary = mining.free_deposit("gold",Production.OUTPOST,200.0)
+	if not site.is_empty():
+		economy.gold = 1000.0
+		var on_site: String = production.place("gold_mine",site.position+Vector2(12,8),economy,mining)
+		check(on_site != "" and production.buildings[on_site].position == site.position and site.owner == "blue","A Gold Mine placed beside a free deposit stands on it and claims it")
 	var far := Production.OUTPOST+Vector2(-150,-50)
 	check(production.placement_error("gold_mine",far) == "" and production.placement_error("gold_mine",Production.OUTPOST+Vector2(100,0)) == "","No deposit is needed nearby to place one")
 

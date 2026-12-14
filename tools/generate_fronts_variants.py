@@ -289,6 +289,34 @@ def micro_relief(b):
         b.berm(spot(), rng.uniform(80, 160), rng.uniform(4, 6), rng.uniform(40, 60), rng.uniform(-0.3, 0.3))
     for _ in range(6):
         b.draw(span(rng.uniform(80, 170), 0.35), rng.uniform(4, 6))
+    # Rolling low swells and short spurs along the main combat routes (user, 2026-12-13): cover and dead ground
+    # beside each capture lane, still off the lane centrelines so the passes stay open. Appended last so the
+    # earlier features keep their random draws.
+    ridge_mids = [((f["line_m"][0][0] + f["line_m"][-1][0]) / 2, (f["line_m"][0][1] + f["line_m"][-1][1]) / 2)
+                  for f in b.features if f.get("kind") == "ridgelet"]  # Their 8 m rise is tested: keep new relief 220 m clear.
+
+    def lane_spot(spacing=90.0):
+        for _ in range(4000):
+            c = (rng.uniform(150, 1300), rng.choice(CAPTURES)[1] + rng.uniform(-480, 480))
+            row, col = int((c[1] - Y0) / RES), int((c[0] - X0) / RES)
+            if (0 <= row < H and weight[row, col] < 0.05 and abs(b.height[row, col]) < 4.0
+                    and min(abs(c[1] - y) for _, y in CAPTURES) > 120
+                    and not any(x0 - 150 < c[0] < x1 + 150 and y0 - 150 < c[1] < y1 + 150 for x0, y0, x1, y1 in MOUNTAINS)
+                    and all(math.dist(c, p) > 220.0 for p in ridge_mids)
+                    and all(math.dist(c, p) > spacing for p in taken)):
+                taken.append(c)
+                return c
+        raise RuntimeError("no room left for lane relief")
+
+    for _ in range(16):
+        b.hill(lane_spot(), (rng.uniform(55, 110), rng.uniform(40, 80)), rng.uniform(4, 9), rng.uniform(0, math.pi))
+        b.features[-1]["kind"] = "knoll"
+    for _ in range(8):
+        (cx, cy), a = lane_spot(), rng.uniform(-1.2, 1.2)  # spurs jut off the line of advance at varied angles
+        half = rng.uniform(40, 90)
+        b.ridge([(cx - half * math.cos(a), cy - half * math.sin(a)), (cx + half * math.cos(a), cy + half * math.sin(a))],
+                rng.uniform(10.5, 12.5), rng.uniform(22, 30), wiggle=8)
+        b.features[-1]["kind"] = "spur"
 
 
 def mountain_height():

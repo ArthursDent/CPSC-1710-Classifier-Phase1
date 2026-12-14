@@ -364,6 +364,8 @@ func terrain_case() -> void:
 	check(ridgelets.size() >= 8 and defilade == ridgelets.size(),"Units behind 8 m ridgelets are out of direct sight (%d of %d; misses %s)" % [defilade,ridgelets.size(),missed])
 	var berms: Array = Map.fronts_terrain().micro_blue_m.filter(func(f): return f.kind == "berm")
 	var draws: Array = Map.fronts_terrain().micro_blue_m.filter(func(f): return f.kind == "draw")
+	var lane_relief: Array = Map.fronts_terrain().micro_blue_m.filter(func(f): return f.kind == "spur" or (f.kind == "knoll" and f.height_m < 9.5))
+	check(lane_relief.size() >= 30,"Rolling knolls and spurs line the combat routes (%d)" % lane_relief.size())
 	check(berms.size() >= 6 and draws.size() >= 4 and Map.fronts_terrain().micro_blue_m.any(func(f): return f.kind == "knoll"),"Knolls, berms and sunken draws cover the approaches")
 	for site: Dictionary in Map.definition().layout.sites:
 		var at := Map.site_anchor(site.id)
