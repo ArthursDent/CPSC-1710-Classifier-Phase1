@@ -985,6 +985,15 @@ func _muster(seen: Dictionary, issued: Array) -> Array:
 		var rifles: Array = _ground(seen).filter(func(u): return u.product == "infantry" and not wave.has(u.id) and not raid_ids.has(u.id) and u.id != recon_id and u.position.distance_to(hold.position) <= HOME_RADIUS)
 		rifles.sort_custom(func(a,b): return a.position.distance_to(hold.position) < b.position.distance_to(hold.position))
 		if not rifles.is_empty(): local_guards[rifles[0].id] = true
+	# Transport: one Chinook load waits at the pickup until the first lift flies, so the first Chinook finds riders.
+	if personality.get("transport",false) and _lift_aim.is_empty() and seen.get("waypoints",{}).has("pickup"):
+		var room: int = int(Orders.Data.PRODUCTS.chinook.capacity)
+		for unit: Dictionary in _ground(seen):
+			if unit.product != "infantry" or unit.position.distance_to(seen.waypoints.pickup) > HOME_RADIUS: continue
+			var members := ceili(12.0*unit.hp/unit.max_hp)
+			if members > room: continue
+			room -= members
+			local_guards[unit.id] = true
 	for unit: Dictionary in _ground(seen):
 		if local_guards.has(unit.id) or _party().has(unit.id): continue
 		if defenders.has(unit.id) or posts.has(unit.id) or lifecycle.garrisons.has(unit.id) or unit.id == expansion_guard or raid_ids.has(unit.id) or wave.has(unit.id) or unit.id == recon_id or reserved.has(unit.id) or _boarding.has(unit.id): continue

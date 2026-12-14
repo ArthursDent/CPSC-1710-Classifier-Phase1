@@ -7,6 +7,7 @@ const Orders = preload("res://campaign/commander/orders.gd")
 const Save = preload("res://world/world_save.gd")
 const Field = preload("res://campaign/battlefield.gd")
 const Breaching = preload("res://campaign/breaching.gd")
+const Hauling = preload("res://campaign/hauling.gd")
 const STEP := 0.05
 var failures := 0
 var game
@@ -406,6 +407,10 @@ func raid_strikes() -> void:
 		for kind: String in ["embassy","uav_factory"]:
 			var building: String = production.add_building(kind,at+Vector2(0,80 if kind == "embassy" else 120),true)
 			if side == "red": game.forces.add_enemy_structure(production.buildings[building])
+			if kind == "uav_factory": # Outpost Drone Infantry launch only from local stock.
+				var factory: Dictionary = production.buildings[building]
+				factory.home_site_id = game.forces._drone_supply_site(roster(side)[operators[side]])
+				for good: String in ["uas_small_attack","uas_small_isr"]: Hauling.add_held(factory,good,10)
 	# First normal commander decisions see the nearby targets using each faction's sight.
 	run(2.0,func(): return ["red","blue"].all(func(s): return roster(s).get(operators[s],{}).get("drones",{}).has("fpv")))
 	for side: String in ["red","blue"]:

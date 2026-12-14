@@ -78,7 +78,9 @@ func _run() -> void:
 		var book = controller.orders if side == "red" else controller.blue_orders
 		check(delivered.has(side),map+" "+side+" naturally produces a Chinook and delivers an actual passenger")
 		check(book.orders.values().any(func(o): return o.type == "build_unit" and o.target == "chinook" and o.status == "completed"),side+" paid Chinook order completes through normal production")
-		check(controller.rejected[side].is_empty(),side+" no rejected orders: "+str(controller.rejected[side]))
+		# A spread decision applies some steps after it looked; a unit lost in between is the only expected refusal (as test_hard_fieldcraft).
+		var refused: Array = controller.rejected[side].keys().filter(func(reason): return not reason.ends_with("Unit lost before the order"))
+		check(refused.is_empty(),side+" no rejected orders: "+str(controller.rejected[side]))
 	var file := FileAccess.open("res://outputs/helicopter-acceptance-20261129/"+map+"-"+tier+".json",FileAccess.WRITE)
 	if file != null:
 		file.store_string(JSON.stringify(Recorder.plain({"fixture":"paid economy; first ground waves held until both actual deliveries; no economic grants; ground eligibility checked separately in test_fronts_strategies","delivered":delivered,"ground":ground,"carried":carried,"checkpoints":rows}),"  "))
