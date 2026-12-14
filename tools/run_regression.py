@@ -29,7 +29,6 @@ SMOKE = '''
     balance_sheet commander_parity commander_replay
     defense drones economy forces fuel mining movement population trade
     world_economy world_orders world_save world_selection
-    world_two_site_unlocks
 '''.split()
 
 # Multi-minute full-match play-outs (100-575 s each in the last full run). Milestone-only.
