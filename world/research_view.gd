@@ -10,7 +10,8 @@ const BAND_H := 128.0
 const TREE_H := HEADER_H + 4.0 * BAND_H
 const TIER_W := 112.0
 const CARD_W := 188.0
-const CARD_H := 94.0
+const CARD_H := 104.0
+const ICON_SIZE := 32.0
 const COL_GAP := 10.0
 const BRANCH_GAP := 28.0
 const PAD_X := 12.0
@@ -34,17 +35,55 @@ const NODE_ROLE := {
 	"helicopter_ew":"recon","jet_survivability":"recon",
 }
 const ART := {
-	"machine_gun":"kit_machine_gun","shock":"kit_armour","grenades":"infantry","specialist":"kit_javelin",
-	"cqb":"infantry","capacity":"kit_armour","sniper":"sniper_team","raider":"chinook",
+	"machine_gun":"kit_machine_gun","shock":"kit_armour","grenades":"tech_grenades","specialist":"kit_javelin",
+	"cqb":"infantry","capacity":"kit_stinger","sniper":"sniper_team","raider":"infantry",
 	"fast_rope":"chinook","airborne_drones":"drone_infantry","mobile_radar":"mobile_radar",
-	"vehicle_airlift":"chinook","vehicle_scout":"bradley","vehicle_ammo_cache":"ammo_cache",
-	"drone_defense":"technical","woodland_mobility":"apc","yoyo":"drone_small_isr",
+	"vehicle_airlift":"chinook","vehicle_scout":"drone_small_isr","vehicle_ammo_cache":"ammo_cache",
+	"drone_defense":"tech_drone_defense","woodland_mobility":"apc","yoyo":"drone_small_isr",
 	"eyes":"drone_medium_isr","gps_hardened":"ew_vehicle","thermals":"drone_medium_isr",
-	"ground_control":"uas_team_medium","radio_relay":"uas_team_large","thermobaric":"drone_small_attack",
-	"fiber_fpv":"drone_small_attack","air_jammer":"drone_jammer_drone","marsupial":"drone_large_isr",
-	"little_bird":"little_bird","helicopter_ew":"apache","nap_of_the_earth":"little_bird",
-	"airstrip":"airstrip","c130":"c130","paratroopers":"c130","jet_payload":"f18",
-	"jet_survivability":"f18","artillery_range":"artillery_155","gps_munition":"artillery_105",
+	"ground_control":"uas_team_medium","radio_relay":"drone_medium_isr","thermobaric":"tech_thermobaric",
+	"fiber_fpv":"tech_fiber_fpv","air_jammer":"drone_jammer_drone","marsupial":"drone_large_isr",
+	"little_bird":"little_bird","helicopter_ew":"tech_helicopter_ew","nap_of_the_earth":"little_bird",
+	"airstrip":"airstrip","c130":"c130","paratroopers":"tech_paratroopers","jet_payload":"f18",
+	"jet_survivability":"tech_jet_survivability","artillery_range":"artillery_155","gps_munition":"artillery_105",
+}
+const CAPABILITY := {
+	"machine_gun":"Buy machine guns for stronger deployed fire.",
+	"shock":"Buy body armour to reduce infantry damage taken.",
+	"grenades":"Buy and resupply one grenade per soldier.",
+	"specialist":"Buy Javelins, Stingers and jammers.",
+	"cqb":"Infantry deal 25% more damage at close range.",
+	"capacity":"Carry two different equipment items per soldier.",
+	"sniper":"Recruit attachable sniper teams with double rifle range.",
+	"raider":"Move faster in woods and assault from helicopters.",
+	"fast_rope":"Unload infantry into woods from a hover.",
+	"airborne_drones":"Fly small drones from hovering helicopters.",
+	"mobile_radar":"Detect aircraft and locate enemy artillery fire.",
+	"vehicle_airlift":"Carry light vehicle formations in Chinooks.",
+	"vehicle_scout":"Launch a scout drone from a Bradley or Abrams.",
+	"vehicle_ammo_cache":"Armed vehicles carry one spare full reload.",
+	"drone_defense":"Vehicles engage nearby small drones automatically.",
+	"woodland_mobility":"Double vehicle speed in woods.",
+	"yoyo":"Relieve low-endurance ISR drones automatically.",
+	"eyes":"Keep two ISR drones airborne per drone unit.",
+	"gps_hardened":"Drones have a 25% chance to resist EW shots.",
+	"thermals":"ISR drones spot infantry concealed in woodland.",
+	"ground_control":"Drone crews move at half speed while flying.",
+	"radio_relay":"Nearby ISR drones extend attack drone range.",
+	"thermobaric":"Small attack drones hit dug-in infantry harder.",
+	"fiber_fpv":"EW-immune small attack drones with shorter range.",
+	"air_jammer":"ISR drones drop a short-lived anti-drone jammer.",
+	"marsupial":"Large ISR drones release two small attack drones.",
+	"little_bird":"Build a light helicopter that carries six troops.",
+	"helicopter_ew":"Airborne helicopters jam nearby small drones.",
+	"nap_of_the_earth":"Halve radar and visual detection of helicopters.",
+	"airstrip":"Build forward landing and refuelling strips.",
+	"c130":"Build a transport aircraft that carries 48 troops.",
+	"paratroopers":"C-130s can drop troops by parachute.",
+	"jet_payload":"F/A-18s carry two extra bombs.",
+	"jet_survivability":"F/A-18s can evade surface-to-air shots.",
+	"artillery_range":"105 mm and 155 mm guns fire 15% farther.",
+	"gps_munition":"Halve artillery spread against moving units.",
 }
 
 class _Meter extends Control:
@@ -148,6 +187,7 @@ var actions := {}
 var meters := {}
 var portraits := {}
 var stripes := {}
+var progress_labels := {}
 var body := VBoxContainer.new()
 var equipment_grid := GridContainer.new()
 var branches := TabBar.new()
@@ -280,18 +320,12 @@ func _ready() -> void:
 
 	for id: String in Research.NODES:
 		var node: Dictionary = Research.NODES[id]
-		var branch: String = node.get("branch","Infantry")
 		var button := Button.new()
 		button.name = "Tech_" + id
+		button.accessibility_name = node.name
+		button.accessibility_description = CAPABILITY[id]
 		button.size = Vector2(CARD_W,CARD_H)
 		button.custom_minimum_size = Vector2(CARD_W,CARD_H)
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		button.add_theme_font_size_override("font_size",10)
-		button.add_theme_color_override("font_color",Color("#eef2ee"))
-		button.add_theme_color_override("font_hover_color",Color("#ffffff"))
-		button.add_theme_color_override("font_pressed_color",Color("#ffffff"))
-		button.add_theme_color_override("font_disabled_color",Color("#9da7b0"))
 
 		var stripe := ColorRect.new()
 		stripe.position = Vector2(2,2)
@@ -302,19 +336,23 @@ func _ready() -> void:
 		stripes[id] = stripe
 
 		var portrait := TextureRect.new()
-		var fallback_icon: String = {"Infantry":"infantry","Vehicles":"abrams","Drones":"drone_small_isr","Aircraft":"little_bird","Artillery":"artillery_105"}.get(branch,"research_facility")
-		portrait.texture = Icons.cutout(Icons.icon(ART.get(id,fallback_icon)))
-		portrait.position = Vector2(7,14)
-		portrait.size = Vector2(44,54)
+		portrait.texture = Icons.cutout(Icons.icon(ART[id]))
 		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(portrait)
+		portrait.position = Vector2(9,5)
+		portrait.size = Vector2(ICON_SIZE,ICON_SIZE)
 		portraits[id] = portrait
 
+		_card_label(button,"Title",node.name,Rect2(46,4,CARD_W-54,35),12,Color("#eef2ee"))
+		_card_label(button,"Capability",CAPABILITY[id],Rect2(10,39,CARD_W-18,33),11,Color("#c7d0d8"))
+		progress_labels[id] = _card_label(button,"Progress","",Rect2(10,73,CARD_W-18,23),10,Color("#aab9c6"))
+
 		var meter := _Meter.new()
-		meter.position = Vector2(8,84)
-		meter.size = Vector2(CARD_W - 14.0,5)
+		meter.name = "Meter"
+		meter.position = Vector2(8,97)
+		meter.size = Vector2(CARD_W - 14.0,4)
 		meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(meter)
 		meters[id] = meter
@@ -326,6 +364,21 @@ func _ready() -> void:
 		rows[id] = button
 
 	refresh()
+
+func _card_label(button: Button, label_name: String, copy: String, rect: Rect2, font_size: int, ink: Color) -> Label:
+	var label := Label.new()
+	label.name = label_name
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_constant_override("line_spacing",1)
+	label.add_theme_font_size_override("font_size",font_size)
+	label.add_theme_color_override("font_color",ink)
+	button.add_child(label)
+	label.position = rect.position
+	label.size = rect.size
+	label.text = copy
+	return label
 
 func _viewport_size() -> Vector2:
 	var vp := get_viewport_rect().size
@@ -369,10 +422,6 @@ func _card_style(role_id: String, btn_state: String, res_state: String) -> Style
 	elif res_state == "locked": frame = Color("#2a343d")
 	elif btn_state == "hover": frame = Color("#d8b46a")
 	box.border_color = frame
-	box.content_margin_left = 55
-	box.content_margin_right = 5
-	box.content_margin_top = 4
-	box.content_margin_bottom = 13
 	_style_cache[key] = box
 	return box
 
@@ -508,19 +557,19 @@ func refresh() -> void:
 		var done: bool = research.has(id)
 		var is_active: bool = research.active == id
 		var error: String = research.project_error(id)
-		var required: String = "Starting " + branch.to_lower() if node.requires == "" else Research.NODES[node.requires].name
+		var prerequisite: String = "" if node.requires == "" else "\nPrerequisite: " + Research.NODES[node.requires].name
 		var prog := float(research.progress.get(id,0.0))
 		var cost := Research.cost(id)
-		rows[id].text = "%s\n%s\nFrom: %s" % [node.name,"RESEARCHED" if done else "%d / %d RP%s" % [floori(prog),ceili(cost)," / ACTIVE" if is_active else ""],required]
+		progress_labels[id].text = "RESEARCHED" if done else "%d / %d RP%s" % [floori(prog),ceili(cost)," / ACTIVE" if is_active else ""]
 		meters[id].value = 100.0 if done else 100.0 * prog / cost
 		meters[id].fill_color = Color("#78ba99") if done else (Color("#f2d16b") if is_active else Color("#6e9bc5"))
 		rows[id].disabled = error != "" or facility.is_empty()
 		var res_state := "active" if is_active else ("done" if done else ("locked" if rows[id].disabled else "ready"))
 		for state_name: String in ["normal","hover","pressed","disabled"]:
 			rows[id].add_theme_stylebox_override(state_name,_card_style(role_id,state_name,res_state))
-		portraits[id].modulate = Color(1,1,1,0.55) if res_state == "locked" else Color.WHITE
+		portraits[id].modulate = Color(1,1,1,0.8) if res_state == "locked" else Color.WHITE
 		stripes[id].modulate = Color(1,1,1,0.68) if res_state == "locked" else Color.WHITE
-		rows[id].tooltip_text = "[%s — %s Tier %d]\n%s%s" % [ROLES[role_id].label,branch,int(node.tier),node.effect,"\n" + error if error != "" else ""]
+		rows[id].tooltip_text = "%s\n[%s — %s Tier %d]\n%s%s%s" % [node.name,ROLES[role_id].label,branch,int(node.tier),node.effect,prerequisite,"\n" + error if error != "" else ""]
 
 	if unit_id == "": return
 	if unit.is_empty():

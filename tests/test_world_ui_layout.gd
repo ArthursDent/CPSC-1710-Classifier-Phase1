@@ -12,7 +12,9 @@ func snapshot(file: String) -> void:
 	if not "render" in OS.get_cmdline_user_args(): return
 	for i in 8: await process_frame
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png("res://planning/media/"+file) == OK,"Integrated HUD screenshot saved")
+	var directory := OS.get_environment("RTS_UI_SNAPSHOT_DIR")
+	if directory.is_empty(): directory = "res://planning/media"
+	check(root.get_texture().get_image().save_png(directory.path_join(file)) == OK,"Integrated HUD screenshot saved")
 
 func inside(parent: Control, child: Control, message: String) -> void:
 	check(parent.get_global_rect().grow(0.1).encloses(child.get_global_rect()),message)
@@ -167,6 +169,28 @@ func _run() -> void:
 		inside(tree,badge,"Legend badge fits tech tree header: "+badge.name)
 	for node_id: String in Research.NODES:
 		check(tree.NODE_ROLE.has(node_id) and tree.ROLES.has(tree.NODE_ROLE[node_id]),"Explicit role color assigned for "+node_id)
+		var card: Button = tree.rows[node_id]
+		var title: Label = card.get_node("Title")
+		var capability: Label = card.get_node("Capability")
+		var progress: Label = card.get_node("Progress")
+		var icon: TextureRect = tree.portraits[node_id]
+		var art_path := "res://assets/ui/catalogue/" + String(tree.ART[node_id]) + ".png"
+		check(ResourceLoader.exists(art_path) and icon.texture != null and icon.size == Vector2(32,32),"Compact model icon loaded for "+node_id)
+		check(title.text == Research.NODES[node_id].name and not capability.text.strip_edges().is_empty(),"Title and capability visible for "+node_id)
+		check(card.tooltip_text.contains(Research.NODES[node_id].effect),"Full capability details in tooltip for "+node_id)
+		for content: Control in [title,capability,progress,icon]:
+			inside(card,content,"Card content fits for "+node_id)
+			check(content.mouse_filter == Control.MOUSE_FILTER_IGNORE,"Card content passes clicks for "+node_id)
+		check(icon.position.x + icon.size.x <= title.position.x and icon.position.y + icon.size.y <= capability.position.y,"Icon clears text for "+node_id)
+		var text_rows := [title,capability,progress,tree.meters[node_id]]
+		for index in text_rows.size() - 1:
+			var upper: Control = text_rows[index]
+			var lower: Control = text_rows[index + 1]
+			check(upper.position.y + upper.size.y <= lower.position.y,"%s clears %s for %s (%.1f <= %.1f)" % [upper.name,lower.name,node_id,upper.position.y + upper.size.y,lower.position.y])
+	var first_project: Button = tree.rows.machine_gun
+	check(not first_project.disabled,"Starting research is available")
+	first_project.pressed.emit()
+	check(f.research.blue.active == "machine_gun","Selecting a research card starts its project")
 	var expected_edges := 0
 	for node_id: String in Research.NODES:
 		if Research.NODES[node_id].requires != "": expected_edges += 1
@@ -213,7 +237,7 @@ func _run() -> void:
 				check(not rect_a.intersects(rect_b),"Cards do not overlap on %s: %s vs %s" % [tab_name,id_a,id_b])
 		if tab_name != "All":
 			check(tree.tree_canvas.custom_minimum_size.x <= tree.scroll.size.x + 1.0,"Single-branch tab fits horizontally without scrolling: "+tab_name)
-		if tab_name in ["Infantry","Drones"]:
+		if tab_name in ["Infantry","Drones","Aircraft"]:
 			await snapshot("world-tech-tree-"+tab_name.to_lower()+".png")
 	tree.hide()
 	production.buildings.erase(lab_id)

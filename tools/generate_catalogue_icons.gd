@@ -15,6 +15,15 @@ const Defense = preload("res://world/defensive_models.gd")
 
 const OUT := "res://assets/ui/catalogue/"
 const BG := Color("#20292b")
+const RESEARCH_MODELS := {
+	"tech_grenades": "infantry/grenade",
+	"tech_drone_defense": "vehicles/drone_defense_turret",
+	"tech_fiber_fpv": "drones/fiber_spool",
+	"tech_thermobaric": "drones/thermobaric_charge",
+	"tech_paratroopers": "infantry/paratrooper_parachute",
+	"tech_helicopter_ew": "aircraft/heli_ew_pod",
+	"tech_jet_survivability": "aircraft/f18_ecm_pod",
+}
 
 var view: SubViewport
 var stage: Node3D
@@ -158,6 +167,8 @@ func _capture_icon(group: String, id: String) -> void:
 	infantry_bounds = AABB()
 	if group == "units":
 		_spawn_unit(id)
+	elif group == "research":
+		content.add_child(load("res://assets/models/" + RESEARCH_MODELS[id] + ".glb").instantiate())
 	else:
 		_spawn_building(id)
 	for _i in 3:
@@ -166,6 +177,12 @@ func _capture_icon(group: String, id: String) -> void:
 	var bounds := _bounds(content)
 	if infantry_bounds.size != Vector3.ZERO:
 		bounds = infantry_bounds if bounds.size == Vector3.ZERO else bounds.merge(infantry_bounds)
+	if id == "tech_jet_survivability":
+		# The aircraft mesh attachment places two pods on opposite wings.
+		# Frame the outer edge of the model to show one complete pod at icon size.
+		var outer_x := bounds.end.x
+		bounds.size.x = 0.4
+		bounds.position.x = outer_x - bounds.size.x
 	assert(bounds.size != Vector3.ZERO, "Empty 3D bounds for " + id)
 	var center := bounds.get_center()
 	var span := maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z))
@@ -244,6 +261,13 @@ func _run() -> void:
 	crowd = Crowd.new()
 	stage.add_child(crowd)
 
+	if "--research" in OS.get_cmdline_user_args():
+		for id: String in RESEARCH_MODELS:
+			await _capture_icon("research", id)
+		print("RESEARCH_ICONS_DONE count=%d" % generated.size())
+		quit()
+		return
+
 	var order := [
 		"infantry", "engineer", "commander", "drone_infantry", "sniper_team",
 		"mortar_60", "mortar_81", "mortar_120",
@@ -268,6 +292,8 @@ func _run() -> void:
 		await _capture_icon("buildings", id)
 	for id: String in ["wall", "trench", "bunker", "minefield", "rail_track"]:
 		await _capture_icon("buildings", id)
+	for id: String in RESEARCH_MODELS:
+		await _capture_icon("research", id)
 
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--sheet="):
