@@ -72,7 +72,7 @@ Distribute its complete `windows/` folder; the player needs no Python or Godot
 editor. It launches a Fronts skirmish against scripted Red. Build and isolation
 checks, license evidence and current limitations: [Phase 0](planning/commercial-phase0.md).
 
-- The continuous-map development scenario uses the main scene with `godot --path . -- --two-site-map-dev --site=blue_north --template=prepared`. Supported sites are `blue_north`, `blue_south`, `red_north`, `red_south`; templates are `normal` (Blue only) or `prepared`. It activates one site at a time; the other anchors are references. Simultaneous site-local economies and capture rewards remain gated. See [slice 2a and its acceptance checks](planning/two-site-first-slice.md).
+- The continuous-map development scenario uses the main scene with `godot --path . -- --two-site-map-dev --site=blue_north --template=fronts` (or `ridge_pass`; `PlayFronts.cmd` wraps it). The old `prepared`, `prepared_pair` and `normal` single/paired-site templates were removed 2026-12-13; `normal` survives only as the combat playtest arena.
 - [Current handoff, open issues and backlog](planning/M1.md). Start here.
 - [Current production and economy rules](planning/production.md)
 - [External assets, licenses and budget](planning/assets.md)

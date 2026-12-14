@@ -1,4 +1,4 @@
-extends "res://tests/test_world_two_site_access.gd"
+extends "res://tests/world_two_site_base.gd"
 
 # Compact selected-item HUD (planning/hud-redesign.md) through the normal two-site world.
 
@@ -30,7 +30,7 @@ func of(kind: String) -> String:
 	return p.add_building(kind,Map.site_anchor("blue_north")+Vector2(40+p.buildings.size()*3,55),true)
 
 func run() -> void:
-	await open("blue_north","prepared_pair")
+	await open("blue_north","fronts")
 	var f = game.forces
 	var view = game.production_view
 	game.economy.gold = 3000.0

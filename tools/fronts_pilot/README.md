@@ -6,8 +6,8 @@ request, with a persistent $1 maximum and 40 outbound attempts, including startu
 probe/retries. This does not authorize formal collection or a second allowance.
 
 ```powershell
-# Free transport/recording check, also run by the ordinary regression suite.
-python tools/run_regression.py test_fronts_pilot test_commander_helper --workers 2
+# Free transport/recording check (mock; not part of the regression suite).
+python tools/fronts_pilot/run.py --dry-run --cleanup
 
 # Authorized pilot. Refuses an existing output or recording; no automatic restart.
 python tools/fronts_pilot/run.py --paid

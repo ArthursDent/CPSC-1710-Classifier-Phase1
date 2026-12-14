@@ -1,4 +1,4 @@
-extends "res://tests/test_world_two_site_access.gd"
+extends "res://tests/world_two_site_base.gd"
 
 # Playtest batch slice 4 (planning/playtest-2026-11-26.md, items 9-14) through the normal two-site world.
 const Rail = preload("res://campaign/rail.gd")
@@ -12,7 +12,7 @@ func _commander_error() -> String:
 	return p.queue_error(barracks,"commander",9999.0,game.economy.stockpiles)
 
 func run() -> void:
-	await open("blue_north","prepared_pair")
+	await open("blue_north","fronts")
 	var f = game.forces
 	var p = game.production_view.production
 	await step(0.5)
@@ -41,7 +41,7 @@ func run() -> void:
 	check(_commander_error() == "One Commander per site","A queued Commander blocks a second: "+_commander_error())
 	p.cancel(barracks,p.buildings[barracks].queue.size()-1,game.economy)
 	check(_commander_error() == "","Cancelling frees the slot")
-	var officer: String = f.add_controlled_product("commander",Map.site_anchor("blue_north")+Vector2(0,30))
+	var officer: String = f.add_controlled_product("commander",Map.hub_anchor("blue")+Vector2(0,30))
 	check(_commander_error() == "One Commander per site","A walking Commander blocks a second")
 	var host: String = f.add_controlled_product("infantry",f._units[officer].position+Vector2(3,0))
 	check(f.bind_commander([officer,host]) == "" and not f._units.has(officer),"Commander embeds")
@@ -49,8 +49,8 @@ func run() -> void:
 	check(not f.commander_in_service("blue_south"),"The other site keeps its own slot")
 	f.home_site_id = "blue_south" # He steps out while the other site is the one being stepped.
 	check(f.leave_commander(host) == "","Commander steps out")
-	f.home_site_id = "blue_north"
-	check(f.commander_in_service("blue_north") and not f.commander_in_service("blue_south"),"He keeps his home site")
+	f.home_site_id = "blue_hub"
+	check(f.commander_in_service("blue_hub") and not f.commander_in_service("blue_south"),"He keeps his home site")
 	for id: String in f._units.keys():
 		if f.is_commander(id): f._units.erase(id)
 	check(_commander_error() == "","A lost Commander can be replaced")

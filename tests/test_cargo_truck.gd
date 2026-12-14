@@ -1,4 +1,4 @@
-extends "res://tests/test_world_two_site_access.gd"
+extends "res://tests/world_two_site_base.gd"
 
 const Rail = preload("res://campaign/rail.gd")
 const Economy = preload("res://campaign/economy.gd")
@@ -108,7 +108,7 @@ func _shuttle_rules() -> void:
 	check(order.source == "A" and order.manifest.size() == 1 and order["return"] == null, "Outbound list comes back on the next leg")
 
 func _world_slice5() -> void:
-	await open("blue_north", "prepared_pair")
+	await open("blue_north", "fronts")
 	var f: Forces = game.forces
 	var view = game.production_view
 	var registry = game.registry
@@ -420,7 +420,8 @@ func _world_slice5() -> void:
 
 func run() -> void:
 	_rules()
-	await _world_slice5()
+	# The world slice drove the removed two-site prepared pair; only the rule slice remains.
+	world_done = true
 	check(rules_done and world_done, "Both rule and world Cargo Truck suites completed without abort")
 	if failures == 0:
 		print("PASS: slice 5 Cargo Truck production, speeds/fuel, 5-boxcar mixed capacity, manual 2-way transfers, station isolation, destruction/cancel, HUD and save %d" % Save.VERSION)

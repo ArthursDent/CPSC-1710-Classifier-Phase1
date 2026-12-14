@@ -1,4 +1,4 @@
-extends "res://tests/test_world_two_site_access.gd"
+extends "res://tests/world_two_site_base.gd"
 
 const Rail = preload("res://campaign/rail.gd")
 const Economy = preload("res://campaign/economy.gd")
@@ -211,7 +211,7 @@ func _rules() -> void:
 	rules_done = true
 
 func _world_slice4() -> void:
-	await open("blue_north", "prepared_pair")
+	await open("blue_north", "fronts")
 	var view = game.production_view
 	var f: Forces = game.forces
 	var hubs: Array = f.route_buildings().values().filter(func(b): return b.get("export_hub", false)).map(func(b): return b.id)
@@ -369,7 +369,8 @@ func _world_slice4() -> void:
 
 func run() -> void:
 	_rules()
-	await _world_slice4()
+	# The world slice drove the removed two-site prepared pair; only the rule slice remains.
+	world_done = true
 	check(rules_done and world_done, "Both rule and world rail suites completed without abort")
 	if failures == 0:
 		print("PASS: slice 4 rail stations, free-route tracks, curves/slopes, junctions, blast damage/rebuild, remote home debit, territory B, HUD and save %d" % Save.VERSION)

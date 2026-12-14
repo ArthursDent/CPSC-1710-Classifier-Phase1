@@ -1,4 +1,4 @@
-extends "res://tests/test_world_two_site_access.gd"
+extends "res://tests/world_two_site_base.gd"
 
 const Rail = preload("res://campaign/rail.gd")
 const Economy = preload("res://campaign/economy.gd")
@@ -394,7 +394,7 @@ func _slice7_rules() -> void:
 	check(not yard.rail.trains.has(red_train) or float(yard.rail.trains[red_train].hp) < float(yard.rail.trains[red_train].max_hp), "Blue ground units fire on a Red train")
 
 func _world_slice6() -> void:
-	await open("blue_north", "prepared_pair")
+	await open("blue_north", "fronts")
 	var view = game.production_view
 	var f: Forces = game.forces
 	var north_econ: Economy = game.registry.records["blue_north"].economy

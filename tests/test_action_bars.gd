@@ -1,4 +1,4 @@
-extends "res://tests/test_world_two_site_access.gd"
+extends "res://tests/world_two_site_base.gd"
 
 # Loading bars over units and buildings in action (playtest item 17), through the normal two-site world.
 const Breaching = preload("res://campaign/breaching.gd")
@@ -22,7 +22,7 @@ func snap(file: String) -> void:
 	check(root.get_texture().get_image().save_png("res://outputs/overnight/"+file) == OK,"Rendered "+file)
 
 func run() -> void:
-	await open("blue_north","prepared_pair")
+	await open("blue_north","fronts")
 	var f = game.forces
 	var p = game.production_view.production
 	game.economy.gold = 5000.0

@@ -35,15 +35,10 @@ SMOKE = '''
 # Multi-minute full-match play-outs (100-575 s each in the last full run). Milestone-only.
 SOAK_TIMEOUT = 2400  # Full-match play-outs: policy_lift alone needs ~1,520 s; six in parallel run slower.
 SOAK = '''
-    commander_external commander_policy_lift commander_air commander_personalities
-    two_site_commander_review hard_fieldcraft combat_playtest
+    commander_policy_lift commander_air commander_personalities hard_fieldcraft combat_playtest
     fronts_air fronts_strategies fronts_commander
-    world_two_site_chains world_two_site_access world_two_site_pair world_two_site_trade
-    world_two_site_center_loss world_two_site_services world_two_site_embassy
-    cargo_truck strategy_maps export_hub export_rail experiment_starts rail
-    world_two_site_map world_two_site_capture
     embassy_standing production terrain_seed commander_economy
-    logistics_center logistics_step3 view_throttle_members world_combat
+    view_throttle_members world_combat
 '''.split()
 
 
@@ -302,7 +297,7 @@ def run_suite(suite, path, out_dir, root=ROOT, timeout=900, godot=GODOT, fail_fa
     command = (
         [sys.executable, '-B', str(path)]
         if is_python
-        else [godot, '--headless', '--path', str(root), '--script', f'res://tests/{suite}.gd']
+        else [godot, '--headless', '--path', str(root), '--script', 'res://' + path.relative_to(root).as_posix()]
     )
 
     job = _create_win_job()

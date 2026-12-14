@@ -1,7 +1,7 @@
 extends SceneTree
 
 # Starting-position parity check: compare Blue and Red starts across three templates
-# (original, two-site prepared_pair, fronts).
+# (original, fronts).
 # Compares: buildings by kind, units by kind, starting resources, distance from hub
 # to nearest deposits / enemy / map edge, and road access.
 # Known asymmetry: on fronts only Blue has an Export Hub.
@@ -37,7 +37,6 @@ func _run() -> void:
 	print("")
 	_check_original()
 	print("")
-	await _check_two_site()
 	print("")
 	await _check_fronts()
 	print("")
@@ -90,76 +89,6 @@ func _check_original() -> void:
 	diff("Original","road_access","none (flat open map)","none (flat open map)")
 	check(true,"Original map parity printed")
 
-# ---------------------------------------------------------------- two-site map (prepared_pair, Blue vs Red)
-func _check_two_site() -> void:
-	print("--- Two-site map (prepared_pair: blue_north vs red_north) ---")
-	var blue_game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
-	blue_game.map_options = {"site":"blue_north","template":"prepared_pair"}
-	root.add_child(blue_game)
-	await process_frame
-	var blue_data := _collect_pair(blue_game,"blue")
-	root.remove_child(blue_game)
-	blue_game.free()
-
-	var red_game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
-	red_game.map_options = {"site":"red_north","template":"prepared_pair"}
-	root.add_child(red_game)
-	await process_frame
-	var red_data := _collect_pair(red_game,"red")
-	root.remove_child(red_game)
-	red_game.free()
-
-	diff("TwoSite","buildings",_sorted(blue_data.buildings),_sorted(red_data.buildings))
-	diff("TwoSite","units",_sorted(blue_data.units),_sorted(red_data.units))
-	diff("TwoSite","starting_gold",blue_data.gold,red_data.gold)
-	diff("TwoSite","starting_fuel",blue_data.fuel,red_data.fuel)
-	diff("TwoSite","starting_population",blue_data.population,red_data.population)
-	diff("TwoSite","north_anchor",blue_data.north_anchor,red_data.north_anchor)
-	diff("TwoSite","dist_north_to_enemy_north","%.1f"%blue_data.north_anchor.distance_to(red_data.north_anchor),"%.1f"%red_data.north_anchor.distance_to(blue_data.north_anchor))
-	diff("TwoSite","north_to_nearest_edge","%.1f"%_edge_dist(blue_data.north_anchor,Map.BOUNDS),"%.1f"%_edge_dist(red_data.north_anchor,Map.BOUNDS))
-	diff("TwoSite","nearest_deposit_to_north","%.1f"%blue_data.nearest_deposit,"%.1f"%red_data.nearest_deposit)
-	diff("TwoSite","hub_roads",blue_data.roads,red_data.roads)
-	check(true,"Two-site map parity printed")
-
-func _collect_pair(game, side: String) -> Dictionary:
-	var forces = game.forces
-	var units := {}
-	var roster: Dictionary = forces._enemies if side == "red" else forces._units
-	for unit: Dictionary in roster.values():
-		if unit.get("structure",false): continue
-		var kind: String = unit.get("variant",unit.kind)
-		units[kind] = int(units.get(kind,0))+1
-	var trucks := 0
-	for t: Dictionary in forces._neutrals.values():
-		if t.kind == "delivery_truck" and t.get("home_site_id","").begins_with(side):
-			trucks += 1
-	if trucks > 0:
-		units["delivery_truck"] = int(units.get("delivery_truck",0))+trucks
-	var buildings := {}
-	var gold := 0.0
-	var fuel := 0
-	var pop := 0.0
-	for suffix: String in ["_north","_south"]:
-		var site := side+suffix
-		if game.registry and game.registry.records.has(site):
-			var rec: Dictionary = game.registry.records[site]
-			gold += float(rec.economy.gold)
-			fuel += int(rec.economy.stockpiles.get("fuel",0))
-			pop += float(rec.economy.population)
-			for b: Dictionary in rec.production.buildings.values():
-				buildings[b.kind] = int(buildings.get(b.kind,0))+1
-	var north_anchor := Map.site_anchor(side+"_north")
-	var deps: Array = []
-	for d: Dictionary in game.mining.deposits:
-		if d.id.begins_with(side):
-			deps.append(d.position)
-	var roads := 0
-	for road: Dictionary in Map.hub_edit().roads_m:
-		if str(road.side) == side: roads += 1
-	return {"buildings":buildings,"units":units,"gold":gold,"fuel":fuel,"population":pop,
-		"north_anchor":north_anchor,"nearest_deposit":_nearest(north_anchor,deps) if not deps.is_empty() else INF,"roads":roads}
-
-# ---------------------------------------------------------------- fronts map
 func _check_fronts() -> void:
 	print("--- Fronts map ---")
 	var game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()

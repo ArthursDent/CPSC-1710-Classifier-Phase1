@@ -1,7 +1,6 @@
 extends SceneTree
 
 const Original = preload("res://tools/strategy_maps/original.gd")
-const TwoSite = preload("res://tools/strategy_maps/two_site.gd")
 const Balance = preload("res://campaign/balance.gd")
 const Recorder = preload("res://campaign/commander/recorder.gd")
 var map := "original"
@@ -25,20 +24,15 @@ func _run() -> void:
 	var controller
 	if map == "original": controller = Original.new(config)
 	else:
-		game = load("res://tools/two_site_review/world.tscn" if map == "two_site" else ProjectSettings.get_setting("application/run/main_scene")).instantiate()
-		game.map_options = {"site":"blue_south","template":"prepared"} if map == "two_site" else {"site":"blue_north","template":"fronts","red":"helicopter_flank","blue":"helicopter_flank"}
-		if map == "fronts": game.map_options.merge({"red_difficulty":tier,"blue_difficulty":tier})
+		game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+		game.map_options = {"site":"blue_north","template":"fronts","red":"helicopter_flank","blue":"helicopter_flank","red_difficulty":tier,"blue_difficulty":tier}
 		root.add_child(game)
 		current_scene = game
 		game.set_physics_process(false)
 		game.set_process(false)
 		await process_frame
 		game.sim_only = true
-		if map == "two_site":
-			game.prepare_opponents()
-			game.review_quiet = true
-			controller = TwoSite.new(game,config)
-		else: controller = game.commander
+		controller = game.commander
 	for side: String in ["red","blue"]:
 		var roster: Dictionary = controller.forces._enemies if side == "red" else controller.forces._units
 		check(not roster.values().any(func(u): return u.get("variant","") == "chinook"),side+" starts with no free transport")
@@ -52,10 +46,6 @@ func _run() -> void:
 	var rate := roundi(1.0/simulation_step)
 	for tick in 1800*rate:
 		if map == "original": controller._step()
-		elif map == "two_site":
-			if controller.tick % 600 == 0: controller.advance_review()
-			game._physics_process(1.0/60.0)
-			controller.tick += 1
 		else: game._physics_process(simulation_step)
 		if map == "original" and controller.result != "": break
 		if tick % rate != 0: continue
@@ -94,11 +84,6 @@ func _run() -> void:
 		file.store_string(JSON.stringify(Recorder.plain({"fixture":"paid economy; first ground waves held until both actual deliveries; no economic grants; ground eligibility checked separately in test_fronts_strategies","delivered":delivered,"ground":ground,"carried":carried,"checkpoints":rows}),"  "))
 		file.close()
 	if game != null:
-		if map == "two_site":
-			controller.finish_review()
-			for site: Dictionary in game.review_sites.values():
-				site.production.neighbours.clear()
-				site.production.commander_check = Callable()
 		game.free()
 		current_scene = null
 	print("PASS test_helicopter_"+map if failures == 0 else "FAILED test_helicopter_"+map)

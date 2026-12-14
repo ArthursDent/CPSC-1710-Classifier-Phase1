@@ -1,8 +1,8 @@
 """Free six-strategy scripted batches on Original, Two-site and Fronts.
 
-python tools/strategy_batch.py --maps original two_site --out outputs/strategy-batch/prepared --resume
-python tools/strategy_batch.py --maps original two_site fronts --mirrors-only --limit 120 --jobs 3 --out outputs/strategy-batch/smoke
-python tools/strategy_batch.py --maps original two_site fronts --difficulties easy medium hard --starts start_1 start_2 start_3 start_4 --out outputs/strategy-batch/gate1
+python tools/strategy_batch.py --maps original --out outputs/strategy-batch/prepared --resume
+python tools/strategy_batch.py --maps original fronts --mirrors-only --limit 120 --jobs 3 --out outputs/strategy-batch/smoke
+python tools/strategy_batch.py --maps original fronts --difficulties easy medium hard --starts start_1 start_2 start_3 start_4 --out outputs/strategy-batch/gate1
 """
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from run_regression import GODOT, _has_fatal_marker, _terminate_tree, build_csharp
 
 STRATEGIES = ['infantry_rush', 'armor', 'air', 'helicopter_flank', 'turtle', 'drone_raid']
-MAPS = ['original', 'two_site', 'fronts']
+MAPS = ['original', 'fronts']
 DIFFICULTIES = ['easy', 'medium', 'hard']
 STARTS = ['start_1', 'start_2', 'start_3', 'start_4']
 
@@ -63,7 +63,7 @@ def _row_start(row):
 
 def fingerprint():
     paths = [ROOT / 'balance/RTS Buildout.xlsx', Path(__file__).resolve(), ROOT / 'tools/fronts_match.gd']
-    for folder in ['campaign', 'shared', 'world', 'simulation', 'tools/strategy_maps', 'tools/two_site_review']:
+    for folder in ['campaign', 'shared', 'world', 'simulation', 'tools/strategy_maps']:
         paths.extend(p for p in (ROOT / folder).rglob('*') if p.suffix in ['.gd', '.tscn', '.json'])
     return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(set(paths))}
 

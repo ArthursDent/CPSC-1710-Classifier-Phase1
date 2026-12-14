@@ -3,7 +3,7 @@
 Free scripted balance checks for Test Version 1: `infantry_rush`, `armor`, `air`,
 `helicopter_flank`, `turtle`, and `drone_raid`. Both sides use the existing fronts
 strategy implementation. This prepares scripted match fixtures; it does not
-change `Play.cmd`, `PlayTwoSite.cmd`, research collection, or development saves.
+change `Play.cmd`, research collection, or development saves.
 
 ## Runs
 
@@ -13,16 +13,16 @@ From the repository root (use the bundled Python executable if Python is not on 
 python tools/run_regression.py test_strategy_maps --workers 1 --timeout 600
 
 # Every Red against every Blue on Original and Two-site: 72 matches.
-python tools/strategy_batch.py --maps original two_site --out outputs/strategy-batch/original-two-site-mirrored-20261129 --jobs 3
+python tools/strategy_batch.py --maps original --out outputs/strategy-batch/original-two-site-mirrored-20261129 --jobs 3
 
 # All three maps: 108 matches. Avoid duplicating an existing fronts batch.
 python tools/strategy_batch.py --out outputs/strategy-batch/all-three --jobs 3
 
 # Gate 1 sweep across difficulties and starting points (defaults: --difficulties easy --starts start_1).
-python tools/strategy_batch.py --maps original two_site fronts --difficulties easy medium hard --starts start_1 start_2 start_3 start_4 --out outputs/strategy-batch/gate1 --jobs 3
+python tools/strategy_batch.py --maps original fronts --difficulties easy medium hard --starts start_1 start_2 start_3 start_4 --out outputs/strategy-batch/gate1 --jobs 3
 
 # Resume only after the previous runner has stopped. Sources/settings must match.
-python tools/strategy_batch.py --maps original two_site --out outputs/strategy-batch/original-two-site-mirrored-20261129 --jobs 3 --resume
+python tools/strategy_batch.py --maps original --out outputs/strategy-batch/original-two-site-mirrored-20261129 --jobs 3 --resume
 ```
 
 The default time limit is 1800 simulated seconds. Use `--limit 120 --mirrors-only`
@@ -44,7 +44,6 @@ timeouts stop the affected match and are reported as errors. No model/helper is 
 | Map | Entry point | Start | Win condition |
 |---|---|---|---|
 | Original | `strategy_maps/original.gd`, through `Match._step` | Mirrored western geography, bases, forces, deposits, oil and truck access (`original_mirrored_west_v1`). Uses the matched accelerated fixture: 1000g, CC/Barracks/Gold Mine/Vehicle Factory, two Bulldozers, Miner, two infantry and two Technicals per side. Adds a connected Oil Well/Refinery to each side, since scripted orders cannot lay pipes. Both sides earn the same passive income. | Destroy enemy Construction Center |
-| Two-site | `strategy_maps/two_site.gd`, through normal world physics | Existing opposing `blue_south`/`red_south` prepared review fixture. Retains its equal Commander, packed 105 mm battery and three Small ISR grants. Adds one Red Bulldozer to match Blue. Each site's economy advances once per world tick. | Destroy enemy Construction Center |
 | Fronts | Existing `fronts_match.gd`, through normal world physics | Existing rear hubs and forward outposts; unchanged by this preparation. | Hold both enemy outposts |
 
 The adapters expose faction-private sightings, queue/material limits, map-local

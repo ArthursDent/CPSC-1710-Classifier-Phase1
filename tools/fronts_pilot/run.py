@@ -153,7 +153,7 @@ def main(argv=None):
             raise ValueError('Pilot sources changed before launch')
         os.environ['FRONTS_PILOT_CONFIG'] = str(config_path)
         print(f'Starting {"PAID $1 capped" if args.paid else "FREE mock"} fronts pilot; model Blue vs balanced Red; {seconds} simulated seconds', flush=True)
-        run = checks.run_suite('test_fronts_pilot', ROOT / 'tests/test_fronts_pilot.gd', folder, timeout=2400 if args.paid else 180)
+        run = checks.run_suite('test_fronts_pilot', ROOT / 'tools/fronts_pilot/match.gd', folder, timeout=2400 if args.paid else 180)
         content = (folder / 'test_fronts_pilot.log').read_text(encoding='utf-8', errors='replace')
         result_lines = [line for line in content.splitlines() if line.startswith('RESULT_JSON ')]
         result = json.loads(result_lines[-1].split(' ', 1)[1]) if result_lines else dict(error='No completed result')

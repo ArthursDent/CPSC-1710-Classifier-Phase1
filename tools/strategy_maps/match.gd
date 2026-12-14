@@ -4,7 +4,6 @@ extends SceneTree
 const Setup = preload("res://tools/strategy_maps/setup.gd")
 const StartingPoints = preload("res://campaign/commander/starting_points.gd")
 const Original = preload("res://tools/strategy_maps/original.gd")
-const TwoSite = preload("res://tools/strategy_maps/two_site.gd")
 const Balance = preload("res://campaign/balance.gd")
 const Recorder = preload("res://campaign/commander/recorder.gd")
 var game
@@ -17,7 +16,7 @@ func _run() -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		var pair := arg.split("=",true,1)
 		if pair.size() == 2: args[pair[0]] = pair[1]
-	if args.map not in ["original","two_site"] or args.red not in Setup.NAMES or args.blue not in Setup.NAMES \
+	if args.map != "original" or args.red not in Setup.NAMES or args.blue not in Setup.NAMES \
 			or args.red_difficulty not in Setup.DIFFICULTIES or args.blue_difficulty not in Setup.DIFFICULTIES \
 			or not StartingPoints.valid(args.start) or float(args.limit) <= 0.0:
 		printerr("Invalid map, strategy, difficulty, start or time limit")
@@ -31,32 +30,14 @@ func _run() -> void:
 		"red_flags":args.red_flags,"blue_flags":args.blue_flags,
 		"start":args.start,"seed":int(args.seed),"time_limit":float(args.limit),
 		"match_id":str(args.get("id","strategy-"+args.map+"-"+args.red+"-"+args.blue))}
-	var controller
-	if args.map == "original": controller = Original.new(config)
-	else:
-		game = load("res://tools/two_site_review/world.tscn").instantiate()
-		game.map_options = {"site":"blue_south","template":"prepared"}
-		root.add_child(game)
-		current_scene = game
-		game.set_physics_process(false)
-		game.set_process(false)
-		await process_frame
-		game.prepare_opponents()
-		game.review_quiet = true
-		game.sim_only = true
-		controller = TwoSite.new(game,config)
+	var controller = Original.new(config)
 	var wall := Time.get_ticks_msec()
 	var start_audit := StartingPoints.audit(controller,args.start,game)
 	var timeline := [sample(controller)]
 	var army_hp := {}
 	var checkpoints := [300,600,900]
 	while controller.result == "":
-		if args.map == "original": controller._step()
-		else:
-			if controller.tick % 600 == 0: controller.advance_review()
-			if controller.review_end(): break
-			game._physics_process(1.0/60.0)
-			controller.tick += 1
+		controller._step()
 		var now_t: float = controller.time()
 		for cp: int in checkpoints:
 			var key := str(cp)
@@ -76,18 +57,9 @@ func _run() -> void:
 		"army_hp":army_hp,
 		"decisions":{"red":controller.decision,"blue":controller.blue_decision},"built":controller._built,
 		"accepted":controller.accepted,"rejected":controller.rejected,"timeline":timeline,"workbook":Balance.summary(),
-		"start":"mirrored Original theatre, matched accelerated + connected Oil Well/Refinery" if args.map == "original" else "prepared southern opponents + equal Bulldozers; existing Commander/artillery/ISR review grants",
+		"start":"mirrored Original theatre, matched accelerated + connected Oil Well/Refinery",
 		"win":"construction_center"}
-	if args.map == "original": summary["map_revision"] = controller.Layout.REVISION
-	if game != null:
-		summary["site_steps"] = game.review_steps.duplicate()
-		summary["map_revision"] = game.Map.REVISION
-		controller.finish_review()
-		for site: Dictionary in game.review_sites.values():
-			site.production.neighbours.clear()
-			site.production.commander_check = Callable()
-		game.free()
-		current_scene = null
+	summary["map_revision"] = controller.Layout.REVISION
 	var result := JSON.stringify(Recorder.plain(summary),"  ")
 	if args.has("out"):
 		DirAccess.make_dir_recursive_absolute(str(args.out).get_base_dir())

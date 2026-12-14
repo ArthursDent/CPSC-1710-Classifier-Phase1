@@ -78,7 +78,7 @@ class BudgetLedger:
 def fingerprint(plan):
     """Collection manifest plus the sources this runner and its map adapters run from."""
     frozen = exp.collection_manifest(plan, exp.git_revision())
-    for folder in ['world', 'tools/fronts_pilot', 'tools/model_runner', 'tools/strategy_maps', 'tools/two_site_review']:
+    for folder in ['world', 'tools/fronts_pilot', 'tools/model_runner', 'tools/strategy_maps']:
         for path in (ROOT / folder).rglob('*'):
             if path.suffix in ['.gd', '.py', '.tscn', '.json']:
                 frozen['source_sha256'][path.relative_to(ROOT).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()

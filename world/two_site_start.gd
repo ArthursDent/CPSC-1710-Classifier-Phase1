@@ -20,21 +20,19 @@ const TRADE_EDGE_M := {"blue":-1585.0,"red":4415.0} # The map's x edges before t
 static func error(site: String, template: String) -> String:
 	if site not in ["blue_north","blue_south","red_north","red_south"]:
 		return "Unknown development site: "+site
-	if template not in ["normal","prepared","prepared_pair","fronts","ridge_pass"] or (site.begins_with("red") and template in ["normal","fronts","ridge_pass"]):
-		return "Supported starts: normal Blue, prepared Blue or Red, a prepared same-team pair, or the Blue fronts start"
+	if template not in ["normal","fronts","ridge_pass"] or site.begins_with("red"): # "normal" is the combat playtest arena.
+		return "Supported starts: the Blue Fronts or Ridge Pass start (or the combat playtest arena)"
 	if template == "ridge_pass" and site != "blue_north": return "Ridge Pass starts at blue_north"
 	return ""
 
 # Both of a side's sites in one game, switched with Tab.
 static func paired(template: String) -> bool:
-	return template in ["prepared_pair","fronts","ridge_pass"]
+	return template in ["fronts","ridge_pass"]
 
 static func setup(game, site: String, template: String) -> void:
 	if template == "ridge_pass": Map.configure(true,true,"ridge_pass")
-	if paired(template):
-		_setup_pair(game,site,template)
-	else:
-		_setup_site(game,site,template)
+	if paired(template): _setup_pair(game,site,template)
+	else: _setup_site(game,site,template)
 	if template in ["fronts","ridge_pass"]:
 		Map.configure(true,true,"ridge_pass" if template == "ridge_pass" else "") # Before roads and works, which read the ground.
 		Field.terrain_at(Vector2.ZERO) # Reset the road caches now, or the next read would drop the roads laid below.
@@ -315,7 +313,6 @@ static func _setup_pair(game, viewed: String, template := "prepared_pair") -> vo
 		forces._next_number = maxi(forces._next_number,game.forces._next_number)
 	game.forces = forces
 	game.map_site_id = viewed
-	game.map_template = "prepared_pair"
 	registry.attach(forces)
 	registry.activate(game,viewed)
 	registry.refresh_buildings()

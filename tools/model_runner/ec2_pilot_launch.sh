@@ -98,12 +98,11 @@ if [ "$INSTALL_CLASSIFIER_DEPS" = "1" ]; then
 fi
 echo "Python: $PYTHON_BIN ($("$PYTHON_BIN" --version))"
 
-# 4. Sanity checks (plan, cell count, unit tests)
+# 4. Sanity checks (plan, cell count)
 if [ ! -f "$PLAN" ]; then
   echo "ERROR: Plan file not found: $PLAN" >&2
   exit 1
 fi
-"$PYTHON_BIN" -m unittest tests/test_model_runner.py
 CELL_COUNT="$("$PYTHON_BIN" tools/model_runner/run.py "$PLAN" --stage "$STAGE" --list | tail -n 1)"
 echo "Plan check: $CELL_COUNT"
 

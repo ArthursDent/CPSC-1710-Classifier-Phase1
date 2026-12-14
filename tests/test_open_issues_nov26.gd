@@ -1,4 +1,4 @@
-extends "res://tests/test_world_two_site_access.gd"
+extends "res://tests/world_two_site_base.gd"
 
 # Open-issue fixes (user, 2026-11-26): the woods lane, F6 with a locked workbook, station names,
 # a lost shuttle destination and clicks on a bridge deck.
@@ -30,7 +30,7 @@ func run() -> void:
 	check(not Balance.load_workbook(path) and Balance.loaded and Data.WORKS.bunker.cost == 123.0,"A locked workbook keeps the previous values")
 	check(Balance.load_workbook() and Data.WORKS.bunker.cost == bunker,"The real workbook reloads normally")
 
-	await open("blue_north","prepared_pair")
+	await open("blue_north","fronts")
 	var f = game.forces
 	check(f._endpoint_label("station","blue_north_RAI-07","blue_north") == "North Station 07"
 		and f._endpoint_label("station","blue_north_RAI-12","blue_north") == "North Station 12","Two stations at one site read differently")

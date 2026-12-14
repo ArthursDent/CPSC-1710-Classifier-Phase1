@@ -6,7 +6,6 @@ extends SceneTree
 const Setup = preload("res://tools/strategy_maps/setup.gd")
 const StartingPoints = preload("res://campaign/commander/starting_points.gd")
 const Original = preload("res://tools/model_runner/recorded_original.gd")
-const TwoSite = preload("res://tools/model_runner/recorded_two_site.gd")
 const Balance = preload("res://campaign/balance.gd")
 const External = preload("res://campaign/commander/external_provider.gd")
 const Recorder = preload("res://campaign/commander/recorder.gd")
@@ -19,7 +18,7 @@ func _run() -> void:
 	var at := args.find("--config")
 	var c: Variant = JSON.parse_string(FileAccess.get_file_as_string(args[at+1])) if at >= 0 and at+1 < args.size() else null
 	if not c is Dictionary: return _finish({"error":"usage: -- --config <run.json>"},2)
-	if str(c.map) not in ["original","two_site"] or str(c.opponent) not in Setup.NAMES or not StartingPoints.valid(str(c.start)) \
+	if str(c.map) != "original" or str(c.opponent) not in Setup.NAMES or not StartingPoints.valid(str(c.start)) \
 			or str(c.difficulty) not in Setup.DIFFICULTIES or str(c.model_side) not in ["red","blue"]:
 		return _finish({"error":"invalid map, opponent, difficulty, start or side"},2)
 	if not Balance.load_workbook(): return _finish({"error":"balance workbook not loaded: "+Balance.summary()},4)
@@ -40,19 +39,7 @@ func _run() -> void:
 		"time_limit":float(c.time_limit_s),"match_id":str(c.match_id)}
 	var game = null
 	var controller
-	if c.map == "original": controller = Original.new(config)
-	else:
-		game = load("res://tools/two_site_review/world.tscn").instantiate()
-		game.map_options = {"site":"blue_south","template":"prepared"}
-		root.add_child(game)
-		current_scene = game
-		game.set_physics_process(false)
-		game.set_process(false)
-		await process_frame
-		game.prepare_opponents()
-		game.review_quiet = true
-		game.sim_only = true
-		controller = TwoSite.new(game,config)
+	controller = Original.new(config)
 	if red: controller.provider = model
 	else: controller.blue_provider = model
 	# Same faction-private terrain/detection grid the Two-site and experiment matches record (the Original adapter leaves it off).
@@ -60,7 +47,7 @@ func _run() -> void:
 	if not stand_in: model.match_id = str(c.match_id)+"/"+str(c.model_side)
 	var recorder := Recorder.new()
 	var manifest: Dictionary = controller.manifest({})
-	manifest.merge({"map":c.map,"map_revision":controller.Layout.REVISION if c.map == "original" else game.Map.REVISION,
+	manifest.merge({"map":c.map,"map_revision":controller.Layout.REVISION,
 		"balance":Balance.summary(),"mode":"model-runner","collection":c.get("collection",{}),"model_side":c.model_side,
 		"opponent":c.opponent,"opponent_difficulty":c.difficulty,"start_preset":c.start,"seed":int(c.seed),
 		"condition":str(c.get("group","")),"playbook":bool(c.get("playbook",false)),"capture_spatial":true,
@@ -70,12 +57,7 @@ func _run() -> void:
 	if not recorder.open(str(c.match_id),manifest): return _finish({"error":"cannot open recording"},4)
 	controller.model_recorder = recorder
 	while controller.result == "" and _field(model,"errors",0) == 0:
-		if c.map == "original": controller._step()
-		else:
-			if controller.tick % 600 == 0: controller.advance_review()
-			if controller.review_end(): break
-			game._physics_process(1.0/60.0)
-			controller.tick += 1
+		controller._step()
 	if controller.result == "": controller.result = "model_error" if _field(model,"errors",0) > 0 else "timeout"
 	controller._outcome(true)
 	controller.model_recorder = null
