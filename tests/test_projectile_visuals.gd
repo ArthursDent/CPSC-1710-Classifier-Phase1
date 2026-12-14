@@ -71,6 +71,12 @@ func _run() -> void:
 	var round_fx: Array = fx.effects.filter(func(e): return e.kind == "shell_round")
 	check(round_fx.size() == 1 and is_equal_approx(round_fx[0].life,3.0) and fx.count("trail") == 8,"An HE shell event draws one lobbed round for its whole flight, with a smoke track")
 	fx.reset()
+	fx.update([{"from":STONE,"to":STONE+Vector2(30,0),"side":"blue","airborne":true}],
+		func(_s): return true,func(at: Vector2, lift: float): return Vector3(at.x,lift,at.y),null,0.0)
+	var air_tracers: Array = fx.effects.filter(func(e): return e.kind == "tracer")
+	check(air_tracers.size() == 3 and air_tracers.all(func(e): return is_equal_approx(e.from.y,fx.airborne_lift) and e.to.y < 1.0),
+		"Air-to-ground tracers start at flight height and end on the ground")
+	fx.reset()
 	check(not game._shot_on_screen({"from":STONE+Vector2(900,900),"to":STONE+Vector2(930,900)}),"A volley far outside the view spawns no effects")
 	check(game._shot_on_screen({"from":STONE+Vector2(900,900),"to":STONE}),"A volley landing in view is drawn")
 	for sheet in [fx.FIRE_SHEET,fx.SMOKE_SHEET]:

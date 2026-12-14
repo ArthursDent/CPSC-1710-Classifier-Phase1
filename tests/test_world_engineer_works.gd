@@ -109,6 +109,15 @@ func _rules() -> void:
 	check(f._units[squad].cover == "Bunker","An infantry squad in the bunker takes cover")
 	check(f.work_error("wall",spot).contains("already has"),"No work on top of another")
 
+	# Bunker hit points (playtest 2026-12-14): hits on the occupant cost the bunker a quarter; a builder beside it repairs.
+	check(f.field.structure_sides.get(cell,"") == "blue","A finished bunker keeps its builder's side")
+	f._strike_damage(f._units[squad],40.0)
+	check(is_equal_approx(float(f.bunker_hp.get(cell,0.0)),Forces.BUNKER_HP-10.0),"The bunker takes 25%% of its occupant's damage (%s)" % f.bunker_hp.get(cell))
+	check(not f.bunker_hostile(cell,"blue") and f.bunker_hostile(cell,"red"),"Only the other side may attack it")
+	ticks(f,2.0)
+	check(not f.bunker_hp.has(cell),"The Engineer Technical beside it repairs it to full")
+	_bunker_attack_and_trench()
+
 	# Engineer Infantry build a wall; it waits while someone stands in the cell.
 	var sappers := f.add_product("engineer",open_point(at+Vector2(-40,60)))
 	var wall_spot := work_spot(f,"wall",f._units[sappers].position+Vector2(-50,30),[cell])
@@ -133,6 +142,28 @@ func _rules() -> void:
 	f._enemies.M.position = mine_spot
 	ticks(f,1.0/60)
 	check(f._enemies.M.hp <= 500.0-Forces.MINE_DAMAGE and not f.field.structures.has(mine_cell),"The first enemy in the minefield is hit and the mines are spent")
+
+# An enemy bunker can be attacked until destroyed; any infantry tears down an enemy trench, not its own.
+func _bunker_attack_and_trench() -> void:
+	var g := theatre()
+	var post := open_point(Vector2(330,400))
+	var rifles := g.add_product("infantry",post)
+	var aim := post+Vector2(20,0)
+	var bunker_cell := Field.work_key("bunker",aim)
+	check(g.field.place("bunker",aim,"red"),"A Red bunker stands near Blue infantry")
+	check(g.submit_attack(rifles,Forces.bunker_id(bunker_cell)) == "","Infantry may be ordered to attack an enemy bunker")
+	ticks(g,6.0)
+	check(float(g.bunker_hp.get(bunker_cell,Forces.BUNKER_HP)) < Forces.BUNKER_HP,"Their fire damages the bunker (%s)" % g.bunker_hp.get(bunker_cell))
+	g.bunker_hp[bunker_cell] = 1.0
+	ticks(g,6.0)
+	check(not g.field.structures.has(bunker_cell) and not g.bunker_hp.has(bunker_cell),"At zero hit points the bunker is destroyed")
+	g.submit_stop(rifles)
+	var piece := Field.fine_key(g._units[rifles].position+Vector2(4,0))
+	g.field.structures[piece] = "trench"
+	g.field.structure_sides[piece] = "blue"
+	check(g.demolish_error(piece) == "Needs an engineer or Bulldozer beside it","Infantry cannot demolish their own trench")
+	g.field.structure_sides[piece] = "red"
+	check(g.demolish(piece) == "" and not g.field.structures.has(piece),"Infantry beside an enemy trench tear it down")
 
 func mouse(at: Vector2, button: MouseButton) -> void:
 	for pressed in [true,false]:
@@ -230,7 +261,7 @@ func _world() -> void:
 	var inside: Dictionary = forces._units[occupant]
 	check(Field.cell_at(inside.position) == cell and forces.in_bunker(inside),"Right-clicking the bunker moves the company into it (%s)" % inside.cover)
 	check(forces.armor_of(inside) == Forces.BUNKER_ARMOR and inside.get("armor",0.0) == 0.0,"Inside, the company takes the bunker's medium armor")
-	check(is_equal_approx(forces.bunker_range_bonus(inside),100.0/Data.SHEET_UNITS_PER_MAP_UNIT*forces.range_scale()*0.6) and is_equal_approx(forces.bunker_range_bonus(inside),7.5),"Inside, its rebalanced bunker range bonus is +7.5 map units over %.1f" % plain_range)
+	check(is_equal_approx(forces.bunker_range_bonus(inside),0.1*plain_range),"Inside, its bunker range bonus is +10%% of %.1f" % plain_range)
 	check(Forces.Combat.COVER.Bunker == 0.75,"Bunker cover cuts the hit chance and the suppression it receives by 75%")
 	var out_at := Vector2.INF
 	for k in 12: # A spot whose screen point is not under the command bar or minimap.

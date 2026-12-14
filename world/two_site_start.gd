@@ -55,7 +55,7 @@ static func _drop_forward_resources(game) -> void:
 	oil._cache.clear()
 
 # Project 1 slice 2b: each forward base becomes an outpost, a 50 m trench across the front with a bunker at each end and
-# a Logistics Center, building defensive works only. The base's other buildings, units and pipes go; its trade trucks
+# a Logistics Center. General construction needs a new Construction Center. The old buildings, units and pipes go; trade trucks
 # move to the hub and wait on the map's true rear edge level with it.
 const TRENCH_AHEAD := 25.0 # Map units in front of the old Center, towards the enemy.
 static func _make_outposts(game, side: String) -> void:
@@ -81,8 +81,9 @@ static func _make_outposts(game, side: String) -> void:
 				if list[id].get("home_site_id","") == site: list.erase(id)
 		var production: Production = game.registry.records[site].production
 		production.buildings.clear()
-		_add_logistics_center(game,production,Map.site_anchor(site))
+		var id := _add_logistics_center(game,production,Map.site_anchor(site))
 		production.outpost = true
+		if id != "": _seed_outpost_freight(production.buildings[id])
 		_dig_outpost(forces,outpost_zone(site),side)
 	game.registry.records[side+"_north"].production.oil.pipes.clear() # The hub lays its own.
 	game.registry.refresh_buildings()
@@ -120,6 +121,7 @@ static func _dig_outpost(forces: Forces, front: Vector2, side: String) -> void:
 		var error := forces.work_error("trench",Field.key_center(cell),side,false)
 		if error != "": push_error("Outpost trench: "+error)
 		field.structures[cell] = "trench"
+		field.structure_sides[cell] = side
 		forces.wall_axes[cell] = Vector2i.DOWN
 	forces.piece_poses.merge(Forces.line_poses(cells))
 	for end in [-1.0,1.0]:
@@ -128,6 +130,7 @@ static func _dig_outpost(forces: Forces, front: Vector2, side: String) -> void:
 		if error != "": push_error("Outpost bunker: "+error)
 		var cell := Field.work_key("bunker",at)
 		field.structures[cell] = "bunker"
+		field.structure_sides[cell] = side
 		field.structure_positions[cell] = at
 	forces.replan_vehicles()
 
@@ -145,6 +148,7 @@ static func _dig_ridge_outpost(forces: Forces, front: Vector2, side: String) -> 
 		var error := forces.work_error("trench",Field.key_center(cell),side,false)
 		if error != "": push_error("Ridge Pass trench: "+error)
 		forces.field.structures[cell] = "trench"
+		forces.field.structure_sides[cell] = side
 		forces.wall_axes[cell] = Vector2i.DOWN if i >= 5 and i < 25 else Vector2i.RIGHT
 	forces.piece_poses.merge(Forces.line_poses(cells))
 	for end in [-1.0,1.0]:
@@ -153,6 +157,7 @@ static func _dig_ridge_outpost(forces: Forces, front: Vector2, side: String) -> 
 		if error != "": push_error("Ridge Pass bunker: "+error)
 		var cell := Field.work_key("bunker",at)
 		forces.field.structures[cell] = "bunker"
+		forces.field.structure_sides[cell] = side
 		forces.field.structure_positions[cell] = at
 	forces.replan_vehicles()
 
@@ -449,11 +454,17 @@ static func _place_export_hub(game, production: Production, middle: Vector2, sit
 	push_error("No room for the Export Hub of "+site)
 
 # Prepared starts include a finished Logistics Center on the nearest clear ground behind the base.
-static func _add_logistics_center(game, production: Production, anchor: Vector2) -> void:
+static func _add_logistics_center(game, production: Production, anchor: Vector2) -> String:
 	var at := _free_spot(game,production,"logistics_center",anchor)
-	if not at.is_finite(): return
-	production.add_building("logistics_center",at,true)
+	if not at.is_finite(): return ""
+	var id := production.add_building("logistics_center",at,true)
 	game.forces.set_world_buildings(production.buildings)
+	return id
+
+static func _seed_outpost_freight(building: Dictionary) -> void:
+	building.local_freight = {}
+	for good: String in Production.Data.AMMO_GOODS:
+		building.local_freight[good] = maxi(0,int(Production.Data.SETTINGS["outpost_"+good]))
 
 # The first ring spot round `anchor` where `kind` fits, clear of `production`'s buildings, enemy structures and units.
 static func _free_spot(game, production: Production, kind: String, anchor: Vector2) -> Vector2:
@@ -480,7 +491,8 @@ static func _add_enemy_side(game, side: String) -> void:
 	var forces: Forces = game.forces
 	for site: String in Registry.site_ids(side):
 		_dig_outpost(forces,outpost_zone(site),side)
-		_add_enemy_building(game,"logistics_center",_free_spot(game,_scratch(site,side),"logistics_center",Map.site_anchor(site)),site,side)
+		var id := _add_enemy_building(game,"logistics_center",_free_spot(game,_scratch(site,side),"logistics_center",Map.site_anchor(site)),site,side,true)
+		if id != "": _seed_outpost_freight(forces._enemies[id])
 	var hub := side+"_hub"
 	var anchor := Map.hub_anchor(side)
 	var flip := Vector2(-1,1) if side == "red" else Vector2.ONE
@@ -503,9 +515,10 @@ static func _scratch(site: String, side: String) -> Production:
 	return production
 
 # An enemy building, finished, as an enemy structure; ids keep their site so a take can find them.
-static func _add_enemy_building(game, kind: String, at: Vector2, site: String, side: String) -> String:
+static func _add_enemy_building(game, kind: String, at: Vector2, site: String, side: String, outpost := false) -> String:
 	if not at.is_finite(): return ""
 	var production := _scratch(site,side)
+	production.outpost = outpost
 	production._next_number = game.forces._next_number
 	game.forces._next_number += 1
 	var id := production.add_building(kind,at,true)
@@ -552,10 +565,14 @@ static func flip_outpost(game, site: String) -> void:
 			forces._enemies.erase(id)
 			var built := production.add_building(structure.kind,structure.position,true)
 			production.buildings[built].hp = minf(float(structure.hp),float(production.buildings[built].max_hp))
+			if structure.has("local_freight"):
+				production.buildings[built].local_freight = structure.local_freight
 	else:
 		for building: Dictionary in production.buildings.values():
-			var id := _add_enemy_building(game,building.kind,building.position,site,owner)
+			var id := _add_enemy_building(game,building.kind,building.position,site,owner,true)
 			forces._enemies[id].hp = float(building.hp)
+			if building.has("local_freight"):
+				forces._enemies[id].local_freight = building.local_freight
 		production.buildings.clear()
 		if registry.active == site: registry.activate(game,registry.side()+"_hub")
 	registry.refresh_buildings()

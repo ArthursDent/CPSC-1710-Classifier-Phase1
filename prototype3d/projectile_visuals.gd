@@ -39,6 +39,8 @@ var tracer_speed := TRACER_SPEED
 var flight_speed_scale := 0.5
 # Visual size multiplier; the world raises it with camera altitude for readability.
 var size_scale := 1.0
+var airborne_lift := 40.0
+var fixed_wing_lift := 150.0
 # Tracers drawn per volley. A battle at RTS height cannot show every round of every company; the world
 # lowers this with camera height (visual only: the rounds, hits and damage are simulated in full).
 var round_budget := 12
@@ -146,6 +148,12 @@ func update(shots: Array, observed: Callable, ground: Callable, _camera: Camera3
 	_seen = shots.duplicate()
 	_advance(delta,ground)
 
+func shot_lift(shot: Dictionary, origin: bool) -> float:
+	if not shot.get("airborne" if origin else "air_target",false):
+		return MUZZLE_LIFT if origin else 0.4
+	var variant: String = shot.get("airframe" if origin else "target_airframe","")
+	return fixed_wing_lift if variant in ["f18","c130"] else airborne_lift
+
 func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 	if shot.get("impact","") == "vehicle_death":
 		var at: Vector3 = ground.call(shot.to,1.0)
@@ -173,9 +181,11 @@ func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 	spawned_volleys += 1
 	var from: Vector2 = shot.from
 	var to: Vector2 = shot.to
+	var muzzle_lift := shot_lift(shot,true)
+	var target_lift := shot_lift(shot,false)
 	var across := (to-from).orthogonal().normalized()
-	_add("flash",{"at":ground.call(from,MUZZLE_LIFT),"life":FLASH_LIFE,"size":2.5 if shot.has("shell") else 1.0,"tint":Color("#ffd27a")})
-	_add("flash_core",{"at":ground.call(from,MUZZLE_LIFT),"life":FLASH_LIFE*0.7,"size":1.3 if shot.has("shell") else 0.55,"tint":Color("#fff4d2")})
+	_add("flash",{"at":ground.call(from,muzzle_lift),"life":FLASH_LIFE,"size":2.5 if shot.has("shell") else 1.0,"tint":Color("#ffd27a")})
+	_add("flash_core",{"at":ground.call(from,muzzle_lift),"life":FLASH_LIFE*0.7,"size":1.3 if shot.has("shell") else 0.55,"tint":Color("#fff4d2")})
 	# Shell bursts resolve immediately in the simulation; don't fabricate a rifle
 	# volley and a second set of delayed impacts for an artillery event.
 	if shot.has("shell"):
@@ -186,8 +196,8 @@ func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 		return
 	var heavy: bool = shot.get("weapon","light") == "heavy"
 	var size := 1.7 if heavy else 0.8
-	var direction: Vector3 = (ground.call(to,1.0)-ground.call(from,1.0)).normalized()
-	_add("muzzle_smoke",{"at":ground.call(from,MUZZLE_LIFT),"life":0.65,"size":size,"drift":direction*3.0})
+	var direction: Vector3 = (ground.call(to,target_lift)-ground.call(from,muzzle_lift)).normalized()
+	_add("muzzle_smoke",{"at":ground.call(from,muzzle_lift),"life":0.65,"size":size,"drift":direction*3.0})
 	var rounds: Array = shot.get("rounds",[])
 	var drawn := mini(rounds.size(),round_budget)
 	var flight := maxf(float(shot.get("flight",0.0)),0.05)
@@ -195,9 +205,9 @@ func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 	var last_lag := ROUND_STAGGER*(drawn-1)+BURST_PAUSE*((drawn-1)/BURST_ROUNDS)
 	var squeeze := minf(1.0,flight*0.25/maxf(last_lag,0.001))
 	for i in drawn:
-		var start: Vector3 = ground.call(from+across*_rng.randf_range(-6.0,6.0)*spread,MUZZLE_LIFT)
+		var start: Vector3 = ground.call(from+across*_rng.randf_range(-6.0,6.0)*spread,muzzle_lift)
 		var land: Vector2 = rounds[i].to
-		var finish: Vector3 = ground.call(land,0.4)
+		var finish: Vector3 = ground.call(land,target_lift)
 		var lag := (ROUND_STAGGER*i+BURST_PAUSE*(i/BURST_ROUNDS))*squeeze
 		# Preserve muzzle stagger, but halve each round's previous visual travel speed.
 		var visual_flight := _flight_life(flight-lag)
@@ -209,9 +219,9 @@ func _spawn_volley(shot: Dictionary, ground: Callable) -> void:
 	if not rounds.is_empty():
 		return
 	for i in TRACERS_PER_VOLLEY:
-		var start: Vector3 = ground.call(from+across*_rng.randf_range(-1.6,1.6)*spread,MUZZLE_LIFT)
+		var start: Vector3 = ground.call(from if shot.get("airborne",false) else from+across*_rng.randf_range(-1.6,1.6)*spread,muzzle_lift)
 		var land := to+Vector2(_rng.randf_range(-2.5,2.5),_rng.randf_range(-2.5,2.5))*spread
-		var finish: Vector3 = ground.call(land,0.4)
+		var finish: Vector3 = ground.call(land,target_lift)
 		var travel := _flight_life(start.distance_to(finish)/tracer_speed)
 		_add("tracer",{"from":start,"to":finish,"land":land,"life":travel,"age":-STAGGER*i,"tint":_tint(shot.side),"lit":i%TRACER_EVERY == 0})
 

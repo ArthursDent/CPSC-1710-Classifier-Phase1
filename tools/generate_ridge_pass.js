@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, '..');
 const read = name => JSON.parse(fs.readFileSync(path.join(root, 'shared', name), 'utf8'));
 const write = (name, value) => fs.writeFileSync(path.join(root, 'shared', name), JSON.stringify(value, null, 1) + '\n');
 const map = read('two_site_map.json');
-map.revision = 'ridge_pass_v3'; // v3: flat-topped steep-flanked hills, lanes level with ground.
+map.revision = 'ridge_pass_v4'; // V2 terrain markup: mirrored cover hills and reshaped woods.
 map.provenance = {
  generator: 'tools/generate_ridge_pass.js',
  design: 'planning/ridge-pass-map.md',
@@ -79,7 +79,23 @@ for (const hill of hills) {
  if (!hill.role) hill.radii_m = hill.radii_m.map(r => Math.round(r*0.8));
 }
 const FLANK_M = 90; // Foot-to-shoulder width; 25 m over 90 m peaks near 23 deg in the smoothstep's middle.
-const roads = [...hubs.roads_m.map(r=>r.line_m), [[0,1750],[1415,1750]], [[1415,1750],[2830,1750]], [[300,1850],[650,2250]], [[650,2250],[2180,2250]], [[2180,2250],[2530,1850]]];
+const mirrorPoint = ([x,y]) => [2830-x,y];
+// SVG V2 annotation footprints, converted from sheet pixels to layout metres.
+const coverHills = [
+ [[562,1533],[43,146],24], [[698,1934],[46,162],24],
+ [[-584,1552],[46,162],24], [[-915,1923],[46,162],24],
+ [[466,2060],[40,123],24], [[850,1566],[33,126],24],
+ [[-290,2580],[312,80],48], [[58,1185],[368,63],38],
+ [[-2555,1322],[54,231],24], [[-2254,2321],[46,313],24],
+].flatMap(([center_m,radii_m,flank_m]) => [center_m,mirrorPoint(center_m)].map(centre => ({
+ center_m:centre,radii_m,height_m:10,flank_m,
+})));
+const southWest = [[300,1850],[300,2185],[545,2270],[650,2250]];
+const formerSouthWest = [southWest[0],southWest.at(-1)];
+const formerSouthGrades = [formerSouthWest,formerSouthWest.map(mirrorPoint)];
+const segments = line => line.slice(1).map((end,i) => [line[i],end]);
+const roads = [...hubs.roads_m.map(r=>r.line_m), [[0,1750],[1415,1750]], [[1415,1750],[2830,1750]],
+ ...segments(southWest), [[650,2250],[2180,2250]], ...segments(southWest.map(mirrorPoint))];
 const pads = [...hubs.hubs.map(h=>[...h.center,300]), ...map.layout.sites.map(s=>[...s.center,300])];
 const woods = [
  [[-390,490],[-160,440],[130,510],[220,720],[120,1000],[-220,1100],[-420,920]],
@@ -106,7 +122,7 @@ function grove(cx,cy,rx,ry,seed) {
   pts.push([Math.round(cx+Math.cos(a)*rx*k),Math.round(cy+Math.sin(a)*ry*k)]); }
  return pts;
 }
-const mirror = poly => poly.map(([x,y])=>[2830-x,y]).reverse();
+const mirror = poly => poly.map(mirrorPoint).reverse();
 const extra = [
  [-1750,1250,170,130],[-1750,2250,170,130],[-1100,1150,150,120],[-1100,2400,150,120],[-2100,950,140,110],[-2100,2550,140,110],
  [-700,1250,140,100],[-700,2250,140,100],[200,1350,110,90],[1150,1380,130,100],[1000,2020,130,90],[1250,2550,140,100],[-300,2700,160,120],
@@ -115,6 +131,23 @@ const extra = [
 extra.forEach(([cx,cy,rx,ry,twin],i) => {
  for (const [x,y] of twin ? [[cx,cy],[cx,3500-cy]] : [[cx,cy]]) { const g=grove(x,y,rx,ry,i*1.7+(y===cy?0:0.9)); woods.push(g,mirror(g)); }
 });
+// Existing grove IDs from the SVG are 1-based; each edited western grove's partner follows it.
+const groveEdits = {
+ 13:[[617,3290],[557,3710],[-6,3867],[-427,3535],[-327,3168],[175,3028]],
+ 33:[[1237,1219],[1396,1322],[1253,1439],[1007,1481],[812,1381],[888,1257],[1018,1108]],
+ 35:[[1515,1992],[1489,2082],[1170,2113],[927,2047],[876,1952],[1153,1913],[1515,1880]],
+ 37:[[1238,2562],[1067,2649],[835,2583],[875,2423],[979,2284],[1200,2338],[1420,2434]],
+ 39:[[-385,2975],[-484,2767],[-272,2667],[-63,2576],[33,2772],[52,2988],[-181,3016]],
+ 41:[[-1146,-761],[-511,-669],[-765,-327],[-1218,-108],[-1740,-267],[-1981,-554],[-1744,-904]],
+ 45:[[511,-111],[-82,31],[-596,-38],[-864,-339],[-585,-633],[-26,-788],[193,-448]],
+ 47:[[-333,4705],[-1360,4683],[-1296,4266],[-1385,3816],[-314,3865],[413,4085],[420,4474]],
+ 49:[[396,-367],[293,-699],[321,-1119],[589,-1149],[845,-1005],[755,-609],[662,-176]],
+ 53:[[1580,3842],[1461,4317],[1332,4714],[858,4658],[473,4396],[624,3977],[1030,3859]],
+};
+for (const [id,polygon] of Object.entries(groveEdits)) {
+ woods[id-1]=polygon;
+ woods[id]=mirror(polygon);
+}
 const width=1000,height=600,cell=10,cells=width*height;
 const bytes=Buffer.alloc(cells*5);
 for(let iy=0;iy<height;iy++) for(let ix=0;ix<width;ix++) {
@@ -144,8 +177,25 @@ for(let iy=0;iy<height;iy++) for(let ix=0;ix<width;ix++) {
  for(const [px,py,r] of pads) preserve=Math.min(preserve,smooth(r,r+70,Math.max(Math.abs(x-px),Math.abs(y-py))));
  preserve=Math.min(preserve,smooth(115,230,Math.hypot(x-1415,y-1750)));
  for(const road of roads) preserve=Math.min(preserve,smooth(55,110,segment(x,y,...road)[0]));
- for(const resource of hubs.resources) preserve=Math.min(preserve,smooth(105,155,Math.hypot(x-resource.position_m[0],y-resource.position_m[1])));
- relief=6+(relief-6)*preserve;
+ let resourcePad=1, coverPad=1;
+ for(const resource of hubs.resources) {
+  const d=Math.hypot(x-resource.position_m[0],y-resource.position_m[1]);
+  resourcePad=Math.min(resourcePad,smooth(105,155,d));
+  coverPad=Math.min(coverPad,smooth(80,105,d));
+ }
+ // Keep the old grade as the foot of the new cover hill, so rerouting the lane
+ // doesn't also expose a second crest from the older hill under the graded strip.
+ let formerGrade=1;
+ for(const road of formerSouthGrades) formerGrade=Math.min(formerGrade,smooth(55,110,segment(x,y,...road)[0]));
+ relief=6+(relief-6)*Math.min(preserve,resourcePad,formerGrade);
+ for(const hill of coverHills) {
+  const [rx,ry]=hill.radii_m;
+  const r=Math.hypot((x-hill.center_m[0])/rx,(y-hill.center_m[1])/ry);
+  if(r>=1) continue;
+  // Use the short radius to keep the sides steep on the long, narrow folds.
+  const inside=(1-r)*Math.min(rx,ry);
+  relief+=hill.height_m*smooth(0,hill.flank_m,inside)*Math.min(preserve,coverPad);
+ }
  const index=iy*width+ix;
  bytes.writeFloatLE(relief,index*4);
  bytes[cells*4+index]=Math.round(clamp((relief-6)/65)*254);
@@ -154,7 +204,7 @@ fs.writeFileSync(path.join(root,'shared/ridge_pass_terrain.bin'),bytes);
 write('ridge_pass_terrain.json',{
  option:'ridge_pass',cell_m:cell,size:[width,height],capture_pad_height_m:6,
  mountain_peak_m:[1415,100],ridges_m:branches,outpost_hills:hills.slice(0,2),
- hills_m:hills,micro_blue_m:[],woods_m:woods,
+ hills_m:[...hills,...coverHills],micro_blue_m:[],woods_m:woods,
  notes:'Height, rendered relief, movement and LOS use this one grid. Central mountain footprint is impassable; connected ridges and outpost hills have legal foot approaches. Open central and southern vehicle lanes are baked flat.'
 });
 console.log('Wrote independent Ridge Pass definition, height/kind grid and terrain metadata.');

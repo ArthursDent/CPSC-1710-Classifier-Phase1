@@ -1062,6 +1062,7 @@ func _aircraft_target(unit: Dictionary, weapon: Dictionary) -> Dictionary:
 	var focus := _focus(unit)
 	if not focus.is_empty() and _air_sees(unit,focus) and _weapon_can_hit(weapon,focus) and unit.position.distance_to(focus.position) <= weapon.range:
 		return focus
+	if not unit.get("fire_at_will",true): return {}
 	var best := {}
 	var best_distance := INF
 	for target: Dictionary in _air_near(unit):
@@ -1088,7 +1089,9 @@ func _aircraft_damage(target: Dictionary, amount: float, shooter: Dictionary) ->
 
 func _aircraft_volley(unit: Dictionary, target: Dictionary, extra := {}) -> void:
 	unit["active_fire_until"] = combat_clock+Combat.ACTIVE_SHOOTER_SECONDS
-	var event := {"id":unit.id,"from":unit.position,"to":target.position,"side":"red" if _enemies.has(unit.id) else "blue","remaining":0.35,"weapon":"heavy" if extra.get("missile",false) else "light"}
+	var event := {"id":unit.id,"from":unit.position,"to":target.position,"side":"red" if _enemies.has(unit.id) else "blue","remaining":0.35,"weapon":"heavy" if extra.get("missile",false) else "light","airborne":true,"air_target":is_air(target)}
+	event["airframe"] = unit.get("variant","")
+	event["target_airframe"] = target.get("variant","")
 	event.merge(extra,true)
 	shots.append(event)
 
@@ -1096,7 +1099,7 @@ func _aircraft_combat(delta: float) -> void:
 	_air_pools = {}
 	for roster: Dictionary in [_units,_enemies]:
 		for unit: Dictionary in roster.values():
-			if not unit.get("aircraft",false) or unit.get("landed",false) or unit.get("weapons",[]).is_empty() or unit.hp <= 0.0:
+			if not unit.get("aircraft",false) or unit.get("landed",false) or unit.has("ammo_resupply_target") or unit.get("weapons",[]).is_empty() or unit.hp <= 0.0:
 				continue
 			_aircraft_fire(unit,delta)
 	_air_pools = null
@@ -1280,19 +1283,24 @@ func land_here(id: String) -> String:
 	return ""
 
 func on_pad(unit: Dictionary) -> bool:
-	var site := landing_site(unit)
-	return site != "" and unit.position.distance_to(unit_pad(unit,_own_buildings(unit)[site])) <= LAND_REACH+0.5
+	var buildings := _own_buildings(unit)
+	var site := String(unit.get("ammo_resupply_target",""))
+	var pad: Dictionary = buildings.get(site,{}) if site != "" else buildings.get(landing_site(unit),{})
+	return _usable_factory(pad) and unit.position.distance_to(unit_pad(unit,pad)) <= LAND_REACH+0.5
 
-func return_to_base(id: String) -> String:
+func return_to_base(id: String, site := "") -> String:
 	var unit: Dictionary = _roster_of(id).get(id,{})
 	if unit.is_empty() or not unit.get("aircraft",false):
 		return "Not an aircraft"
-	var site := landing_site(unit)
+	if site == "": site = landing_site(unit)
 	if site == "":
 		return "No %s with a free slot" % ProductionData.BUILDINGS.air_factory.name if needs_slot(unit) else "No operational %s" % ProductionData.BUILDINGS.get(unit.landing,{}).get("name","landing site")
 	var pad: Vector2 = unit_pad(unit,_own_buildings(unit)[site])
-	if unit.position.distance_to(pad) > LAND_REACH and not _assign_route(unit,pad):
-		return "No route to the landing site"
+	if unit.position.distance_to(pad) > LAND_REACH:
+		if not _assign_route(unit,pad): return "No route to the landing site"
+	else:
+		unit.destination = null
+		unit.route = PackedVector2Array()
 	unit.erase("boarding")
 	unit["returning"] = site
 	return ""
@@ -1579,8 +1587,7 @@ func launch_error(id: String, role: String, size := "small") -> String:
 		return "%s already up" % DRONE_ROLES[kind].name
 	if unit.destination != null:
 		return "Stop the squad to launch"
-	var bank = _bank(unit,not _units.has(id))
-	if bank != null and not _drone_stock_available(unit,spec.stock):
+	if not _drone_stock_available(unit,spec.stock):
 		return "No %s in stock" % spec.name
 	return ""
 
@@ -1596,6 +1603,9 @@ func _refund_drone_stock(unit: Dictionary, good: String, _source: Dictionary) ->
 	var bank = _bank(unit,_enemies.has(unit.id))
 	if bank != null: bank.refund_stockpile({good:1})
 
+func _recover_drone_stock(drone: Dictionary, _squad: Dictionary) -> void:
+	_refund_drone_stock(drone,String(drone.get("drone_stock","")),{})
+
 # A free Eyes Everywhere slot is "isr2"; every other drone uses its role as the slot.
 func drone_slot(unit: Dictionary, role: String) -> String:
 	if not unit.drones.has(role): return role
@@ -1610,14 +1620,13 @@ func launch_drone(id: String, role: String, size := "small") -> String:
 	var kind := "fpv" if role == "fiber" else role
 	var red := _enemies.has(id)
 	var squad: Dictionary = _enemies[id] if red else _units[id]
-	var bank = _bank(squad,red)
 	var source := _drone_stock_source(squad,spec.stock)
-	if bank != null and not _take_drone_stock(squad,spec.stock,source):
+	if not _take_drone_stock(squad,spec.stock,source):
 		return ""
 	var slot := drone_slot(squad,kind)
 	var drone_id := _spawn_drone(squad,kind,size,squad.position,squad.has("drone_size"))
 	if drone_id == "":
-		if bank != null: _refund_drone_stock(squad,spec.stock,source)
+		_refund_drone_stock(squad,spec.stock,source)
 		return ""
 	if role == "fiber":
 		var drone: Dictionary = _enemies[drone_id] if red else _units[drone_id]
@@ -1816,12 +1825,10 @@ func recall_drone(id: String) -> bool:
 func _land(drone: Dictionary, returned := false) -> void:
 	var red := _enemies.has(drone.id)
 	var roster: Dictionary = _enemies if red else _units
-	var bank = _bank(drone,red)
 	var squad: Dictionary = drone_operator(drone.get("operator",""),roster)
 	if not squad.is_empty():
 		squad.drones.erase(drone.get("slot",drone.drone_role))
-		if returned and bank != null:
-			bank.add_stock(drone.get("drone_stock",""),1)
+		if returned: _recover_drone_stock(drone,squad)
 	roster.erase(drone.id)
 	_update_observations()
 
@@ -1874,6 +1881,7 @@ func _step_drones(delta: float) -> void:
 					_strike(drone,target)
 				else:
 					_assign_route(drone,target.position)
+	_step_fpv_attacks()
 	DroneTech.relieve(self)
 
 # The explosive drone detonates: sheet damage, armor-piercing, and the drone is lost.
@@ -1917,8 +1925,14 @@ func _strike_damage(target: Dictionary, amount: float, source := "", drone := fa
 	if rail.trains.has(target.get("id","")):
 		rail.damage_train(target.id,amount)
 		return
+	if target.get("kind","") == "bunker":
+		var cell: Variant = _bunker_cell(target.get("id",""))
+		if cell != null: damage_bunker(cell,amount)
+		return
 	if target.hp <= 0.0:
 		return
+	target["under_fire_until"] = combat_clock+Combat.ACTIVE_SHOOTER_SECONDS
+	_spill_to_bunker(target,amount)
 	# Drone strikes count 1x even from infantry operators (design decision 2026-12-13).
 	if drone and not _combatant(source).is_empty(): credit_research_damage(target,amount,source,"red" if _enemies.has(source) else "blue",false)
 	elif not drone: credit_research_damage(target,amount,source)
@@ -3089,10 +3103,21 @@ func _throw_smoke(drill: Dictionary, ids: Array, pursuer: Dictionary) -> bool:
 		var unit: Dictionary = _drill_roster(drill)[id]
 		if smoke_left(unit) == 0 or unit.position.distance_to(pursuer.position) > direct_reach(pursuer): continue
 		unit["smoke_used"] = int(unit.get("smoke_used",0))+1
-		shell_effects.append({"type":"smoke","position":unit.position.lerp(pursuer.position,0.5),"remaining":SMOKE_SECONDS,"radius":SMOKE_RADIUS})
+		# Hand smoke is a quarter of an artillery screen, vehicle launchers half (playtest 2026-12-14).
+		var radius := SMOKE_RADIUS*(0.25 if unit.kind == "rifle" else 0.5)
+		shell_effects.append({"type":"smoke","position":unit.position.lerp(pursuer.position,0.5),"remaining":SMOKE_SECONDS,"radius":radius})
 		thrown = true
 	if thrown: _update_observations()
 	return thrown
+
+# A commander's withdrawing units throw their smoke as Fall Back's cover half does (playtest 2026-12-14: Red never smoked).
+func cover_withdrawal(ids: Array, side: String) -> void:
+	var drill := {"side":side}
+	var roster := _drill_roster(drill)
+	var throwers: Array = ids.filter(func(id): return can_fall_back(roster.get(id,{})) and smoke_left(roster[id]) > 0)
+	if throwers.is_empty(): return
+	var pursuer := _retro_pursuer(drill,throwers)
+	if not pursuer.is_empty(): _throw_smoke(drill,throwers,pursuer)
 
 func _retro_cover(drill: Dictionary, ids: Array, pursuer: Dictionary) -> void:
 	if not drill.has("threat"): return
@@ -3249,10 +3274,16 @@ func submit_move(id: String, target: Vector2) -> bool:
 		return false
 	var unit: Dictionary = controlled_units()[id]
 	if unit.get("drone_role","") == "jammer": return false
-	if held_by_drones(unit):
-		return false # A squad with drones up holds its position until they land.
+	var operator: Dictionary = controlled_units().get(unit.get("operator",""),{})
+	if unit.get("mode","") == "returning" and operator.get("destination") != null and held_by_drones(operator):
+		return false # Its squad was ordered to move and recalled it (a box selection orders both).
+	if held_by_drones(unit) and (not unit.get("has_drone",false) or unit.has("drone_size")):
+		return false # Scout vehicles and UAS Teams hold until their UAVs land; only Drone Infantry recall on a Move.
 	if not _assign_route(unit, target):
 		return false
+	if held_by_drones(unit): # A move recalls the squad's drones; it sets off once they land (playtest 2026-12-14).
+		for drone_id: String in unit.drones.values(): recall_drone(drone_id)
+	unit.erase("fpv_attack")
 	unit.erase("halt_s") # A new Move takes priority over the preceding firing halt.
 	unit.erase("attack_move")
 	if unit.has("sniper_host"):
@@ -3288,6 +3319,7 @@ func submit_move(id: String, target: Vector2) -> bool:
 	unit.erase("arrive_facing") # Any new move replaces an earlier right-drag facing.
 	unit.erase("move_cohort")
 	unit.erase("ammo_resupply_target")
+	unit.erase("ammo_redeploy")
 	unit.erase("ammo_return_pos")
 	if unit.destination != null:
 		unit.dug_in = false
@@ -3372,7 +3404,7 @@ func submit_stop(id: String) -> bool:
 	unit.destination = null
 	unit.erase("trench_climb_remaining")
 	unit.erase("trench_crossing_to")
-	for key in ["focus","suppress_at","work_queue","work_queue_error","work_cell","rail_queue","rail_site","pipe_queue","freight_order","boarding_train","arrive_facing","move_cohort","flank_leg","boarding","returning","breach_task","search","retro","ammo_resupply_target","ammo_return_pos"]:
+	for key in ["focus","suppress_at","work_queue","work_queue_error","work_cell","rail_queue","rail_site","pipe_queue","freight_order","boarding_train","arrive_facing","move_cohort","flank_leg","boarding","returning","breach_task","search","retro","ammo_resupply_target","ammo_return_pos","ammo_redeploy","fpv_attack","attack_move","halt_s"]:
 		unit.erase(key)
 	unit.breach_cell = null
 	unit.sabotage_cell = null
@@ -3697,8 +3729,11 @@ func demolish_error(cell: Vector2i) -> String:
 	if kind == "bridge": # A builder at either bank is beside the whole span, whichever piece was clicked.
 		for piece: Vector2i in Battlefield.bridge_cells:
 			if Battlefield.bridge_cells[piece] == Battlefield.bridge_cells[cell]: reachable.append(Battlefield.key_center(piece))
-	if not controlled_units().values().any(func(u): return builds_works(u) and u.destination == null and reachable.any(func(at: Vector2) -> bool: return u.position.distance_to(at) <= WORK_REACH)):
-		return "Needs an engineer or Bulldozer beside it"
+	# Any infantry may tear down an enemy trench (playtest 2026-12-14).
+	var infantry_ok: bool = kind == "trench" and site.is_empty() and field.structure_sides.get(cell,"blue") != controlled_side
+	if not controlled_units().values().any(func(u): return (builds_works(u) or (infantry_ok and u.get("kind","") == "rifle" and u.get("drone_role","") == "")) \
+			and u.destination == null and reachable.any(func(at: Vector2) -> bool: return u.position.distance_to(at) <= WORK_REACH)):
+		return "Needs infantry beside it" if infantry_ok else "Needs an engineer or Bulldozer beside it"
 	if kind == "bridge":
 		var span: int = Battlefield.bridge_cells[cell]
 		if (_units.values()+_enemies.values()).any(func(u): return not u.get("aircraft",false) and u.get("drone_role","") == "" and Battlefield.bridge_cells.get(Battlefield.fine_key(u.position),0) == span):
@@ -3725,6 +3760,7 @@ func demolish(cell: Vector2i) -> String:
 		works_revision += 1
 	else:
 		field.remove_structure(cell)
+		bunker_hp.erase(cell)
 		wall_axes.erase(cell)
 		hostile_buildings.erase(cell)
 		works_revision += 1
@@ -4081,6 +4117,7 @@ func _work_assignments() -> Dictionary:
 	return speeds
 
 func _step_works(delta: float) -> void:
+	_repair_bunkers(delta)
 	var speeds := _work_assignments()
 	for cell: Vector2i in work_sites.keys():
 		var site: Dictionary = work_sites[cell]
@@ -4100,7 +4137,7 @@ func _step_works(delta: float) -> void:
 		else:
 			field.structures[cell] = site.kind
 			if site.kind == "bunker": field.structure_positions[cell] = site.get("position",field.center_of(cell))
-			if site.kind == "minefield": field.structure_sides[cell] = site.get("side","blue")
+			field.structure_sides[cell] = site.get("side","blue") # Every work keeps its builder's side (enemy bunkers/trenches).
 			if site.kind == "wall": wall_axes[cell] = site.get("axis",Vector2i.RIGHT)
 			elif site.kind == "trench" and site.get("facing",Vector2i.RIGHT) == Vector2i.DOWN: wall_axes[cell] = Vector2i.DOWN # Only turned trenches are stored.
 		works_revision += 1
@@ -4248,7 +4285,7 @@ func _step_once(delta: float) -> void:
 	_step_auto_search()
 	_refresh_traffic_counts()
 	_cohort_max_rem.clear()
-	for u: Dictionary in _units.values():
+	for u: Dictionary in _units.values()+_enemies.values(): # A red player's groups live in _enemies.
 		if u.destination != null and u.has("move_cohort"):
 			var cid: int = int(u.move_cohort)
 			_cohort_max_rem[cid] = maxf(float(_cohort_max_rem.get(cid,0.0)),_route_length(u))
@@ -4296,14 +4333,31 @@ func _march_holds_fire(unit: Dictionary) -> bool:
 	return unit.has("dps") and not unit.get("aircraft",false) and unit.get("drone_role","") == "" \
 		and unit.destination != null and String(unit.get("focus","")) == "" and not unit.get("attack_move",false)
 
+func can_set_fire_at_will(unit: Dictionary) -> bool:
+	return unit.has("artillery") or unit.get("anti_air",false) or not unit.get("weapons",[]).is_empty() \
+		or (FIRE_RANGE.has(unit.get("kind","")) and not unit.get("unarmed",false))
+
+func can_attack_move(unit: Dictionary) -> bool:
+	return not unit.has("artillery") and not is_air(unit) and FIRE_RANGE.has(unit.get("kind","")) and not unit.get("unarmed",false)
+
+func _allows_auto_fire(unit: Dictionary) -> bool:
+	return unit.get("fire_at_will",true) or (unit.get("attack_move",false) and unit.destination != null)
+
 func _advance_with_fuel(unit: Dictionary, delta: float, red: bool) -> void:
+	if unit.get("ammo_redeploy",false) and unit.destination == null and not unit.has("ammo_resupply_target"):
+		unit.erase("ammo_redeploy")
+		unit["gun_action"] = "lay"
 	_approach_attack_target(unit)
 	var was: Vector2 = unit.position
 	if float(unit.get("halt_s",0.0)) > 0.0: unit.halt_s = float(unit.halt_s)-delta
 	elif _freight_move_clear(unit): _advance(unit,delta)
 	if burns_fuel(unit):
-		var used := delta*(Fuel.FUEL_PER_MIN if not was.is_equal_approx(unit.position) else Fuel.FUEL_IDLE_PER_MIN)*float(unit.get("fuel_scale",1.0))
-		_burn_fuel(unit,used,red)
+		_burn_fuel(unit,delta*_fuel_rate(unit,not was.is_equal_approx(unit.position)),red)
+
+# Fuel/min: the full rate while it drives or while a Miner loads (its machinery runs; playtest 2026-12-14), else idle.
+func _fuel_rate(unit: Dictionary, moving: bool) -> float:
+	var working: bool = moving or unit.get("mining",{}).get("state","") == "loading"
+	return (Fuel.FUEL_PER_MIN if working else Fuel.FUEL_IDLE_PER_MIN)*float(unit.get("fuel_scale",1.0))
 
 # The explicit target owns movement until another order replaces it. Reuse the
 # saved focus and route; refresh only after the target leaves the firing area.
@@ -4313,7 +4367,7 @@ func _approach_attack_target(unit: Dictionary) -> void:
 	if target.is_empty():
 		_flank_stop(unit)
 		return
-	if not (red_sees(target) if _enemies.has(unit.id) else _observed(target)): return
+	if target.get("kind","") != "bunker" and not (red_sees(target) if _enemies.has(unit.id) else _observed(target)): return
 	var reach := direct_reach(unit,target.position)
 	if unit.get("aircraft",false):
 		reach = 0.0
@@ -4553,7 +4607,7 @@ func _update_cover() -> void:
 			if best.is_empty() or score < best_score:
 				best = candidate
 				best_score = score
-		if not best.is_empty():
+		if not best.is_empty() and best_score.x == 0.0: # Only on the pad: a trench beside it gives no bunker bonus.
 			best.cover = "Bunker"
 			best.dig_remaining = 0.0
 
@@ -4775,7 +4829,23 @@ func drone_strike(id: String, enemy_id: String) -> bool:
 	if drone.is_empty(): return false
 	drone.mode = "out"
 	drone["target"] = enemy_id
+	squad["fpv_attack"] = enemy_id # Keeps striking while its ISR drone sees the target (_step_fpv_attacks).
 	return true
+
+# Drone Infantry attack order (playtest 2026-12-14): while the squad's own ISR drone sees the target, it launches
+# the next FPV at it as soon as the last one is spent. Ends with the target, or on Stop, Move or another attack.
+func _step_fpv_attacks() -> void:
+	for squad: Dictionary in _units.values():
+		if not squad.has("fpv_attack") or squad.drones.has("fpv"): continue
+		var target: Dictionary = _enemies.get(squad.fpv_attack,_neutrals.get(squad.fpv_attack,_world_buildings.get(squad.fpv_attack,{})))
+		if target.is_empty() or float(target.get("hp",0.0)) <= 0.0:
+			squad.erase("fpv_attack")
+			continue
+		var watching := false
+		for slot: String in ["isr","isr2"]:
+			var isr: Dictionary = _units.get(squad.drones.get(slot,""),{})
+			if not isr.is_empty() and isr.mode == "out" and _can_see(isr,target): watching = true
+		if watching: drone_strike(squad.id,target.id)
 
 func submit_attack(id: String, enemy_id: String) -> String:
 	var unit: Dictionary = _units.get(id,{})
@@ -4804,7 +4874,10 @@ func submit_attack(id: String, enemy_id: String) -> String:
 		if not is_air(_combatant(enemy_id)): return "S300 targets UAVs and aircraft only"
 	elif unit.get("unarmed",false) or not (FIRE_RANGE.has(unit.kind) or unit.has("artillery")):
 		return "%s has no weapon" % id
-	if not _visible.has(enemy_id) and not _visible_buildings.has(enemy_id):
+	var bunker: Variant = _bunker_cell(enemy_id)
+	if bunker != null and not bunker_hostile(bunker,"blue"):
+		return "Not an enemy bunker"
+	if not _visible.has(enemy_id) and not _visible_buildings.has(enemy_id) and bunker == null: # Bunkers are known ground.
 		return "Target not observed"
 	if unit.has("artillery") and not _artillery_opposes(unit,_combatant(enemy_id)):
 		return "Artillery needs an opposing ground unit or building"
@@ -4980,6 +5053,9 @@ func _focus(unit: Dictionary) -> Dictionary:
 		return _neutrals[unit.focus]
 	if _world_buildings.has(unit.focus):
 		return _world_buildings[unit.focus]
+	if String(unit.focus).begins_with("bunker:"):
+		var cell: Variant = _bunker_cell(unit.focus)
+		if cell != null and bunker_hostile(cell,"red" if _enemies.has(unit.id) else "blue"): return _bunker_target(unit.focus)
 	if rail.trains.has(unit.focus) and (rail.trains[unit.focus].get("side","blue") == "red") != _enemies.has(unit.id):
 		return _combatant(unit.focus)
 	unit.erase("focus")
@@ -5020,6 +5096,7 @@ func _artillery_target(battery: Dictionary) -> Dictionary:
 	var focus := _focus(battery)
 	if not focus.is_empty() and _artillery_can_hit(battery, focus):
 		return focus
+	if not _allows_auto_fire(battery): return {}
 	var best := {}
 	var best_distance := INF
 	for enemy: Dictionary in _artillery_enemies(battery).values():
@@ -5480,7 +5557,7 @@ func _fire(shooter: Dictionary, target: Dictionary, side: String, per_hit: float
 		if shooter.hp <= 0.0 or target.hp <= 0.0: return
 	per_hit *= infantry_damage_multiplier(shooter,target)
 	if shooter.has("javelin_ammo") and elevation_share < 1.0: shooter.javelin_ammo = maxi(0,int(shooter.javelin_ammo)-1)
-	var building := _world_buildings.has(target.id)
+	var building: bool = _world_buildings.has(target.id) or target.get("kind","") == "bunker"
 	if building:
 		per_hit *= Combat.accuracy(shooter) # Every round hits, so the volley stays the sheet's damage.
 	else:
@@ -5513,9 +5590,9 @@ func _fire(shooter: Dictionary, target: Dictionary, side: String, per_hit: float
 # Bunker occupancy (user, 2026-11-14): one infantry company standing still in a bunker
 # cell occupies it (`_update_cover`). Inside it takes Bunker cover (hit chance and
 # suppression received cut by Combat.COVER.Bunker), at least the bunker's medium armor,
-# and +100 sheet units of range (scaled by the theatre range scale). A move order leaves.
+# and +10% range. A move order leaves.
 const BUNKER_ARMOR := 0.5 # Medium armor (buildings themselves have none).
-const BUNKER_RANGE_SHEET := 100.0
+const BUNKER_RANGE_SHARE := 0.1 # +10% of the occupant's range (playtest 2026-12-14; was +100 sheet units).
 
 func in_bunker(unit: Dictionary) -> bool:
 	# Match cover_of's bunker rule without calculating unrelated terrain/building
@@ -5534,7 +5611,66 @@ func armor_of(unit: Dictionary, default := 0.0) -> float:
 
 
 func bunker_range_bonus(unit: Dictionary) -> float:
-	return BUNKER_RANGE_SHEET/ProductionData.SHEET_UNITS_PER_MAP_UNIT*range_scale()*ground_weapon_range_scale() if in_bunker(unit) else 0.0
+	return BUNKER_RANGE_SHARE*float(unit.get("fire_range",FIRE_RANGE.get(unit.get("kind",""),0.0)*range_scale()*ground_weapon_range_scale())) if in_bunker(unit) else 0.0
+
+
+# Bunker hit points (playtest 2026-12-14): hits on an occupant also cost the bunker BUNKER_SPILL of the damage,
+# an enemy bunker can be attacked directly ("bunker:x,y"), and a stopped builder beside a friendly bunker repairs it.
+# A cell missing from bunker_hp is at full health.
+const BUNKER_HP := 400.0
+const BUNKER_SPILL := 0.25
+const BUNKER_REPAIR_HP_S := 10.0
+var bunker_hp := {}
+
+static func bunker_id(cell: Vector2i) -> String:
+	return "bunker:%d,%d" % [cell.x,cell.y]
+
+func _bunker_cell(id: String) -> Variant:
+	if not id.begins_with("bunker:"): return null
+	var parts := id.trim_prefix("bunker:").split(",")
+	if parts.size() != 2: return null
+	var cell := Vector2i(int(parts[0]),int(parts[1]))
+	return cell if field.structures.get(cell,"") == "bunker" else null
+
+func _bunker_target(id: String) -> Dictionary:
+	var cell: Variant = _bunker_cell(id)
+	if cell == null: return {}
+	return {"id":id,"position":field.structure_position(cell),"hp":float(bunker_hp.get(cell,BUNKER_HP)),"max_hp":BUNKER_HP,
+		"structure":true,"kind":"bunker","armor":BUNKER_ARMOR,"side":field.structure_sides.get(cell,"blue")}
+
+# Side `side` may attack the bunker at `cell`: built by the other side, or held by the other side's infantry.
+func bunker_hostile(cell: Vector2i, side: String) -> bool:
+	if field.structures.get(cell,"") != "bunker": return false
+	var mine: Dictionary = _units if side == "blue" else _enemies
+	var theirs: Dictionary = _enemies if side == "blue" else _units
+	if mine.values().any(func(u): return in_bunker(u) and Battlefield.cell_at(u.position) == cell): return false
+	return field.structure_sides.get(cell,"blue") != side or theirs.values().any(func(u): return in_bunker(u) and Battlefield.cell_at(u.position) == cell)
+
+func damage_bunker(cell: Vector2i, amount: float) -> void:
+	if field.structures.get(cell,"") != "bunker" or amount <= 0.0: return
+	var hp := float(bunker_hp.get(cell,BUNKER_HP))-amount
+	if hp > 0.0:
+		bunker_hp[cell] = hp
+		return
+	bunker_hp.erase(cell)
+	field.remove_structure(cell)
+	hostile_buildings.erase(cell)
+	works_revision += 1
+	_update_cover()
+
+func _spill_to_bunker(victim: Dictionary, amount: float) -> void:
+	if victim.has("kind") and in_bunker(victim): damage_bunker(Battlefield.cell_at(victim.position),amount*BUNKER_SPILL)
+
+func _repair_bunkers(delta: float) -> void:
+	if bunker_hp.is_empty(): return
+	for unit: Dictionary in _units.values()+_enemies.values():
+		if not builds_works(unit) or unit.destination != null or float(unit.get("hp",0.0)) <= 0.0: continue
+		var side := "red" if _enemies.has(unit.id) else "blue"
+		for cell: Vector2i in bunker_hp.keys():
+			if field.structure_sides.get(cell,"blue") != side or unit.position.distance_to(field.structure_position(cell)) > WORK_REACH: continue
+			bunker_hp[cell] = float(bunker_hp[cell])+BUNKER_REPAIR_HP_S*delta
+			if float(bunker_hp[cell]) >= BUNKER_HP: bunker_hp.erase(cell)
+			break
 
 
 # The cover a formation gets from where it stands, by name (Combat.COVER), or "".
@@ -5659,6 +5795,8 @@ func _combatant(id: String) -> Dictionary:
 	if rail.sections.has(id) and rail.sections[id].state == "operational" and rail.sections[id].station_id == "":
 		var sec: Dictionary = rail.sections[id]
 		return {"id":id,"position":Rail.section_center(sec),"hp":sec.hp,"max_hp":sec.max_hp,"structure":true,"kind":"rail_track","armor":0.0}
+	if id.begins_with("bunker:"):
+		return _bunker_target(id)
 	if rail.trains.has(id):
 		var tr: Dictionary = rail.trains[id]
 		return {"id":id,"position":tr.position,"hp":tr.hp,"max_hp":tr.max_hp,"kind":"armored_car","armor":0.5,"train":true,"side":tr.side}
@@ -5753,7 +5891,8 @@ func _theatre_combat(delta: float) -> void:
 			if is_same(blue_targets,_enemies):
 				blue_targets = _enemies.duplicate()
 			blue_targets[tid] = _combatant(tid)
-	if _enemies.is_empty() and _neutrals.is_empty() and _world_buildings.is_empty() and damage.is_empty() and is_same(blue_targets,_enemies):
+	if _enemies.is_empty() and _neutrals.is_empty() and _world_buildings.is_empty() and damage.is_empty() and is_same(blue_targets,_enemies) \
+			and not _units.values().any(func(u): return String(u.get("focus","")).begins_with("bunker:")):
 		return
 	var red_targets := _units.duplicate()
 	for id: String in _neutrals:
@@ -5772,7 +5911,7 @@ func _theatre_combat(delta: float) -> void:
 		_step_mine(enemy,"red",damage,blue_credit)
 		enemy.reload = maxf(0.0,enemy.reload-delta)
 		if burns_fuel(enemy) and not _moves_before_combat(enemy):
-			_burn_fuel(enemy,delta*(Fuel.FUEL_PER_MIN if enemy.destination != null else Fuel.FUEL_IDLE_PER_MIN)*float(enemy.get("fuel_scale",1.0)),true)
+			_burn_fuel(enemy,delta*_fuel_rate(enemy,enemy.destination != null),true)
 		if enemy.kind == "delivery_truck":
 			continue # Diplomacy drives red trucks.
 		if enemy.has("artillery"):
@@ -5798,7 +5937,13 @@ func _theatre_combat(delta: float) -> void:
 		if enemy.has("dps"):
 			reach = maxf(direct_reach(enemy) if can_primary else 0.0,float(enemy.get("secondary",{}).get("range",0.0)) if has_second else 0.0)
 		var skip_target: bool = holds_fire or reach <= 0.0 or (enemy.reload > 0.000001 and _moves_before_combat(enemy) and not enemy.get("pursues_reports",false))
-		var target := {} if skip_target else _nearest(enemy, red_targets, reach)
+		var target := {}
+		if not skip_target:
+			if _allows_auto_fire(enemy):
+				target = _nearest(enemy,red_targets,reach)
+			else:
+				target = _focus(enemy)
+				if not target.is_empty() and not _can_engage(enemy,target,reach): target = {}
 		if target.is_empty():
 			if enemy.get("garrison",false):
 				continue
@@ -5860,7 +6005,7 @@ func _theatre_combat(delta: float) -> void:
 			continue
 		var target := _focus(unit)
 		if target.is_empty() or not _can_engage(unit, target, reach):
-			target = _nearest(unit, blue_targets, reach)
+			target = _nearest(unit,blue_targets,reach) if _allows_auto_fire(unit) else {}
 		if target.is_empty():
 			continue
 		primary = direct_reach(unit,target.position)
@@ -5904,10 +6049,16 @@ func _theatre_combat(delta: float) -> void:
 		if rail.trains.has(id):
 			rail.damage_train(id,float(damage[id]))
 			continue
+		var cell: Variant = _bunker_cell(id)
+		if cell != null:
+			damage_bunker(cell,float(damage[id]))
+			continue
 		var victim := _combatant(id)
 		if victim.is_empty():
 			continue
+		victim["under_fire_until"] = combat_clock+Combat.ACTIVE_SHOOTER_SECONDS
 		victim.hp = maxf(0, victim.hp - float(damage[id]))
+		_spill_to_bunker(victim,float(damage[id]))
 		if victim.hp <= 0.0:
 			_award_kill_xp(victim,credit.get(id,""),blue_credit.get(id,false))
 			if _world_buildings.has(id):
@@ -5970,7 +6121,7 @@ func configure_basic_ammo(unit: Dictionary, side := "blue") -> void:
 			if String(weapon.get("kind","")) == "gun":
 				var rate := float(weapon.rate) if weapon.has("rate") else (1.0/maxf(0.001,float(weapon.get("interval",0.8))))
 				ammo_max["ammo_bullets"] = int(ammo_max.get("ammo_bullets",0))+maxi(1,roundi(120.0*rate))
-		unit["auto_resupply"] = false
+		unit["auto_resupply"] = unit.get("variant","") == "apache"
 	elif is_s300:
 		ammo_max["ammo_rockets"] = maxi(1,roundi(120.0*0.25)*maxi(1,int(unit.get("members",4))))
 		unit["auto_resupply"] = true
@@ -6055,6 +6206,7 @@ func set_auto_resupply(id: String, enabled: bool) -> String:
 	if not enabled:
 		unit.erase("ammo_resupply_target")
 		unit.erase("ammo_return_pos")
+		unit.erase("ammo_redeploy")
 	return ""
 
 func _unit_maker_kind(unit: Dictionary) -> String:
@@ -6095,6 +6247,8 @@ func _valid_reload_building(unit: Dictionary, b: Dictionary, side: String) -> bo
 	return kind == "ammo_cache" or kind == "logistics_center" or (maker != "" and kind == maker) or is_airstrip
 
 func _available_reload_ammo(building: Dictionary, unit: Dictionary, side: String, good: String) -> int:
+	if building.has("local_freight"):
+		return int(building.local_freight.get(good,0))
 	var total := maxi(0,Hauling.stored(building,good))
 	if String(building.get("kind","")) != "ammo_cache":
 		var bank = _bank(unit,side == "red")
@@ -6105,6 +6259,12 @@ func _available_reload_ammo(building: Dictionary, unit: Dictionary, side: String
 func _take_reload_ammo(building: Dictionary, unit: Dictionary, side: String, good: String, wanted: int) -> int:
 	if wanted <= 0:
 		return 0
+	if building.has("local_freight"):
+		var available := int(building.local_freight.get(good,0))
+		var taken := mini(wanted,available)
+		if taken > 0:
+			building.local_freight[good] = available-taken
+		return taken
 	var from_local := mini(wanted,maxi(0,Hauling.stored(building,good)))
 	if from_local > 0:
 		Hauling.add_store(building,good,-from_local)
@@ -6166,6 +6326,68 @@ func _clear_reload_fracs(unit: Dictionary) -> void:
 		unit.erase("ammo_reload_frac_"+good)
 	unit.erase("spare_reload_timer")
 
+func _depot_can_reload(unit: Dictionary, depot: Dictionary, side: String) -> bool:
+	for good: String in unit.basic_ammo_max:
+		if int(unit.basic_ammo.get(good,0)) < int(unit.basic_ammo_max[good]) and _available_reload_ammo(depot,unit,side,good) > 0:
+			return true
+	return false
+
+func _begin_ground_resupply(unit: Dictionary, depot: Dictionary, return_after := true) -> bool:
+	var origin: Vector2 = unit.position
+	if origin.distance_to(depot.position) <= AMMO_RELOAD_REACH:
+		unit.destination = null
+		unit.route = PackedVector2Array()
+	elif not _route_to_reach(unit,depot.position,AMMO_RELOAD_REACH*0.7):
+		return false
+	unit.erase("focus")
+	unit.erase("fire_mission")
+	unit.erase("suppress_at")
+	unit.erase("attack_move")
+	unit.erase("halt_s")
+	unit.erase("ammo_redeploy")
+	unit.erase("ammo_return_pos")
+	if return_after:
+		unit["ammo_return_pos"] = origin
+		if float(unit.get("gun_deployment",0.0)) > 0.0 and unit.destination != null:
+			unit["ammo_redeploy"] = true
+	unit["ammo_resupply_target"] = depot.id
+	return true
+
+func resupply_from_cache(id: String, cache: Dictionary) -> bool:
+	var unit: Dictionary = controlled_units().get(id,{})
+	return has_basic_ammo(unit) and not is_air(unit) and not descending(unit) \
+		and _valid_reload_building(unit,cache,controlled_side) and _depot_can_reload(unit,cache,controlled_side) \
+		and _begin_ground_resupply(unit,cache,false)
+
+func _step_air_auto_resupply(unit: Dictionary, side: String) -> void:
+	var target := String(unit.get("ammo_resupply_target",""))
+	if target != "":
+		var depot: Dictionary = _own_buildings(unit).get(target,{})
+		if _usable_factory(depot):
+			if unit.has("returning"): return
+			if unit.get("landed",false) and unit.position.distance_to(unit_pad(unit,depot)) <= LAND_REACH+0.5:
+				var rearm_seconds := float(ProductionData.SETTINGS.get("aircraft_rearm_seconds",AIR_REARM_SECONDS))
+				if float(unit.rearm) < rearm_seconds or _depot_can_reload(unit,depot,side): return
+				_assign_route(unit,unit.ammo_return_pos)
+		unit.erase("ammo_resupply_target")
+		unit.erase("ammo_return_pos")
+		return
+	if not unit.get("auto_resupply",false) or unit.get("landed",false) or unit.has("returning") or unit.has("boarding") or unit.has("paradrop"):
+		return
+	var special_empty: bool = unit.ammo_max.keys().any(func(good): return int(unit.ammo_max[good]) > 0 and int(unit.ammo.get(good,0)) <= 0)
+	if not out_of_ammo(unit) and not special_empty: return
+	var buildings := _own_buildings(unit)
+	var pads: Array = [buildings.get(landing_site(unit),{})] if needs_slot(unit) else buildings.values()
+	pads = pads.filter(func(b):
+		return _usable_factory(b) and (b.kind == unit.landing or b.kind == "airstrip" and needs_slot(unit)) \
+			and (special_empty or _depot_can_reload(unit,b,side)))
+	pads.sort_custom(func(a,b): return unit.position.distance_squared_to(unit_pad(unit,a)) < unit.position.distance_squared_to(unit_pad(unit,b)))
+	for pad: Dictionary in pads:
+		if return_to_base(unit.id,pad.id) == "":
+			unit["ammo_resupply_target"] = pad.id
+			unit["ammo_return_pos"] = unit.position
+			return
+
 func _step_basic_ammo(delta: float) -> void:
 	if delta <= 0.0:
 		return
@@ -6175,9 +6397,11 @@ func _step_basic_ammo(delta: float) -> void:
 		for unit: Dictionary in roster.values():
 			if not has_basic_ammo(unit) or float(unit.get("hp",0.0)) <= 0.0 or bool(unit.get("structure",false)):
 				continue
+			var aircraft := bool(unit.get("aircraft",false))
+			if aircraft: _step_air_auto_resupply(unit,side)
 			var resupply_id := String(unit.get("ammo_resupply_target",""))
 			var resupply_depot := {}
-			if resupply_id != "":
+			if resupply_id != "" and not aircraft:
 				for b: Dictionary in _side_buildings(side):
 					if b.id == resupply_id and _valid_reload_building(unit,b,side):
 						resupply_depot = b
@@ -6194,7 +6418,7 @@ func _step_basic_ammo(delta: float) -> void:
 						if not _route_to_reach(unit,resupply_depot.position,AMMO_RELOAD_REACH*0.7):
 							unit.erase("ammo_resupply_target")
 							unit.erase("ammo_return_pos")
-			var can_depot := unit.get("destination") == null and (not bool(unit.get("aircraft",false)) or bool(unit.get("landed",false)))
+			var can_depot := unit.get("destination") == null and (not aircraft or bool(unit.get("landed",false)))
 			var max_dict: Dictionary = unit.basic_ammo_max
 			var cur_dict: Dictionary = unit.basic_ammo
 			var needs_any := false
@@ -6211,7 +6435,12 @@ func _step_basic_ammo(delta: float) -> void:
 				and research.get(side,research.blue).has("vehicle_ammo_cache") and int(unit.get("spare_reloads",0)) < 1
 			var depot := {}
 			if can_depot and (needs_any or want_spare):
-				depot = _find_reload_depot(unit,side,AMMO_RELOAD_REACH,want_spare)
+				if aircraft and resupply_id != "":
+					depot = _own_buildings(unit).get(resupply_id,{})
+				elif not resupply_depot.is_empty() and unit.position.distance_to(resupply_depot.position) <= AMMO_RELOAD_REACH:
+					depot = resupply_depot if _depot_can_reload(unit,resupply_depot,side) else {}
+				else:
+					depot = _find_reload_depot(unit,side,AMMO_RELOAD_REACH,want_spare)
 			if not depot.is_empty():
 				unit.erase("field_reload_timer")
 				if needs_any:
@@ -6248,7 +6477,7 @@ func _step_basic_ammo(delta: float) -> void:
 						unit["spare_reload_timer"] = timer
 						unit["ammo_reloading"] = true
 						unit["ammo_reload_done"] = clampf(timer/half_reload,0.0,1.0)
-				if resupply_id != "":
+				if resupply_id != "" and not aircraft:
 					var still_needs := false
 					for good: String in max_dict:
 						if int(cur_dict.get(good,0)) < int(max_dict[good]):
@@ -6292,15 +6521,10 @@ func _step_basic_ammo(delta: float) -> void:
 				continue
 			unit.erase("field_reload_timer")
 			unit["ammo_reloading"] = false
-			if bool(unit.get("auto_resupply",false)) and not bool(unit.get("aircraft",false)) and out_of_ammo(unit) \
+			if bool(unit.get("auto_resupply",false)) and not aircraft and out_of_ammo(unit) \
 					and int(unit.get("spare_reloads",0)) <= 0 and not unit.has("ammo_resupply_target"):
 				var target_depot := _find_reload_depot(unit,side)
-				if not target_depot.is_empty() and unit.position.distance_to(target_depot.position) > AMMO_RELOAD_REACH*0.85:
-					unit["ammo_return_pos"] = unit.position
-					unit["ammo_resupply_target"] = target_depot.id
-					if not _route_to_reach(unit,target_depot.position,AMMO_RELOAD_REACH*0.7):
-						unit.erase("ammo_resupply_target")
-						unit.erase("ammo_return_pos")
+				if not target_depot.is_empty(): _begin_ground_resupply(unit,target_depot)
 
 func can_build_ammo_cache(unit: Dictionary) -> bool:
 	return not unit.is_empty() and float(unit.get("hp",0.0)) > 0.0 \

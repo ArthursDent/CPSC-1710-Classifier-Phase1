@@ -91,6 +91,27 @@ func _run() -> void:
 	game.altitude = 420
 	game._update_camera()
 	game._sync_units(0)
+	game.shortage_tab.button_pressed = true
+	await settle()
+	check(Rect2(Vector2.ZERO,root.get_visible_rect().size).encloses(game.side_tabs.get_global_rect())
+		and not game.side_tabs.get_global_rect().intersects(frame),"Side tabs and shortage panel fit above the minimap")
+	check(is_equal_approx(game.side_tabs.position.y,56.0),"The compact side tiles start near the top toolbar")
+	check(Rect2(Vector2.ZERO,root.get_visible_rect().size).encloses(game.shortage_panel.get_global_rect())
+		and not game.shortage_panel.get_global_rect().intersects(game.side_tabs.get_global_rect()),"The shortage details fit beside the tiles")
+	for tile: Button in game.side_tabs.get_children():
+		check(tile.get_node("Art").texture != null and tile.get_node("Title").text == tile.accessibility_name,"Side tile shows artwork under its small title")
+		check(tile.size.is_equal_approx(Vector2(96,76)),"Side tiles use the compact size")
+		inside(tile,tile.get_node("Art"),"Blender artwork fits its tile")
+		inside(tile,tile.get_node("Title"),"The complete tile title fits")
+	for tile: Button in [game.contact_tab,game.shortage_tab]:
+		var border: Color = tile.get_theme_stylebox("normal").border_color
+		check(border.r > border.g*2.0,"Contact and shortage tiles use red outside borders")
+	await snapshot("world-hud-side-tabs.png")
+	game.commander_label.text = "Ridge Pass · viewing Blue North\nOutpost held\nRed: Balanced"
+	game.HUDControls.refresh(game)
+	check(not game.hud.get_node("CommanderReadout").get_global_rect().intersects(game.side_tabs.get_global_rect()),"Scenario readout clears the higher side tiles")
+	game._refresh()
+	game.shortage_tab.button_pressed = false
 	await snapshot("world-hud-final-toolbar.png")
 	var dozer: String = game.player_bulldozers()[0]
 	mouse(game.screen_position(f._units[dozer].position),MOUSE_BUTTON_LEFT)

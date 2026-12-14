@@ -209,10 +209,10 @@ func world() -> void:
 	var shown: Array = panel.rows.keys().filter(func(id): return panel.rows[id].visible)
 	shown.sort()
 	check(panel.branches.get_tab_title(4) == "Artillery" and shown == ["artillery_range","gps_munition"],"Artillery tab lists only its two nodes: %s" % [shown])
-	check(not panel.rows.artillery_range.disabled and panel.rows.gps_munition.disabled and panel.rows.gps_munition.text.contains("From: Artillery Range Extension"),"Range Extension is selectable; GPS-Guided waits on it")
+	check(not panel.rows.artillery_range.disabled and panel.rows.gps_munition.disabled and panel.rows.gps_munition.tooltip_text.contains("Prerequisite: Artillery Range Extension"),"Range Extension is selectable; GPS-Guided waits on it")
 	panel.rows.artillery_range.pressed.emit()
 	panel.refresh()
-	check(f.research.blue.active == "artillery_range" and panel.rows.artillery_range.text.contains("ACTIVE"),"Artillery tab starts Range Extension")
+	check(f.research.blue.active == "artillery_range" and panel.progress_labels.artillery_range.text.contains("ACTIVE"),"Artillery tab starts Range Extension")
 	if "render" in OS.get_cmdline_user_args():
 		for i in 4: await process_frame
 		await RenderingServer.frame_post_draw

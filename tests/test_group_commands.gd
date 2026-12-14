@@ -27,7 +27,7 @@ func _run() -> void:
 	for id in [squad_a,squad_b,gun]: game.toggle_unit(id)
 	view.refresh()
 	check(view.mode() == "group","A mixed selection opens the simple group bar: %s" % view.mode())
-	check(view.order_buttons.keys() == ["move","attack","suppress","lay_guns","recover_guns"],"Move, Attack, Suppress and the gun orders: %s" % [view.order_buttons.keys()])
+	check(view.order_buttons.keys() == ["move","attack_move","attack","fire_at_will","suppress","lay_guns","recover_guns"],"Mixed direct-fire and artillery group shows movement, fire stance and gun orders: %s" % [view.order_buttons.keys()])
 	check(view.drone_buttons.has("isr_small") and view.drone_buttons.has("fpv_small") and not view.drone_buttons.isr_small.disabled,"A mixed selection keeps the drone launch cards: %s" % [view.drone_buttons.keys()])
 	view.launch_drone("isr","small")
 	check(f._units[squad_a].drones.has("isr") and f._units[squad_b].drones.has("isr"),"Launch UAV launches from every selected squad")

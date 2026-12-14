@@ -94,7 +94,8 @@ func _run() -> void:
 	drill = f.retro_drills[0]
 	var threw: Array = ids.filter(func(id): return f._units[id].has("smoke_used"))
 	check(threw == ids.filter(func(id): return drill.halves[1-drill.mover].has(id)) and f.shell_effects.size() == threw.size() and threw.size() == 2,"Each covering unit throws smoke")
-	check(f.shell_effects.all(func(e): return e.type == "smoke" and e.position.x > AT.x and e.position.x < hunter.position.x) and not f._visible.has(hunter.id),"The screens hide the pursuer")
+	check(f.shell_effects.all(func(e): return e.type == "smoke" and e.position.x > AT.x and e.position.x < hunter.position.x) and threw.all(func(id): return f._screened(f._units[id].position,hunter.position)),"Each screen hides the pursuer from its thrower")
+	check(f.shell_effects.all(func(e): return is_equal_approx(float(e.radius),Forces.SMOKE_RADIUS*0.25)),"Infantry smoke is a quarter of an artillery screen")
 	var squad: Dictionary = f._units[threw[0]]
 	f.submit_stop(squad.id)
 	var barracks: String = game.production_view.production.add_building("barracks",squad.position+Vector2(-150,0),true)
@@ -222,6 +223,19 @@ func _run() -> void:
 	check(f.retro_drills.size() == 1 and f.retro_drills[0].side == "red" and reds.all(func(id): return f._enemies[id].has("retro")),"Playing Red, the click starts a Red drill")
 	game.map_site_id = site
 	f.controlled_side = "blue"
+	# A commander's withdraw order smokes too (playtest 2026-12-14: Red never smoked to flee).
+	f.retro_drills.clear()
+	f.shell_effects.clear()
+	f._enemies.clear()
+	var fleeing: Array = []
+	for i in 2: fleeing.append(f.add_enemy_product("infantry",AT+Vector2(0,i*4)))
+	f._update_observations()
+	var red_orders = preload("res://campaign/commander/orders.gd").new()
+	red_orders.orders["O-001"] = {"id":"O-001","type":"withdraw","units":fleeing.duplicate(),"target":"home","point":null,"status":"accepted"}
+	red_orders.track(f,0.0)
+	check(f.shell_effects.size() == 2 and fleeing.all(func(id): return f._enemies[id].has("smoke_used")),"Red withdrawing under a commander's order throws smoke at the pursuer")
+	red_orders.track(f,0.1)
+	check(f.shell_effects.size() == 2,"Each unit throws its smoke once")
 	game.free()
 	current_scene = null
 	await process_frame

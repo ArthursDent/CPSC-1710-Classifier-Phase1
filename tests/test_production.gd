@@ -134,6 +134,26 @@ func _rules() -> void:
 	check(f.add_product("fpv_drone",at) == "" and f.add_product("nonsense",at) == "","Pending and unknown products do not spawn")
 	check(f._units.values().filter(func(u): return u.get("anti_armor",false)).size() == 1,"Anti-Armor Technical is flagged")
 	_ammo_facility_and_cache_rules()
+	_outpost_construction_rules()
+
+func _outpost_construction_rules() -> void:
+	var p := Production.new()
+	p.outpost = true
+	check(p.requirement_error("barracks").contains("Construction Center"),"Outpost Barracks require a local Construction Center")
+	check(p.requirement_error("construction_center") == "" and p.requirement_error("logistics_center") == ""
+		and p.requirement_error("ammo_cache") == "" and p.requirement_error("antiair_battery") == "",
+		"Outposts can build their first Construction Center, Logistics Center and defensive buildings")
+	p.research = preload("res://campaign/research.gd").new()
+	p.research.completed.airstrip = true
+	check(p.requirement_error("airstrip") == "","Airstrip unlock needs research but no outpost Construction Center")
+	var center := p.add_building("construction_center",Production.OUTPOST,false)
+	check(p.requirement_error("barracks") != "" and p.requirement_error("construction_center") != "",
+		"An unfinished local center blocks expansion and duplicate center placement")
+	p.buildings[center].build_remaining = 0.0
+	check(p.requirement_error("barracks") == "","Completing the center opens construction at its own outpost")
+	p.buildings[center].hp = 0.0
+	check(p.requirement_error("barracks") != "" and p.requirement_error("construction_center") == "",
+		"A destroyed center can be replaced and general construction is gated again")
 
 func _ammo_facility_and_cache_rules() -> void:
 	check(Data.BUILDINGS.basic_munitions_facility.cost == 150.0 and Data.BUILDINGS.basic_munitions_facility.seconds == 30.0

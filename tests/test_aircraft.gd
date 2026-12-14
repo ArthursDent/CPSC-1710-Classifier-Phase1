@@ -58,7 +58,7 @@ func _run() -> void:
 	check(Data.PRODUCTS.chinook.sheet.armor == "light armor" and Data.PRODUCTS.apache.sheet.armor == "medium armor" and Data.PRODUCTS.f18.sheet.armor == "unarmored","Aircraft armor")
 	check(Data.PRODUCTS.chinook.fuel_scale == 3.0 and Data.PRODUCTS.apache.fuel_scale == 5.0 and Data.PRODUCTS.f18.fuel_scale == 15.0,"Fuel multipliers")
 	var tech: float = Data.PRODUCTS.technical.sheet.movement[1]
-	check(is_equal_approx(Data.PRODUCTS.chinook.sheet.movement[1],tech*1.3) and is_equal_approx(Data.PRODUCTS.apache.sheet.movement[1],tech*1.5) and is_equal_approx(Data.PRODUCTS.f18.sheet.movement[1],tech*3.0),"Speeds are 1.3x / 1.5x / 3x a Technical (Chinook 30% faster, 2026-11-28)")
+	check(is_equal_approx(Data.PRODUCTS.chinook.sheet.movement[1],tech*1.3) and is_equal_approx(Data.PRODUCTS.apache.sheet.movement[1],tech*1.95) and is_equal_approx(Data.PRODUCTS.f18.sheet.movement[1],tech*3.0),"Speeds are 1.3x / 1.95x / 3x a Technical")
 	check(Data.PRODUCTS.apache.ammo.hellfire == 8 and Data.PRODUCTS.f18.ammo.bombs == 2,"Ammo loads")
 
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
@@ -132,7 +132,7 @@ func _run() -> void:
 		fly(forces,id,a.position)
 	var vehicle_rate: float = forces.Fuel.FUEL_PER_MIN*seconds
 	check(absf(rates.chinook/vehicle_rate-3.0) < 0.05 and absf(rates.apache/vehicle_rate-5.0) < 0.05 and absf(rates.f18/vehicle_rate-15.0) < 0.05,"Airborne Fuel burn is 3x / 5x / 15x a vehicle: %s" % rates)
-	check(absf(distances.apache/distances.chinook-105.0/91.0) < 0.01 and absf(distances.f18/distances.chinook-210.0/91.0) < 0.01,"Flown distance ratios 91 : 105 : 210: %s" % distances)
+	check(absf(distances.apache/distances.chinook-136.5/91.0) < 0.01 and absf(distances.f18/distances.chinook-210.0/91.0) < 0.01,"Flown distance ratios 91 : 136.5 : 210: %s" % distances)
 	var crossing: Dictionary = forces._units[chinook]
 	crossing.position = Vector2(100,300)
 	crossing.destination = null
@@ -215,6 +215,25 @@ func _run() -> void:
 	var restored: Dictionary = forces._units[apache]
 	check(restored.has("returning") and restored.ammo.hellfire == 1 and not restored.landed and is_equal_approx(restored.hp,40.0) and restored.fuel_scale == 5.0,"Save restores the mid-flight return, ammo and damage")
 	check(Save.VERSION >= 34,"Save version bumped")
+	var sortie := Vector2(315,195)
+	restored.position = sortie
+	fly(forces,apache,sortie)
+	restored.basic_ammo.ammo_bullets = 0
+	restored.ammo.hellfire = 0
+	production.buildings[helo]["stores"] = {"ammo_bullets":200}
+	game.select_unit(apache)
+	view.refresh()
+	check(view.drone_buttons.auto_resupply.text.contains("On"),"Apache exposes an enabled Auto-Resupply control")
+	view.drone_buttons.auto_resupply.pressed.emit()
+	fstep(forces,0.5)
+	check(not restored.has("ammo_resupply_target"),"Toggling Auto-Resupply off keeps the Apache on station")
+	view.drone_buttons.auto_resupply.pressed.emit()
+	fstep(forces,0.5)
+	check(restored.get("returning","") == helo and restored.get("ammo_return_pos") == sortie,"Dry Apache starts a resupply trip to the Helo Factory")
+	fstep(forces,45.0)
+	check(not restored.landed and not restored.has("ammo_resupply_target") and restored.position.distance_to(sortie) < 1.0
+		and restored.basic_ammo.ammo_bullets == restored.basic_ammo_max.ammo_bullets and restored.ammo.hellfire == restored.ammo_max.hellfire,
+		"Apache lands, reloads both weapons and flies back to its station")
 
 	# Bulldozer build tabs: Military / Economy / Defense show their own buildings; clicking a tab switches.
 	var dozer: String = forces.add_product("bulldozer",Vector2(250,330))
@@ -235,6 +254,12 @@ func _run() -> void:
 	check(view.build_category == "economy" and view.build_buttons.refinery.visible and view.work_buttons.road.visible and not view.build_buttons.helo_factory.visible,"Clicking Economy shows economy buildings and the road/pipeline works")
 	view.category_tabs.defense.pressed.emit()
 	check(shown.call() == ["antiair_battery","ammo_cache"] and not view.work_buttons.road.visible,"Defense tab shows the Anti-Air Battery and Ammo Cache: %s" % [shown.call()])
+	var key := InputEventKey.new() # Keys 1-3 pick the tabs while a Bulldozer is selected (playtest 2026-12-14).
+	key.pressed = true
+	for pair: Array in [[KEY_1,"military"],[KEY_2,"economy"],[KEY_3,"defense"]]:
+		key.keycode = pair[0]
+		game._unhandled_input(key)
+		check(view.build_category == pair[1] and view.category_tabs[pair[1]].button_pressed,"Key %s shows the %s tab" % [OS.get_keycode_string(pair[0]),pair[1]])
 	var listed := []
 	for category: String in view.BUILD_CATEGORIES: listed.append_array(view.BUILD_CATEGORIES[category])
 	check(view.BUILD_ORDER.all(func(k): return k in listed) and listed.has("road") and listed.has("pipeline"),"Every build card belongs to a category")

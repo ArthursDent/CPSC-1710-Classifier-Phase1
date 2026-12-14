@@ -52,12 +52,14 @@ func hit_share(cover: String) -> float:
 		forces.step(4)
 	elif cover == "Bunker":
 		check(forces.construct("bunker", POSITION), "place bunker around infantry")
+		# Only a squad on the 15 m pad occupies the bunker; the cell around it is not enough.
+		forces._units[id].position = forces.field.structure_position(forces.field.cell_at(POSITION))
 	forces._update_cover()
 	var target: Dictionary = forces._units[id]
 	check(forces.cover_of(target) == ("" if cover == "Open" else cover), "active cover " + cover)
 	forces.raid()
 	var raider: Dictionary = forces._enemies["E-01"]
-	raider.position = POSITION+Vector2(20, 0)
+	raider.position = target.position+Vector2(20, 0) # Same range in every cover case.
 	var hits := 0
 	var fired := 0
 	while fired < ROUNDS:

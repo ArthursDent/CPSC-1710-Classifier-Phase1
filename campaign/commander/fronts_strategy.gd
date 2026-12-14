@@ -18,6 +18,7 @@ const EXTRAS := {"technical":0.5,"anti_armor":0.25,"bmp2":0.5,"bradley":0.5,"abr
 const EXTRA_PLAN := ["basic_munitions_facility","artillery_factory","uav_factory","embassy","iron_mine","steel_mill","helo_factory","air_factory"]
 const PARADROP_AFTER := 60.0 # A loaded C-130 drops into the neutral area this far into the match.
 const CAPS := {"chinook":2,"breacher":1} # At most this many of each are bought.
+const AIR_DEFENCE := {"ew_vehicle":1,"s300":2} # Bought once aircraft or UAVs are seen.
 const SPARE := 200.0 # Extra factories and vehicle levels come only from gold left over above this.
 
 func _plan() -> Array:
@@ -27,7 +28,8 @@ func _plan() -> Array:
 	if _fuel_needed and not plan.has("embassy"): plan.append("embassy")
 	if personality.get("jets",false): plan.append("air_factory")
 	if personality.get("siege",false): plan.append("artillery_factory")
-	if personality.get("raid",false): plan.append("uav_factory")
+	# Balanced builds a UAV Factory too (playtest 2026-12-14): without one it never had attack UAVs or Drone Infantry.
+	if personality.get("raid",false) or personality.get("uav",false): plan.append("uav_factory")
 	return plan
 
 func _base_missing(observation: Dictionary) -> bool:
@@ -110,17 +112,19 @@ func _trade(observation: Dictionary, budget: Array, notes: Array) -> Array:
 
 func _builds(observation: Dictionary, actions: Dictionary, budget: Array, notes: Array) -> Array:
 	var out := []
-	if _air_threat:
-		var count: int = observation.own.units.filter(func(u): return u.product == "s300").size()
-		for building: Dictionary in observation.own.economy.buildings:
-			count += building.queue.filter(func(q): return q.product == "s300").size()
-		if count < 2:
+	if _air_threat: # Two S300s and one EW vehicle against aircraft and UAVs (EW added, playtest 2026-12-14).
+		for product: String in AIR_DEFENCE:
+			var count: int = observation.own.units.filter(func(u): return u.product == product).size()
+			for building: Dictionary in observation.own.economy.buildings:
+				count += building.queue.filter(func(q): return q.product == product).size()
+			if count >= AIR_DEFENCE[product]: continue
 			for entry: Dictionary in actions.orders:
 				if entry.type != "build_unit": continue
 				for item: Dictionary in entry.products:
-					if item.product == "s300" and budget[0] >= item.cost.gold:
-						out.append({"type":"build_unit","product":"s300"})
+					if item.product == product and budget[0] >= item.cost.gold and count < AIR_DEFENCE[product]:
+						out.append({"type":"build_unit","product":product})
 						budget[0] -= item.cost.gold
+						count += 1
 	out.append_array(super(observation,actions,budget,notes))
 	return _limit_builds(out,observation)
 
@@ -148,7 +152,8 @@ func _limit_builds(planned: Array, observation: Dictionary) -> Array:
 	return out
 
 func decide(observation: Dictionary, actions: Dictionary, context: Dictionary) -> Dictionary:
-	_air_threat = _air_threat or observation.reports.any(func(r): return r.id in observation.contacts and (r.get("aircraft",false) or r.get("uav",false)))
+	_air_threat = _air_threat or float(observation.get("air_seen_at",-1.0)) >= 0.0 \
+		or observation.reports.any(func(r): return r.id in observation.contacts and (r.get("aircraft",false) or r.get("uav",false)))
 	_fuel_needed = int(observation.own.economy.stockpiles.get("fuel",0)) < 40 and observation.own.units.any(func(u): return u.get("aircraft",false))
 	# Copies only what this strategy changes in place; the rest of the observation is read-only here.
 	var seen := observation.duplicate()
@@ -164,7 +169,52 @@ func decide(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 			if order.type == "attack_objective": order["route"] = "north" if seen.objectives[0].position.y < 720.0 else "south"
 	_support(seen,actions,result.orders)
 	_breach(seen,result.orders)
+	_search_woods(seen,result.orders)
 	return result
+
+# Drone hunting (playtest 2026-12-14): a fresh sighting of an enemy UAV with no enemy ground unit seen near it sends
+# the two nearest free rifle companies to sweep the woodline it most likely flew from: the woods nearest the
+# UAV, within a small UAV's reach of it, leaning toward the enemy. One sweep per UAV sighting.
+const HUNT_AGE := 15.0 # Seconds: only fresh UAV sightings start a sweep.
+const HUNT_REACH := 300.0 # Map units: a small UAV's range from its operator.
+const HUNT_SQUADS := 2
+var _hunted := {} # UAV report id -> true once a sweep went after it (not saved: a reload may sweep once more).
+
+func _search_woods(observation: Dictionary, out: Array) -> void:
+	var busy := {}
+	for order: Dictionary in out:
+		for id: String in order.get("units",[]): busy[id] = true
+	for report: Dictionary in observation.reports:
+		if not report.get("uav",false) or _hunted.has(report.id) or float(report.get("age",INF)) > HUNT_AGE: continue
+		if observation.reports.any(func(r): return not r.get("uav",false) and not r.get("aircraft",false) and r.get("type","") == "unit" \
+				and float(r.get("age",INF)) <= HUNT_AGE and r.position.distance_to(report.position) <= HUNT_REACH): continue
+		var point: Variant = _woods_near(report.position,observation.objectives[0].position if not observation.objectives.is_empty() else report.position)
+		if point == null: continue
+		var squads: Array = observation.own.units.filter(func(u): return u.kind == "rifle" and u.role == "combat" and not busy.has(u.id) \
+			and not u.get("has_drone",false) and float(u.hp) > float(u.max_hp)*0.5)
+		if squads.is_empty(): return
+		squads.sort_custom(func(a,b): return a.position.distance_to(point) < b.position.distance_to(point))
+		var ids: Array = squads.slice(0,HUNT_SQUADS).map(func(u): return u.id)
+		out.append({"type":"attack_objective","units":ids,"target":"point:%.1f,%.1f" % [point.x,point.y],"route":"woods"})
+		_hunted[report.id] = true
+		return
+
+# The Woods point nearest `at` within HUNT_REACH, ties going toward `enemy`; null if none.
+static func _woods_near(at: Vector2, enemy: Vector2) -> Variant:
+	const Field = preload("res://campaign/battlefield.gd")
+	var best: Variant = null
+	var score := INF
+	var toward := at.direction_to(enemy)
+	for ring in range(1,7):
+		var radius := HUNT_REACH*float(ring)/6.0
+		for step in 16:
+			var point := at+Vector2.from_angle(TAU*step/16.0)*radius
+			if Field.terrain_at(point) != "Woods": continue
+			var candidate := radius-0.3*radius*toward.dot(at.direction_to(point))
+			if candidate < score:
+				score = candidate
+				best = point
+	return best
 
 func _defenders(at: Vector2, observation: Dictionary) -> float:
 	var strength := 0.0
@@ -191,8 +241,10 @@ func _waves(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 	var result := super(seen,actions,context)
 	personality.attack_at = threshold
 	if not result.orders.any(func(o): return o.type == "upgrade_vehicle_factory"):
+		# Under an air threat the factory climbs to the S300's level without the usual spare-gold margin.
+		var reserve := 0.0 if _air_threat and not seen.own.units.any(func(u): return u.product == "s300") else 2.0*SPARE
 		for factory: Dictionary in seen.own.economy.get("vehicle_factories",[]):
-			if factory.upgrade_error != "" or gold_left < float(factory.upgrade_cost)+2.0*SPARE: continue
+			if factory.upgrade_error != "" or gold_left < float(factory.upgrade_cost)+reserve: continue
 			result.orders.append({"type":"upgrade_vehicle_factory","factory":factory.id})
 			break
 	return result

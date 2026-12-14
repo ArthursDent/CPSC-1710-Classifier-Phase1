@@ -26,6 +26,7 @@ func _run() -> void:
 	vehicle_scout_rules()
 	drone_research_rules()
 	click_attack_strike()
+	outpost_drone_stock()
 	var f := Forces.new()
 	f.theatre = true
 	var at := Vector2(300,262)
@@ -48,8 +49,8 @@ func _run() -> void:
 	check(f.launch_drone(squad,"isr") == "" and f.launch_drone(squad,"fpv") == "" and f.launch_error(squad,"isr").contains("already up"),"A second drone of either type is refused")
 	check(f.launch_drone(squad,"nonsense") == "","Unknown drone types are refused")
 
-	# The squad holds position while drones are up.
-	check(not f.submit_move(squad,base+Vector2(30,0)) and f._units[squad].destination == null,"The squad cannot move while its drones are up")
+	# The squad holds position while drones are up (a Move recalls them first; checked below).
+	check(f.held_by_drones(f._units[squad]),"The squad is held while its drones are up")
 
 	# The drone is controllable: send the ISR drone out, and the sight it carries reveals an enemy.
 	var far: Vector2 = base+Vector2(240,0)
@@ -71,14 +72,14 @@ func _run() -> void:
 	var again: String = f._units[squad].drones.get("fpv","")
 	if again != "":
 		f.recall_drone(again)
-	check(not f.submit_move(squad,base+Vector2(30,0)),"Still held while the ISR drone is out")
-	f.recall_drone(isr)
+	# A Move recalls the squad's drones (playtest 2026-12-14); it waits for them, then sets off.
+	check(f.submit_move(squad,base+Vector2(30,0)) and f._units[isr].mode == "returning","A Move recalls the ISR drone")
+	check(not f.submit_move(isr,far) and f._units[isr].mode == "returning","A box-selected drone keeps returning to its moving squad")
+	f.step(0.25)
+	check(f._units[squad].position == base,"Still held while the ISR drone flies home")
 	run(f,30.0)
-	if f._units[squad].drones.has("fpv"):
-		f.recall_drone(f._units[squad].drones.fpv)
-		run(f,30.0)
 	check(f._units[squad].drones.is_empty() and not f._units.has(isr),"Drones land back at the squad")
-	check(f.submit_move(squad,base+Vector2(30,0)),"The squad can move again once its drones are home")
+	check(f._units[squad].position.distance_to(base+Vector2(30,0)) < 2.0,"The squad then makes its move")
 
 	# Flight time: a drone left alone returns by itself and lands.
 	run(f,5.0)
@@ -132,6 +133,35 @@ func _run() -> void:
 		print("PASS: Drone Infantry launch, hold, one ISR and one explosive drone, strike and landing")
 	quit(1 if failures > 0 else 0)
 
+func outpost_drone_stock() -> void:
+	var f := Forces.new()
+	var bank := Economy.new()
+	bank.stockpiles.uas_small_attack = 9
+	bank.stockpiles.uas_small_isr = 9
+	f.drone_economy = bank
+	var outpost := Production.new()
+	outpost.outpost = true
+	f.site_productions["blue_north"] = outpost
+	f.site_economies["blue_north"] = bank
+	var at := Vector2(300,262)
+	var id := f.add_product("drone_infantry",at)
+	var squad: Dictionary = f._units[id]
+	squad["home_site_id"] = "blue_north"
+	var depot: Dictionary = outpost.buildings[outpost.add_building("logistics_center",at+Vector2(20,0),true)]
+	depot["home_site_id"] = "blue_north"
+	f.set_world_buildings(outpost.buildings)
+	check(f.drone_stock_count(squad,"uas_small_attack") == 0 and f.launch_drone(id,"fpv") == "",
+		"Forward Drone Infantry cannot launch from shared faction UAV stock")
+	depot.local_freight = {"uas_small_attack":1,"uas_small_isr":1}
+	check(f.launch_drone(id,"fpv") != "" and f.launch_drone(id,"isr") != "",
+		"Forward Drone Infantry launches from the local Logistics Center")
+	check(depot.local_freight == {"uas_small_attack":0,"uas_small_isr":0} and bank.stockpiles.uas_small_attack == 9 and bank.stockpiles.uas_small_isr == 9,
+		"Launching at the outpost consumes only local UAV inventory")
+	f.recall_drone(squad.drones.isr)
+	run(f,1.0)
+	check(depot.local_freight.uas_small_isr == 1 and bank.stockpiles.uas_small_isr == 9,
+		"Recovered UAVs replenish the outpost stock instead of the faction stockpile")
+
 # A player attack order on a Drone Infantry squad stops it, launches its attack drone and sends that at the target.
 # A launch updates sight for the new drone only; with nothing moved, that must match a full refresh.
 func launch_sight_matches_refresh() -> void:
@@ -177,6 +207,22 @@ func click_attack_strike() -> void:
 	check(fpv != "" and f._units[fpv].get("target","") == "G","The attack drone launches and goes for the target")
 	check(f.drone_strike(squad,"G") and f._units[squad].drones.fpv == fpv,"A second order retasks the drone already up")
 	check(not f.drone_strike(squad,"nothing"),"An unseen target is refused")
+	# Standing attack (playtest 2026-12-14): while its ISR drone sees the target, the next FPV follows the last.
+	f._enemies.G.hp = 1.0e6
+	f._enemies.G.max_hp = 1.0e6
+	var isr := f.launch_drone(squad,"isr")
+	f._units[isr].position = f._enemies.G.position
+	var launched := {fpv:true}
+	for i in 160:
+		f.step(0.25)
+		var up: String = f._units[squad].drones.get("fpv","")
+		if up != "": launched[up] = true
+	check(launched.size() >= 3 and f._units[squad].get("fpv_attack","") == "G","FPVs keep launching at the target while the ISR drone watches it (%d)" % launched.size())
+	f.recall_drone(isr)
+	for i in 120: f.step(0.25)
+	check(not f._units[squad].drones.has("fpv"),"No new FPV once the ISR drone is down")
+	f.submit_stop(squad)
+	check(not f._units[squad].has("fpv_attack"),"Stop ends the standing attack")
 
 func vehicle_scout_rules() -> void:
 	var Research = preload("res://campaign/research.gd")

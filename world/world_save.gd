@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 154 # Camera yaw orbit and Unit View state; no migration.
+const VERSION := 158 # Fire stance and automatic resupply orders. v157 added bunker health and work ownership.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces
@@ -47,6 +47,7 @@ static func snapshot(game) -> Dictionary:
 		"bridge_cells": forces.field.bridge_cells.duplicate(true),
 		"rail": forces.rail.export_state(),
 		"hostile_buildings": forces.hostile_buildings.duplicate(true),
+		"bunker_hp": forces.bunker_hp.duplicate(true),
 		"next_number": forces._next_number,
 		"raiding": forces.raiding,
 		"raid_status": forces.raid_status,
@@ -78,15 +79,26 @@ static func restore(game, data: Variant) -> String:
 		if research_error != "": return research_error
 	var scenario_error: String = game.scenario_error(data.get("scenario"))
 	if scenario_error != "": return scenario_error
-	for key: String in ["units","enemies","neutrals","remembered","structures","structure_positions","structure_sides","wall_axes","piece_poses","shell_effects","rounds","combat_clock","combat_rng","work_sites","road_cells","bridge_cells","rail","hostile_buildings","next_number","economy","production","diplomacy","mining","fuel","camera","player_kills","capture_points"]:
+	for key: String in ["units","enemies","neutrals","remembered","structures","structure_positions","structure_sides","wall_axes","piece_poses","shell_effects","rounds","combat_clock","combat_rng","work_sites","road_cells","bridge_cells","rail","hostile_buildings","bunker_hp","next_number","economy","production","diplomacy","mining","fuel","camera","player_kills","capture_points"]:
 		if not data.has(key):
 			return "Save is missing %s" % key
 	if not data.capture_points is Array:
 		return "Save has invalid capture_points"
+	# Nested values read below, checked here so a bad save is refused before anything changes.
+	if not data.camera is Dictionary or not data.camera.has_all(["focus","altitude"]):
+		return "Save has invalid camera"
+	if not data.fuel is Dictionary or not data.fuel.has("empty"):
+		return "Save has invalid fuel"
+	if not saved_commander.is_empty() and not saved_commander.has("settings"):
+		return "Save has invalid commander state"
+	if saved_commander.has("duel") and not (saved_commander.get("provider_state") is Dictionary and saved_commander.provider_state.has("port") \
+			and saved_commander.duel is Dictionary and saved_commander.duel.get("provider") is Dictionary and saved_commander.duel.provider.has("port")):
+		return "Save has invalid duel state"
 	var paired: bool = MapStart.paired(str(data.scenario.get("template","")))
 	if paired:
 		var sites_error: String = Registry.error(data.get("sites"),str(data.scenario.site).get_slice("_",0),str(data.scenario.get("template","")))
 		if sites_error != "": return sites_error
+		if not data.sites.get("fuel") is Dictionary: return "Save is missing site fuel"
 	game.restore_scenario(data.scenario)
 	if paired: game.registry.activate(game,data.sites.active)
 	if "commander" in game:
@@ -137,6 +149,7 @@ static func restore(game, data: Variant) -> String:
 	forces.works_revision += 1
 	forces.rail.import_state(data.rail)
 	forces.hostile_buildings = data.hostile_buildings.duplicate(true)
+	forces.bunker_hp = data.bunker_hp.duplicate(true)
 	forces._next_number = data.next_number
 	forces.raiding = data.get("raiding",false)
 	forces.raid_status = data.get("raid_status","Ready")

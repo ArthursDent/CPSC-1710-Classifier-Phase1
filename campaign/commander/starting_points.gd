@@ -374,6 +374,7 @@ static func _apply_combined_arms_side(controller, side: String, game) -> void:
 			var cell := Field.work_key("bunker",at)
 			if not forces.field.structures.has(cell):
 				forces.field.structures[cell] = "bunker"
+				forces.field.structure_sides[cell] = side
 				forces.field.structure_positions[cell] = at
 		# Two-row minefield belt in front of the trench, owned by this side.
 		for row: int in 2:

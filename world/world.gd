@@ -74,6 +74,10 @@ const SUPPRESSION_MARKER_MIN := 1.0
 const SUPPRESSION_MARKER_HEIGHT := 9.0
 const SUPPRESSION_COLOR := Color("#ff9a3c")
 const DRONE_HEIGHT := 40.0 # Metres a drone model flies above the ground.
+const FIXED_WING_HEIGHT := 150.0 # C-130 and F/A-18 fly well above helicopters and drones (playtest 2026-12-14).
+
+func flight_height(unit: Dictionary) -> float:
+	return FIXED_WING_HEIGHT if unit.get("variant","") in ["c130","f18"] else DRONE_HEIGHT
 const MEMBERS := {"rifle":12, "technical":4, "armored_car":4, "large_drone":1, "105mm":4, "M777":4}
 # Buildings the outpost starts with, already operational.
 # Economy design (user, 2026-11-14): the game starts with a Construction Center, a Bulldozer, one Infantry squad and 500g.
@@ -166,6 +170,15 @@ var stale_symbols := {} # id -> Label3D at the last observed position
 const EWReports = preload("res://world/ew_reports.gd")
 const ContactAlert = preload("res://world/contact_alert.gd")
 var contact_alert := ContactAlert.new()
+var side_tabs := VBoxContainer.new()
+var contact_tab := Button.new()
+var shortage_tab := Button.new()
+var shortage_panel := PanelContainer.new()
+var shortage_text := Label.new()
+var last_contact_unit := ""
+const SIDE_TILE_SIZE := Vector2(96,76)
+const SIDE_TILE_TOP := 56.0
+const SIDE_TILE_GAP := 4
 var ew_view
 var projectiles := ProjectileVisuals.new()
 var show_projectiles := true # Off only to compare combat with and without effects.
@@ -210,6 +223,8 @@ var pending_order := "" # "move", "attack", "suppress" or "capture": the next le
 var deposit_labels := {} # deposit id -> Label3D
 const ORDER_KEYS := {KEY_M:"move", KEY_T:"attack", KEY_F:"suppress", KEY_C:"capture", KEY_G:"call_fire", KEY_B:"breach", KEY_P:"search", KEY_V:"fall_back"} # A and S pan the camera.
 const ORDER_HINTS := {"move":"Move: left-click ground","fall_back":"Fall Back: left-click a rally point; half the group covers while the other half moves","attack":"Attack: left-click an observed enemy",
+	"attack_move":"Attack Move: left-click ground. Direct-fire units stop to fight, then resume moving.",
+	"fire_at_will":"Toggle automatic engagement of visible targets in range.",
 	"suppress":"Suppress: left-click a point to fire on, seen or not","breach":"Breach: left-click a river, trench or minefield · R turns the bridge","capture":"Capture: left-click a capture point or gold deposit (infantry only)",
 	"call_fire":"Call for Fire: left-click an enemy your infantry can see; artillery must finish Lay Guns; artillery for infantry, jets for armor, both for mixed groups within 100 m",
 	"freight_pickup":"Pick up: left-click a friendly Logistics Center, Rail Station, producer or Embassy",
@@ -258,13 +273,26 @@ func player_units() -> Dictionary:
 func player_snapshot() -> Array:
 	return player_units().values().duplicate(true)
 
-# The active site's units: its builders and Miners work only for its own economy.
+# At an outpost, a visiting Bulldozer can use its build deck without changing its permanent home.
+func _build_site_of(unit: Dictionary) -> String:
+	var site := String(unit.get("home_site_id",""))
+	if registry == null or not unit.get("builder",false): return site
+	var nearest := INF
+	for outpost: String in registry.outposts:
+		if not registry.records.has(outpost) or not registry.holds(outpost) or not Map.in_territory(outpost,unit.position): continue
+		var distance: float = unit.position.distance_squared_to(Map.site_anchor(outpost))
+		if distance < nearest:
+			site = outpost
+			nearest = distance
+	return site
+
+# The active site's units include Bulldozers working at a held forward outpost.
 func site_units() -> Dictionary:
 	var units := player_units()
 	if registry == null: return units
 	var own := {}
 	for id: String in units:
-		if units[id].get("home_site_id","") == registry.active: own[id] = units[id]
+		if _build_site_of(units[id]) == registry.active: own[id] = units[id]
 	return own
 
 func all_buildings() -> Dictionary:
@@ -278,13 +306,12 @@ func production_for(building_id: String):
 		if site != "": return registry.records[site].production
 	return production_view.production
 
-# Orders are paid and credited by the selection's permanent home: the lead unit's home site, or the
-# selected building's site. Where the camera is does not matter.
+# Selection opens the owning site's economy. Visiting Bulldozers use the held outpost's build deck.
 func follow_selection() -> void:
 	if registry == null: return
-	var site: String = player_units().get(selected_id,{}).get("home_site_id","")
+	var site := _build_site_of(player_units().get(selected_id,{}))
 	if selected_id == "": site = registry.owner_of(production_view.selected)
-	if registry.records.has(site) and site != registry.active:
+	if registry.records.has(site) and registry.holds(site) and site != registry.active:
 		registry.activate(self,site) # First: cancelling a placement refreshes, which comes back here.
 		production_view.cancel_placing()
 
@@ -906,6 +933,7 @@ func _left_text(deposit: Dictionary) -> String:
 func _build_hud() -> void:
 	add_child(hud)
 	hud.add_child(contact_alert)
+	_build_side_tabs()
 	var bar := Panel.new()
 	bar.theme = SteelTheme.build()
 	bar.position = Vector2.ZERO
@@ -1941,6 +1969,23 @@ func _interpolate_views(t := Engine.get_physics_interpolation_fraction()) -> voi
 			if group_from != group_to or view.group.position != group_to:
 				view.group.position = group_from.lerp(group_to,t)
 				view.symbol.position = view.slerp_from.lerp(view.slerp_to,t)
+	_sync_health_bars()
+
+# A bar over each drawn unit (not buildings), at its tag's eased position; drawn units only, so the map view stays clean.
+var health_bars: MultiMeshInstance3D
+func _sync_health_bars() -> void:
+	if health_bars == null:
+		health_bars = preload("res://world/health_bars.gd").new()
+		add_child(health_bars)
+	var points := PackedVector3Array()
+	var health := PackedFloat32Array()
+	for roster: Dictionary in [unit_nodes,enemy_nodes,neutral_nodes]:
+		for view: Dictionary in roster.values():
+			var unit: Dictionary = view.get("unit",{})
+			if view.has("structure") or unit.is_empty() or not view.group.visible: continue
+			points.append(view.symbol.position)
+			health.append(clampf(float(unit.get("hp",0.0))/maxf(float(unit.get("max_hp",1.0)),0.001),0.0,1.0))
+	health_bars.sync(points,health)
 
 # True while a settled building, still vehicle or landed aircraft needs no pose work this sync.
 func _still(view: Dictionary, unit: Dictionary, delta: float) -> bool:
@@ -2004,7 +2049,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 	var lift := 0.0
 	var spread := 1.0 # Canopies are ~4 formation slots wide: the stick opens out in the air and closes up in the last seconds.
 	if under_canopy:
-		lift = DRONE_HEIGHT*clampf(float(unit.descent_remaining)/float(ProductionView.Data.SETTINGS.get("paradrop_descent_seconds",15.0)),0.0,1.0)
+		lift = FIXED_WING_HEIGHT*clampf(float(unit.descent_remaining)/float(ProductionView.Data.SETTINGS.get("paradrop_descent_seconds",15.0)),0.0,1.0)
 		spread = 1.0+3.5*clampf((float(unit.descent_remaining)-0.5)/3.0,0.0,1.0)
 		view["landing"] = 1.6
 	elif float(view.get("landing",0.0)) > 0.0:
@@ -2171,12 +2216,12 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			visual.animate(delta,true)
 			if unit.get("fiber",false): visual.trail(ground(unit.launch_origin,1.5))
 		elif visual is AircraftVisual:
-			if flying: member.position.y += DRONE_HEIGHT
+			if flying: member.position.y += flight_height(unit)
 			visual.set_upgrades(forces.technology(unit,"jet_payload"),forces.technology(unit,"jet_survivability"),forces.technology(unit,"helicopter_ew"))
 			if unit.get("variant","") == "chinook": visual.set_sling(_sling_variant(unit),flying)
 			visual.animate(delta,flying)
 	view["yawed"] = true
-	view.ring.position.y = DRONE_HEIGHT if flying else 0.15
+	view.ring.position.y = flight_height(unit) if flying else 0.15
 	var meter := float(unit.get("suppression",0.0))
 	var marker: Label3D = view.get("suppression")
 	if marker != null:
@@ -2561,6 +2606,8 @@ func _sync_units(delta: float) -> void:
 		fog.sync(_fog_sources())
 	_sync_revealers = null
 	projectiles.size_scale = clampf(altitude/80.0,1.0,16.0)
+	projectiles.airborne_lift = DRONE_HEIGHT
+	projectiles.fixed_wing_lift = FIXED_WING_HEIGHT
 	projectiles.round_budget = clampi(roundi(1200.0/maxf(altitude,1.0)),2,12) # Fewer tracers per volley as the camera rises.
 	if show_projectiles:
 		projectiles.update(forces.shots,func(shot): return (delta <= 0.0 or _shot_on_screen(shot)) and (spectator_mode or (shot.get("observed",false) if (shot.has("impact") or shot.has("anti_air")) else shot.side == "blue" or forces._visible.has(shot.id))),
@@ -2579,7 +2626,7 @@ func _shot_on_screen(shot: Dictionary) -> bool:
 	for key: String in ["from","to"]:
 		if shot.has(key):
 			located = true
-			if not _off_screen(ground(shot[key],1.0)):
+			if not _off_screen(ground(shot[key],projectiles.shot_lift(shot,key == "from"))):
 				return true
 	return not located
 
@@ -2726,7 +2773,7 @@ func recall_control_group(number: int) -> bool:
 func box_select(rect: Rect2, additive := false) -> Array[String]:
 	var chosen: Array[String] = []
 	for unit: Dictionary in player_snapshot():
-		var world3 := _unit_ground(unit.position,DRONE_HEIGHT if unit.kind == "large_drone" else 0.0)
+		var world3 := _unit_ground(unit.position,flight_height(unit) if unit.kind == "large_drone" else 0.0)
 		if not camera.is_position_behind(world3) and rect.has_point(camera.unproject_position(world3)):
 			chosen.append(unit.id)
 	if additive:
@@ -2767,12 +2814,22 @@ func pick_unit(screen: Vector2) -> String:
 func pick_enemy(screen: Vector2) -> String:
 	return _pick(screen,forces.visible_targets().filter(func(t): return t.get("owner","") != "blue"))
 
+# An enemy bunker under the cursor (its 15 m pad), as a "bunker:x,y" target id, else "".
+func pick_enemy_bunker(screen: Vector2) -> String:
+	var at: Variant = screen_to_theatre(screen)
+	if at == null: return ""
+	for cell: Vector2i in forces.field.structures:
+		if forces.field.structures[cell] == "bunker" and forces.field.structure_position(cell).distance_to(at) <= 7.5/World.METRES_PER_UNIT \
+				and forces.bunker_hostile(cell,player_side()):
+			return Forces.bunker_id(cell)
+	return ""
+
 func _pick(screen: Vector2, roster: Array) -> String:
 	var best := ""
 	var best_distance := INF
 	for unit: Dictionary in roster:
 		# UAVs can be picked at their airborne model or their ground underlay.
-		for lift: float in ([0.0,DRONE_HEIGHT] if unit.kind == "large_drone" else [0.0]):
+		for lift: float in ([0.0,flight_height(unit)] if unit.kind == "large_drone" else [0.0]):
 			var world3 := _unit_ground(unit.position,lift)
 			if camera.is_position_behind(world3):
 				continue
@@ -3072,6 +3129,124 @@ func _check_contacts(delta: float) -> void:
 	if spectator_mode or minimap == null: return
 	if contact_alert.check(minimap.visible_enemy_positions(),delta) and notice_time <= 0.0: _notify("Enemy contact") # Never over another message; the flash always shows.
 
+func _build_side_tabs() -> void:
+	side_tabs.name = "SideTabs"
+	side_tabs.theme = SteelTheme.build()
+	hud.add_child(side_tabs)
+	side_tabs.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	side_tabs.offset_left = -SIDE_TILE_SIZE.x-12.0
+	side_tabs.offset_right = -12.0
+	side_tabs.offset_top = SIDE_TILE_TOP
+	side_tabs.offset_bottom = SIDE_TILE_TOP
+	side_tabs.add_theme_constant_override("separation",SIDE_TILE_GAP)
+	side_tabs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var research_tab := Button.new()
+	research_tab.name = "Research"
+	_build_side_tile(research_tab,"Research",preload("res://assets/ui/side_tiles/research.png"))
+	research_tab.pressed.connect(func(): production_view.open_research())
+	contact_tab.name = "TroopsInContact"
+	_build_side_tile(contact_tab,"Troops in contact",preload("res://assets/ui/side_tiles/contact.png"),true)
+	contact_tab.pressed.connect(_jump_to_contact)
+	shortage_tab.name = "ShortageAlerts"
+	_build_side_tile(shortage_tab,"Shortage",preload("res://assets/ui/side_tiles/shortage.png"),true)
+	shortage_tab.toggle_mode = true
+	shortage_tab.toggled.connect(func(open): shortage_panel.visible = open)
+	shortage_panel.theme = side_tabs.theme
+	hud.add_child(shortage_panel)
+	shortage_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	shortage_panel.offset_right = -SIDE_TILE_SIZE.x-18.0
+	shortage_panel.offset_left = shortage_panel.offset_right-190.0
+	shortage_panel.offset_top = side_tabs.offset_top + 2.0*(SIDE_TILE_SIZE.y+SIDE_TILE_GAP)
+	shortage_panel.offset_bottom = shortage_panel.offset_top
+	shortage_text.custom_minimum_size.x = 146.0
+	shortage_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	shortage_text.add_theme_font_size_override("font_size",12)
+	shortage_panel.add_child(shortage_text)
+	shortage_panel.hide()
+
+func _build_side_tile(button: Button, title: String, texture: Texture2D, alert := false) -> void:
+	button.custom_minimum_size = SIDE_TILE_SIZE
+	button.focus_mode = Control.FOCUS_NONE
+	button.accessibility_name = title
+	side_tabs.add_child(button)
+	for state: String in ["normal","hover","pressed","disabled"]:
+		var border := Color("#bd4a4d") if alert else Color("#647984")
+		if state in ["hover","pressed"]: border = border.lightened(0.26)
+		var frame := StyleBoxFlat.new()
+		frame.bg_color = Color("#171e25") if state == "normal" else Color("#263139")
+		frame.border_color = border
+		frame.set_border_width_all(2)
+		button.add_theme_stylebox_override(state,frame)
+	var art := TextureRect.new()
+	art.name = "Art"
+	art.texture = texture
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(art)
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	art.offset_left = 4.0
+	art.offset_right = -4.0
+	art.offset_top = 18.0
+	art.offset_bottom = -4.0
+	var caption := Label.new()
+	caption.name = "Title"
+	caption.text = title
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.add_theme_font_size_override("font_size",11)
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(caption)
+	caption.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	caption.offset_top = 3.0
+
+func _troops_in_contact() -> Array:
+	var clock: float = forces.combat_clock
+	return player_units().values().filter(func(unit):
+		return float(unit.hp) > 0.0 and not unit.get("structure",false) and (
+			float(unit.get("active_fire_until",-INF)) > clock or float(unit.get("under_fire_until",-INF)) > clock
+			or not unit.get("suppression_sources",[]).is_empty()))
+
+func _jump_to_contact() -> void:
+	var contacts := _troops_in_contact()
+	if contacts.is_empty(): return
+	var ids := contacts.map(func(unit): return unit.id)
+	var unit: Dictionary = contacts[(ids.find(last_contact_unit)+1)%contacts.size()]
+	last_contact_unit = unit.id
+	var site := String(unit.get("home_site_id",""))
+	if registry != null and registry.records.has(site) and registry.holds(site):
+		registry.activate(self,site)
+	if unit_view_id != "": exit_unit_view(false)
+	production_view.cancel_placing()
+	cancel_order()
+	production_view.selected = ""
+	select_unit(unit.id)
+	focus = World.to_metres(unit.position)
+	_update_camera()
+	_sync_units(0.0)
+
+func _sync_side_tabs() -> void:
+	side_tabs.visible = not spectator_mode
+	if spectator_mode:
+		shortage_panel.hide()
+		shortage_tab.set_pressed_no_signal(false)
+		return
+	var contacts := _troops_in_contact().size()
+	contact_tab.tooltip_text = "No troops in contact" if contacts == 0 else "%d unit(s) in contact. Click to jump to the next unit." % contacts
+	contact_tab.disabled = contacts == 0
+	var shortages := PackedStringArray()
+	if site_out_of_fuel(): shortages.append("Fuel exhausted")
+	var low_ammo := 0
+	var low_uas := 0
+	for unit: Dictionary in player_units().values():
+		if float(unit.hp) <= 0.0: continue
+		if forces.low_ammo(unit): low_ammo += 1
+		if unit.get("variant","") == "drone_infantry" and forces.drone_stock_count(unit,"uas_small_attack") <= 0:
+			low_uas += 1
+	if low_ammo > 0: shortages.append("%d low on ammunition" % low_ammo)
+	if low_uas > 0: shortages.append("%d Drone Infantry lack FPV stock" % low_uas)
+	shortage_tab.tooltip_text = "No active shortages" if shortages.is_empty() else "%d active shortage types" % shortages.size()
+	shortage_text.text = "No active shortages" if shortages.is_empty() else "\n".join(shortages)
+
 func _notify(message: String) -> void:
 	notice = message
 	notice_time = 6.0
@@ -3344,6 +3519,7 @@ func _print_balance() -> void:
 		print("  not in the game yet: ",line)
 
 func _refresh() -> void:
+	_sync_side_tabs()
 	follow_selection()
 	commander_label.text = "Map development scenario: one active site · %s / %s" % [map_site_id.replace("_"," ").capitalize(),map_template] if Map.enabled else ""
 	if registry != null:
@@ -3446,7 +3622,7 @@ func _refresh() -> void:
 			selection += "  ·  capturing deposit %s %d%%" % [unit.capture,roundi(deposit.get("capture",0.0)/Mining.CAPTURE_SECONDS*100.0)]
 		if unit.get("cargo_truck",false):
 			var freight: Dictionary = unit.get("freight",{})
-			var cars: float = Forces.Rail.freight_boxcars(freight)
+			var cars: float = Forces.Rail.freight_boxcars(freight,true)
 			selection += "  ·  cargo %.2f/%.0f cars (%s)" % [cars,Forces.Rail.cargo_truck_boxcars(),Forces.Rail.freight_summary(freight)]
 			if unit.has("freight_order"):
 				var fo: Dictionary = unit.freight_order
@@ -3644,7 +3820,8 @@ func _result_text(result: String) -> String:
 func fronts_result() -> String:
 	if map_template == "ridge_pass" and registry != null:
 		var alive: bool = registry.records["blue_hub"].production.buildings.values().any(func(b): return b.kind == "construction_center" and b.hp > 0.0)
-		var enemy_alive: bool = forces._enemies.values().any(func(b): return b.get("structure",false) and b.kind == "construction_center" and b.hp > 0.0)
+		var enemy_alive: bool = forces._enemies.values().any(func(b):
+			return b.get("structure",false) and b.kind == "construction_center" and b.get("home_site_id","") == "red_hub" and b.hp > 0.0)
 		return "defeat" if not alive else ("victory" if not enemy_alive else "")
 	return OutpostCapture.result(registry.outposts,player_side()) if registry != null and not registry.outposts.is_empty() else ""
 
@@ -3765,6 +3942,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					pass
 				elif selected_id != "" and freight_at_screen(event.position):
 					pass
+				elif selected_id != "" and resupply_at_screen(event.position):
+					pass
 				elif selected_id != "" and board_train_at_screen(event.position):
 					pass
 				elif selected_id == "" and production_view.train_selected() and train_at_screen(event.position):
@@ -3789,7 +3968,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE:
 		dragging = false
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode <= KEY_9:
-		if event.ctrl_pressed:
+		var tabs: Array = production_view.category_tabs.values()
+		if not event.ctrl_pressed and event.keycode <= KEY_3 and not tabs.is_empty() and is_instance_valid(tabs[0]) and tabs[0].is_visible_in_tree():
+			production_view.set_build_category(ProductionView.BUILD_CATEGORIES.keys()[event.keycode-KEY_1]) # Bulldozer: 1-3 pick the build tab.
+		elif event.ctrl_pressed:
 			set_control_group(event.keycode-KEY_0)
 		else:
 			recall_control_group(event.keycode-KEY_0)
@@ -3896,6 +4078,19 @@ func begin_order(kind: String) -> bool:
 		production_view.refresh()
 		return true
 	var units := selected_units()
+	if kind == "fire_at_will":
+		var shooters := units.filter(func(id): return forces.can_set_fire_at_will(player_units()[id]))
+		if shooters.is_empty(): return false
+		var enabled := not shooters.all(func(id):
+			var unit: Dictionary = player_units()[id]
+			return unit.get("fire_at_will",true) and not unit.get("disengage",false))
+		for id: String in shooters:
+			var unit: Dictionary = player_units()[id]
+			unit["fire_at_will"] = enabled
+			if enabled and not unit.has("retro"): unit.erase("disengage")
+		_notify("Fire at Will %s" % ("on" if enabled else "off"))
+		production_view.refresh()
+		return true
 	if kind in ["lay_guns","recover_guns"]:
 		production_view.cancel_placing()
 		targeting_smoke = false
@@ -3990,6 +4185,9 @@ func carry_out_order(screen: Vector2) -> bool:
 				_sync_units(0.0)
 		"move":
 			done = order_to_screen(screen)
+		"attack_move":
+			var target: Variant = screen_to_theatre(screen)
+			if target != null: done = order_to_point(target,Vector2.ZERO,false,true)
 		"attack":
 			if pick_enemy(screen) == "":
 				_notify("Click an observed enemy to attack")
@@ -4103,6 +4301,9 @@ func freight_at_screen(screen: Vector2, forced_action := "") -> bool:
 		return false
 	var tid: String = rail_view.pick_train(screen)
 	var ep: Dictionary = forces.freight_endpoint("train:" + tid) if tid != "" else {}
+	var cache: Dictionary = forces.ammo_cache_at(point)
+	if not cache.is_empty() and forced_action != "pickup":
+		ep = forces.freight_endpoint("building:"+cache.id)
 	# A producer, Embassy or UAV Factory under the click: an empty truck picks up what waits there.
 	if ep.is_empty() and forced_action != "deliver" and trucks.any(func(id): return Forces.Rail.clean_freight(player_units()[id].get("freight",{})).is_empty()):
 		ep = forces.pickup_building_at(point)
@@ -4117,8 +4318,9 @@ func freight_at_screen(screen: Vector2, forced_action := "") -> bool:
 	for id: String in trucks:
 		var u: Dictionary = player_units()[id]
 		var action := forced_action if forced_action != "" else ("deliver" if not Forces.Rail.clean_freight(u.get("freight",{})).is_empty() else "pickup")
-		if ep.kind == "building" and action == "deliver":
+		if ep.kind == "building" and action == "deliver" and cache.is_empty():
 			continue # A loaded truck in a mixed selection keeps its cargo: factories take no deliveries by hand.
+		if not cache.is_empty() and ep.id == "building:"+cache.id and action == "pickup": continue
 		var err: String = forces.order_freight_deliver(id,ep.id) if action == "deliver" else forces.order_freight_pickup(id,ep.id,[] if ep.kind == "building" else manifest)
 		if err == "":
 			sent += 1
@@ -4291,8 +4493,23 @@ func unload_selected(passenger_id := "") -> void:
 	_sync_units(0.0)
 
 # Right-click on an observed target: every selected armed unit makes it its target.
+func resupply_at_screen(screen: Vector2) -> bool:
+	var point: Variant = screen_to_theatre(screen)
+	if point == null: return false
+	var cache: Dictionary = forces.ammo_cache_at(point)
+	if cache.is_empty(): return false
+	var ammo_units := selected_units().filter(func(id): return forces.has_basic_ammo(player_units()[id]) and not Forces.is_air(player_units()[id]))
+	if ammo_units.is_empty(): return false
+	var count := 0
+	for id: String in ammo_units:
+		if forces.resupply_from_cache(id,cache): count += 1
+	_notify("%d unit(s) resupplying from Ammo Cache" % count if count > 0 else "No matching ammunition needed or available at this Ammo Cache")
+	_sync_units(0.0)
+	return true
+
 func attack_at_screen(screen: Vector2) -> bool:
 	var enemy := pick_enemy(screen)
+	if enemy == "": enemy = pick_enemy_bunker(screen)
 	var units := selected_units()
 	if units.is_empty() or enemy == "":
 		return false
@@ -4547,7 +4764,7 @@ func order_to_screen(screen: Vector2, facing := Vector2.ZERO, queue := false) ->
 	return order_to_point(target,facing,queue)
 
 # The same move order to a theatre point (also used by a right-click on the minimap).
-func order_to_point(target: Vector2, facing := Vector2.ZERO, queue := false) -> bool:
+func order_to_point(target: Vector2, facing := Vector2.ZERO, queue := false, attack_move := false) -> bool:
 	var units := selected_units()
 	if units.is_empty():
 		return false
@@ -4576,17 +4793,17 @@ func order_to_point(target: Vector2, facing := Vector2.ZERO, queue := false) -> 
 			plan = {"side":Formations.flank_side(shape),"flankers":units.filter(func(id): return halves[units.find(id)]),"point":target,"waypoints":{},"go":false}
 		forces.set_group_script(units,Formations.SCRIPTS.get(shape,""),plan)
 		if Formations.SCRIPTS.has(shape): _notify("%s script active" % Formations.NAMES[shape])
-	var moved := _place_group(units,target,facing,shape,occupant,cell,queue)
+	var moved := _place_group(units,target,facing,shape,occupant,cell,queue,attack_move)
 	if moved == 0:
 		_notify("No route to that point")
 		return false
-	_notify("%s moving" % (units[0] if units.size() == 1 else "%d units" % moved))
+	_notify("Attack move ordered" if attack_move else "%s moving" % (units[0] if units.size() == 1 else "%d units" % moved))
 	_sync_units(0.0)
 	return true
 
 # Sends each unit to its slot around `target` (a grid when `facing` is zero, else the formation `shape` turned to
 # `facing`). Returns how many accepted the order.
-func _place_group(units: Array, target: Vector2, facing: Vector2, shape: String, occupant: String, cell: Vector2i, queue := false) -> int:
+func _place_group(units: Array, target: Vector2, facing: Vector2, shape: String, occupant: String, cell: Vector2i, queue := false, attack_move := false) -> int:
 	var columns := ceili(sqrt(units.size()))
 	var moved := 0
 	var offsets: Array[Vector2] = []
@@ -4623,6 +4840,7 @@ func _place_group(units: Array, target: Vector2, facing: Vector2, shape: String,
 			if forces.submit_waypoint(units[i],target+slot) or forces.submit_waypoint(units[i],target):
 				moved += 1
 		elif forces.submit_move_facing(units[i],target+slot,facing) or forces.submit_move_facing(units[i],target,facing):
+			if attack_move and forces.can_attack_move(mover): mover["attack_move"] = true
 			if cohort_id > 0 and units[i] != occupant:
 				var early := Vector2.INF
 				if not mover.is_empty() and travel_dist > GROUP_SPACING * 2.0 and absf((mover.position - start_center).dot(right_dir) - slot.dot(right_dir)) > GROUP_SPACING * 0.4:

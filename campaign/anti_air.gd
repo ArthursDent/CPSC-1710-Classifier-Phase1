@@ -96,6 +96,7 @@ static func step(delta: float, forces) -> void:
 				if shooter.get("focus","") == target.id:
 					best = target
 					break
+				if not shooter.get("fire_at_will",true): continue
 				var size := 3 if target.get("aircraft",false) else Data.UAV_SIZES.find(target.get("drone_size","small")) # Manned aircraft rank above Large UAVs.
 				if size < best_size or (size == best_size and distance >= nearest): continue
 				best = target

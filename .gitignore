@@ -49,3 +49,6 @@ __pycache__/
 /assets/third_party/polyhaven_trees/*/*.bin
 /assets/third_party/polyhaven_trees/*/*_1k.gltf
 /assets/third_party/polyhaven_trees/*/*_1k.gltf.import
+
+# Untracked local exports (app data, PDFs).
+/output/

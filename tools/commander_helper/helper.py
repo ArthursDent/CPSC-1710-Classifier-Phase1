@@ -322,7 +322,7 @@ class OpenRouter:
         # Bytes overestimate text tokens; include schema/envelope overhead and
         # a 2x completion allowance. Cache writes use the higher quoted rate.
         return ((size + 4096) * Decimal(prices["input_bound"]) +
-                2 * self.limits.get("max_tokens", 4096) * Decimal(prices["completion"]) +
+                2 * self.limits.get("max_tokens", MAX_TOKENS) * Decimal(prices["completion"]) +
                 Decimal(prices.get("request", "0"))) * Decimal("1.25")
 
     def ask(self, system, user):

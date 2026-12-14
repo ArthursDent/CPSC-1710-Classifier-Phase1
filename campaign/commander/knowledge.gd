@@ -8,6 +8,7 @@ extends RefCounted
 var side := "red"
 var reports := {} # id -> {"id","kind","type" (unit|building),"position","last_seen","hp_fraction"}
 var visible := {} # ids seen at the latest update
+var air_seen_at := -1.0 # Last time an enemy aircraft or UAV was seen; an FPV's report is dropped a second after impact.
 
 func observers(forces) -> Array:
 	return forces._enemies.values() if side == "red" else forces._units.values()+forces._world_buildings.values()
@@ -41,6 +42,7 @@ func update(forces, time: float) -> Array[String]:
 		if not reports.has(subject.id):
 			first.append(subject.id)
 		visible[subject.id] = true
+		if subject.get("aircraft",false) or subject.get("drone_role","") != "": air_seen_at = time
 		reports[subject.id] = {"id":subject.id,"kind":subject.kind,"type":entry[1],"position":subject.position,
 			"last_seen":time,"hp_fraction":float(subject.hp)/maxf(float(subject.max_hp),0.001),
 			"product":subject.get("variant",""),"aircraft":subject.get("aircraft",false),"uav":subject.get("drone_role","") != "","miner":subject.get("miner",false),
@@ -60,4 +62,4 @@ func update(forces, time: float) -> Array[String]:
 	return first
 
 func export_state() -> Dictionary:
-	return {"reports":reports.duplicate(true),"visible":visible.keys()}
+	return {"reports":reports.duplicate(true),"visible":visible.keys(),"air_seen_at":air_seen_at}

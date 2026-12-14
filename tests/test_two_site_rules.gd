@@ -96,6 +96,7 @@ func ridge_pass_case() -> void:
 	check(absf(flank_distances[0]-flank_distances[1]) < 1.0,"Both flanks have equal hub-to-objective travel distances")
 	check(info.outpost_hills.size() == 2,"Both outposts have a northern hill")
 	check(info.hills_m.size() >= 17 and info.woods_m.size() >= 14,"Ridge Pass has additional rolling hills and woodland patches")
+	ridge_pass_cover_case(info,pad_height)
 	var west_yard: Dictionary = definition.placement.map_edit_20261126.export_hubs[0]
 	check(Map.point([west_yard.extent_m[0],1750]).x < 15.0,"Blue Export Hub clearing is at the far west map edge")
 	for hill: Dictionary in info.outpost_hills:
@@ -111,6 +112,31 @@ func ridge_pass_case() -> void:
 	Map.configure(false)
 	check(not Map.enabled and not Map.ridge_pass and World.BOUNDS == Rect2(0,-540,960,1620) and Field.BOUNDS.size == Vector2(960,540),"Disabling Ridge Pass restores legacy map bounds and identity")
 	check(Landforms.hill_strength(Vector2(210,170)) > 0.9,"Disabling Ridge Pass restores legacy hills")
+
+func ridge_pass_cover_case(info: Dictionary, pad_height: float) -> void:
+	var folds: Array = info.hills_m.filter(func(h): return h.has("flank_m"))
+	check(folds.size() == 20,"Ten V2 footprints are mirrored to the other side")
+	for i in range(0,folds.size()-1,2):
+		var west: Array = folds[i].center_m
+		var east: Array = folds[i+1].center_m
+		var crest := Map.height_at(Map.point(west)*Map.METRES_PER_UNIT)
+		check(east == [2830-west[0],west[1]] and absf(crest-Map.height_at(Map.point(east)*Map.METRES_PER_UNIT)) < 0.01
+			and crest > pad_height+6.0,"Both cover crests rise at the marked positions: %s and %s" % [west,east])
+	for x in range(58,401,10):
+		var at := Map.point([x,1185])*Map.METRES_PER_UNIT
+		if Map.height_at(at) <= pad_height+7.0:
+			check(false,"Northern approach stays raised up to the original ridge")
+			break
+	check(absf(Map.height_at(Map.point([466,2060])*Map.METRES_PER_UNIT)-pad_height-10.0) < 0.25,
+		"The cover hill over the original grade rises 10 m")
+	for at in [[300,2185],[545,2270],[650,2250],[2180,2250],[2285,2270],[2530,2185]]:
+		var point := Map.point(at)
+		check(absf(Map.height_at(point*Map.METRES_PER_UNIT)-pad_height) < 0.05 and World.passable(point,"technical"),
+			"Southern bypass is flat and vehicle accessible at %s" % [at])
+	for index in [12,32,34,36,38,40,44,46,48,52]:
+		var expected: Array = info.woods_m[index].map(func(p): return [2830-p[0],p[1]])
+		expected.reverse()
+		check(info.woods_m[index+1] == expected,"Reshaped grove %d is mirrored" % (index+1))
 
 func ridge_route_legal(start: Vector2, target: Vector2, route: PackedVector2Array, kind: String) -> bool:
 	if route.is_empty() or route[route.size()-1].distance_to(target)*Map.METRES_PER_UNIT > 0.1: return false

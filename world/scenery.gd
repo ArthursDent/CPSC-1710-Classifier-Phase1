@@ -5,6 +5,7 @@ extends RefCounted
 # the ground cover is split into chunks with a short visibility range so only nearby tufts draw.
 # Rock footprints are exported to the battlefield router; foliage remains render-only.
 const World = preload("res://shared/world.gd")
+const Map = preload("res://shared/two_site_map.gd")
 const Landforms = preload("res://shared/landforms.gd")
 const TreeBuilder = preload("res://world/tree_builder.gd")
 const Assets = preload("res://world/scenery_assets.gd")
@@ -25,6 +26,11 @@ const GRASS_SHADER := "res://world/grass.gdshader"
 const GRASS_SIZES := [2.6,1.9]
 const GRASS_PER_CANDIDATE := 3 # Tufts per open-ground candidate (density).
 const GRASS_CARDS := 12
+const FIELD_GRASSES := [
+	{"name":"MeadowGrass","sprigs":[0,2,7],"height":0.65,"width":1.6,"spread":0.85,"lean":0.5,"dry":0.0,"cool":0.0},
+	{"name":"BlueFescue","sprigs":[3,6,8],"height":0.55,"width":2.0,"spread":0.56,"lean":0.65,"dry":0.0,"cool":0.85},
+	{"name":"Bunchgrass","sprigs":[1,4,5],"height":1.12,"width":1.05,"spread":0.40,"lean":0.38,"dry":0.85,"cool":0.0},
+]
 # Where each sprig's root sits across its atlas cell (0..1), cells in reading order.
 const SPRIG_ROOT := [0.53,0.52,0.49,0.72,0.52,0.52,0.50,0.51,0.49]
 static var _grass_material: ShaderMaterial
@@ -199,7 +205,7 @@ static func rock_footprints(parent: Node) -> Array[Rect2]:
 
 # A clump of crossed photo-sprig cards, one unit tall with its roots at the origin. Variants differ in
 # which sprigs it holds and how they fan out.
-static func grass_tuft(variant: int) -> ArrayMesh:
+static func grass_tuft(variant: int, species := {}) -> ArrayMesh:
 	if _grass_material == null:
 		_grass_material = ShaderMaterial.new()
 		_grass_material.shader = load(GRASS_SHADER)
@@ -208,28 +214,78 @@ static func grass_tuft(variant: int) -> ArrayMesh:
 	rng.seed = 7000+variant
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sprigs: Array = species.get("sprigs",[0,1,2,3,4,5,6,7,8])
+	var spread: float = species.get("spread",0.45)
+	var lean: float = species.get("lean",0.12)
 	for card in GRASS_CARDS:
-		var cell := rng.randi()%9
+		var cell: int = sprigs[rng.randi()%sprigs.size()]
 		var u0 := float(cell%3)/3.0
 		var v0 := float(cell/3)/3.0
 		var root: float = SPRIG_ROOT[cell]
-		var height := rng.randf_range(0.8,1.2)
-		var width := height*rng.randf_range(1.0,1.3)
+		var height := rng.randf_range(0.8,1.2)*float(species.get("height",1.0))
+		var width := height*rng.randf_range(1.0,1.3)*float(species.get("width",1.0))
 		var yaw := (float(card)/GRASS_CARDS)*PI+rng.randf_range(-0.25,0.25)
-		var offset := Vector3(rng.randf_range(-0.45,0.45),0,rng.randf_range(-0.45,0.45))
-		var basis := Basis.from_euler(Vector3(rng.randf_range(-0.12,0.12),yaw,rng.randf_range(-0.12,0.12)))
+		var offset := Vector3(rng.randf_range(-spread,spread),0,rng.randf_range(-spread,spread))
+		var basis := Basis.from_euler(Vector3(rng.randf_range(-lean,lean),yaw,rng.randf_range(-lean,lean)))
 		var left := -width*root
 		var right := width*(1.0-root)
 		var corners := [Vector3(left,0,0),Vector3(right,0,0),Vector3(right,height,0),Vector3(left,height,0)]
 		var uvs := [Vector2(u0,v0+1.0/3.0),Vector2(u0+1.0/3.0,v0+1.0/3.0),Vector2(u0+1.0/3.0,v0),Vector2(u0,v0)]
 		for k: int in [0,1,2,0,2,3]:
-			tool.set_color(Color(corners[k].y/height,0,0))
+			tool.set_color(Color(corners[k].y/height,species.get("dry",0.0),species.get("cool",0.0)))
 			tool.set_uv(uvs[k])
 			tool.add_vertex(offset+basis*corners[k])
 	tool.index() # Reuse the two shared corners of each grass card.
 	var mesh := tool.commit()
 	mesh.surface_set_material(0,_grass_material)
 	return mesh
+
+# Patchy meadow and hillside grasses. Short visibility keeps these batches out of the strategic view.
+static func theatre_grass(parent: Node3D, height_at: Callable) -> int:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1996
+	var patches := FastNoiseLite.new()
+	patches.seed = 1996
+	patches.frequency = 0.019
+	var meshes: Array[ArrayMesh] = []
+	for i in FIELD_GRASSES.size():
+		meshes.append(grass_tuft(i,FIELD_GRASSES[i]))
+	var end := World.to_metres(World.BOUNDS.end)
+	var start := World.to_metres(World.BOUNDS.position)
+	var total := 0
+	const CHUNK := 200
+	const SPACING := 14
+	for cy in range(int(start.y),ceili(end.y),CHUNK):
+		for cx in range(int(start.x),ceili(end.x),CHUNK):
+			var buckets := [[],[],[]]
+			for y in range(cy,mini(cy+CHUNK,ceili(end.y)),SPACING):
+				for x in range(cx,mini(cx+CHUNK,ceili(end.x)),SPACING):
+					var metre := Vector2(x+rng.randf()*SPACING,y+rng.randf()*SPACING)
+					var at_map := World.from_metres(metre)
+					var ground := Map.terrain_at(at_map)
+					if ground not in ["Open","Hills","Woods"]: continue
+					var woods := ground == "Woods"
+					var hill := ground == "Hills" or (woods and Map.on_hill(at_map))
+					var patch := patches.get_noise_2dv(metre)
+					var density := 0.72 if hill else 0.28
+					if woods: density *= 0.30
+					if rng.randf() > density+patch*0.45: continue
+					var pick := 0
+					if hill: pick = 1 if patch < -0.06 else 2
+					elif patch < -0.16: pick = 1
+					elif patch > 0.28: pick = 2
+					for tuft in (3 if hill else 2):
+						var at := metre if tuft == 0 else metre+Vector2.from_angle(rng.randf()*TAU)*rng.randf_range(1.0,2.8)
+						var size := rng.randf_range(0.75,1.55)
+						var basis := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*size)
+						buckets[pick].append(Transform3D(basis,Vector3(at.x,height_at.call(at),at.y)))
+			for i in meshes.size():
+				if buckets[i].is_empty(): continue
+				var name := "%s_%d_%d" % [FIELD_GRASSES[i].name,cx,cy]
+				var node := layer(parent,name,meshes[i],buckets[i],320.0)
+				node.visibility_range_end_margin = 40.0
+				total += buckets[i].size()
+	return total
 
 # Grass tufts and bushes on open ground, in chunks that only draw near the camera.
 static func ground_cover(parent: Node3D, height_at: Callable, rng: RandomNumberGenerator, authored := true) -> int:

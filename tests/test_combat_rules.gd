@@ -275,6 +275,7 @@ func _trench_and_suppression() -> void:
 	f.combat_rng.seed = 99991
 	var bunker_cell := Field.cell_at(open)
 	f.field.structures[bunker_cell] = "bunker"
+	f.bunker_hp[bunker_cell] = 1.0e9 # 200 strikes would otherwise wear the bunker away through occupant spill damage.
 	var op_id := f.add_product("drone_infantry", open + Vector2(0, 40))
 	var bunker_enemy: Dictionary = f._enemies[f.add_enemy_product("infantry", Field.center_of(bunker_cell))]
 	bunker_enemy.hp = 1.0e6

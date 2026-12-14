@@ -214,6 +214,17 @@ func _test_basic_ammo_reload_and_resupply() -> void:
 	check(inf3.basic_ammo.ammo_bullets == 850 and Hauling.stored(b_cache, "ammo_bullets") == 0 and econ.stockpiles.ammo_bullets == 300,
 		"Ammo Cache reload uses only local store (bullets=%d stock=%d)" % [inf3.basic_ammo.ammo_bullets, econ.stockpiles.ammo_bullets])
 
+	# The mortar can refill from a specifically selected cache without using faction shells.
+	var mortar_id := f.add_product("mortar_60",b_cache.position+Vector2(24,0))
+	var mortar: Dictionary = f._units[mortar_id]
+	mortar.basic_ammo.ammo_shells = 0
+	b_cache.stores.ammo_shells = 8
+	econ.stockpiles.ammo_shells = 20
+	check(f.resupply_from_cache(mortar_id,b_cache),"An empty mortar can order a refill at a stocked Ammo Cache")
+	_step_theatre(f,6.5)
+	check(mortar.basic_ammo.ammo_shells == 8 and b_cache.stores.ammo_shells == 0 and econ.stockpiles.ammo_shells == 20,
+		"The mortar reload takes local shells from the selected Ammo Cache")
+
 	# vehicle_ammo_cache research: grants spare_reloads = 1 to existing & new vehicles, refills in the field.
 	var brad_id := f.add_product("bradley", p + Vector2(0, 90))
 	var brad: Dictionary = f._units[brad_id]

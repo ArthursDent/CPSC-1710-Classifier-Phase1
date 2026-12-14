@@ -135,20 +135,26 @@ static func boxcar_capacity(good: String) -> float:
 		"ammo_rockets": return maxf(0.01, float(Data.SETTINGS.get("boxcar_ammo_rockets", 20.0)))
 	return 0.0
 
-static func freight_boxcars(freight: Dictionary) -> float:
+static func truck_boxcar_capacity(good: String) -> float:
+	if good in Data.AMMO_GOODS:
+		return maxf(1.0,float(Data.SETTINGS["truck_"+good]))/cargo_truck_boxcars()
+	return boxcar_capacity(good)
+
+static func freight_boxcars(freight: Dictionary, truck := false) -> float:
 	var total := 0.0
 	for good: String in CARGO_GOODS:
 		var qty := int(freight.get(good, 0))
 		if qty > 0:
-			total += float(qty) / boxcar_capacity(good)
+			total += float(qty) / (truck_boxcar_capacity(good) if truck else boxcar_capacity(good))
 	return total
 
 static func max_addable(freight: Dictionary, good: String, max_boxcars: float = -1.0) -> int:
-	var cap := boxcar_capacity(good)
+	var truck := max_boxcars < 0.0
+	var cap := truck_boxcar_capacity(good) if truck else boxcar_capacity(good)
 	if cap <= 0.0:
 		return 0
-	var limit := cargo_truck_boxcars() if max_boxcars < 0.0 else max_boxcars
-	var free := limit - freight_boxcars(freight)
+	var limit := cargo_truck_boxcars() if truck else max_boxcars
+	var free := limit - freight_boxcars(freight,truck)
 	if free <= -CARGO_EPS:
 		return 0
 	return maxi(0, floori((free + CARGO_EPS) * cap))

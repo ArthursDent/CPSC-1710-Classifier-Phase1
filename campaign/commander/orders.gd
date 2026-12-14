@@ -985,6 +985,7 @@ func track(forces, time: float) -> void:
 		if alive.is_empty():
 			_end(id,"interrupted","units lost",time)
 			continue
+		if order.type == "withdraw" and forces.has_method("cover_withdrawal"): forces.cover_withdrawal(alive,faction)
 		if order.type == "flank":
 			var opponents: Dictionary = forces._units if faction == "red" else forces._enemies
 			var target_id := String(order.target).substr(8)

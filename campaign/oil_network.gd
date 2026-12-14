@@ -7,6 +7,7 @@ const Data = preload("res://campaign/production_data.gd")
 const SECTION := 5.0/(4000.0/960.0) # One pipe piece: 5 m (user, 2026-11-26).
 const SEED_GRID := 20.0 # Reservoir positions snap to this grid.
 const SNAP := 8.0
+const PIPE_SNAP_M := 25.0
 const WELLS_PER_BASIN := 3 # Wells cluster in each area (user, 2026-11-22)...
 const MIN_SPACING := 50.0/(4000.0/960.0) # ...at least 50 m apart.
 const SIDES := [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]
@@ -82,6 +83,40 @@ static func cell(at: Vector2) -> Vector2i:
 
 static func centre(at: Vector2i) -> Vector2:
 	return (Vector2(at)+Vector2.ONE*0.5)*SECTION
+
+# Prefer an existing section near the cursor, then an oil terminal's tie-in cell.
+func snap_cell(at: Vector2, buildings: Dictionary, anchor: Variant = null) -> Vector2i:
+	var hovered := cell(at)
+	# A direct click on a one-section break must still repair that cell.
+	var adjacent := 0
+	for direction: Vector2i in SIDES:
+		var neighbor := hovered+direction
+		if pipes.has(neighbor) or sites.has(neighbor): adjacent += 1
+	if adjacent >= 2 and not pipes.has(hovered) and not sites.has(hovered): return hovered
+	var best := hovered
+	var reach := PIPE_SNAP_M/World.METRES_PER_UNIT
+	var distance := reach*reach
+	var cells := ceili(reach/SECTION)
+	for y in range(hovered.y-cells,hovered.y+cells+1):
+		for x in range(hovered.x-cells,hovered.x+cells+1):
+			var candidate := Vector2i(x,y)
+			if candidate == anchor and candidate != hovered: continue
+			var d := centre(candidate).distance_squared_to(at)
+			if d < distance and (pipes.has(candidate) or sites.has(candidate)):
+				best = candidate
+				distance = d
+	if best != hovered or pipes.has(best) or sites.has(best): return best
+	for building: Dictionary in buildings.values():
+		if building.kind not in ["oil_well","refinery"] or float(building.hp) <= 0.0: continue
+		var half := Data.footprint_m(building.kind,building.get("axis",Vector2i.DOWN))*0.5/World.METRES_PER_UNIT
+		var offset: Vector2 = at-building.position
+		var edge: Vector2 = building.position+offset.clamp(-half,half)
+		var d := edge.distance_squared_to(at)
+		var candidate := cell(edge)
+		if candidate != anchor and d < distance and placement_error(candidate) == "":
+			best = candidate
+			distance = d
+	return best
 
 static func section_cost() -> float:
 	return maxf(0.0,float(Data.SETTINGS.get("pipeline_section_cost",5.0))) # One 5 m piece (user, 2026-11-26).

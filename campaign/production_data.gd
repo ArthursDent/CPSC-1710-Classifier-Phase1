@@ -94,7 +94,7 @@ const DEFAULT_PRODUCTS := {
 	"s300": {"name":"Anti-Air Vehicle (S300)", "cost":100.0, "seconds":30.0, "building":"vehicle_factory", "vehicle_level":3, "requires":[],
 		"sim":{"kind":"technical","anti_air":true}, "members":4, "health":200.0, "personnel":4,
 		"sheet":{"weapon":"Surface-to-air missile","damage":"Non-armor-piercing","attack":500,"shots_per_second":0.25,"rate":"0.25 per second",
-			"armor":"unarmored","range":800,"observation":800,"targets":"UAVs","armor_pen":0,"movement":[200,180,10],"firing":"Fire while moving"}},
+			"armor":"unarmored","range":800,"observation":800,"targets":"UAVs","armor_pen":0,"movement":[80,70,10],"firing":"Fire while moving"}},
 	"technical": {"name":"Technical", "cost":100.0, "seconds":30.0, "building":"vehicle_factory", "requires":[],
 		"sim":{"kind":"technical"}, "members":4, "health":200.0, "personnel":4,
 		"sheet":{"movement":[80.0,70.0,10.0],"weapon":"Machine gun","damage":"Non-armor-piercing","attack":5,"rate":"1.25 per second","shots_per_second":1.25,"armor":"unarmored","range":600,"observation":500,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":60,"suppression":1}},
@@ -134,7 +134,7 @@ const DEFAULT_PRODUCTS := {
 		"weapons":[{"id":"chain_gun","kind":"gun","attack":10,"rate":1.25,"range":600,"targets":"Infantry, unarmored","pen":0,"accuracy":60},
 			{"id":"hellfire","kind":"missile","attack":50,"rate":0.25,"range":1000,"targets":"Armored vehicles","pen":50,"ammo":"hellfire"}],
 		"sim":{"kind":"large_drone","aircraft":true}, "members":1, "health":300.0, "personnel":4,
-		"sheet":{"weapon":"Chain gun + Hellfire","damage":"Armor-piercing","attack":10,"rate":"1.25 per second","shots_per_second":1.25,"armor":"medium armor","range":600,"observation":1000,"targets":"Infantry, armored","armor_pen":0,"accuracy":60,"suppression":1,"movement":[105,105,105],"firing":"Fire while moving",
+		"sheet":{"weapon":"Chain gun + Hellfire","damage":"Armor-piercing","attack":10,"rate":"1.25 per second","shots_per_second":1.25,"armor":"medium armor","range":600,"observation":1000,"targets":"Infantry, armored","armor_pen":0,"accuracy":60,"suppression":1,"movement":[136.5,136.5,136.5],"firing":"Fire while moving",
 			"secondary":{"attack":50,"shots_per_second":0.25,"targets":"Armored vehicles","range":1000}}},
 	# C-130 (V2 proposal, user 2026-12-06): unarmed, the F-18's health and speed, 300g/45s at the Air Factory. "4 units" is read
 	# as four 12-member infantry companies (48 members). It parks in an Air Factory slot or on an Airstrip stand, boards and
@@ -363,6 +363,8 @@ const DEFAULT_SETTINGS := {
 	"ground_weapon_damage_scale":0.8, # Theatre ground weapons only; artillery, AA, aircraft and UAV damage unchanged.
 	"attack_scale":0.5, # Theatre direct-fire rate: volley every 0.8 s / scale (user, 2026-11-14: halved).
 	"starting_ammo_bullets": 9000.0, "starting_ammo_shells": 300.0, "starting_ammo_rockets": 1200.0,
+	"outpost_ammo_bullets": 800.0, "outpost_ammo_shells": 100.0, "outpost_ammo_rockets": 200.0,
+	"truck_ammo_bullets": 1000.0, "truck_ammo_shells": 100.0, "truck_ammo_rockets": 200.0,
 	"basic_ammo_bullets_per_min": 3600.0, "basic_ammo_shells_per_min": 120.0, "basic_ammo_rockets_per_min": 240.0,
 	"ammo_bullets_store_cap": 3600.0, "ammo_shells_store_cap": 150.0, "ammo_rockets_store_cap": 600.0,
 	"boxcar_ammo_bullets": 500.0, "boxcar_ammo_shells": 20.0, "boxcar_ammo_rockets": 20.0,

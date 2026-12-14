@@ -60,8 +60,7 @@ func rules(workbook: bool) -> void:
 		check(is_equal_approx(infantry.secondary.range,expected),"Training and Javelin apply range cut once in either order")
 		check(is_equal_approx(infantry.secondary.dps,24.0),"Range scaling preserves the current Javelin damage balance")
 		infantry.cover = "Bunker"
-		var bonus := Forces.BUNKER_RANGE_SHEET/4.0*float(Data.SETTINGS.range_scale)*0.6
-		check(is_equal_approx(f.bunker_range_bonus(infantry),bonus),"Bunker extension takes the same range cut")
+		check(is_equal_approx(f.bunker_range_bonus(infantry),Forces.BUNKER_RANGE_SHARE*float(infantry.fire_range)),"Bunker extension is 10% of the cut range")
 		f._units.clear()
 	# Anti-air uses the shared observation scale only, including SA-7 on an affected rifle squad.
 	var aa := spawn(f,"infantry",false)

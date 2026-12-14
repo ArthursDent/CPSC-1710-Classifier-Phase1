@@ -20,7 +20,8 @@ void fragment() {
 	vec4 tex = texture(sprigs, UV);
 	ALPHA = clamp(tex.a * alpha_boost, 0.0, 1.0);
 	ALPHA_SCISSOR_THRESHOLD = 0.4;
-	vec3 tint = mix(fresh_tint, dry_tint, smoothstep(0.55, 1.0, variation));
+	vec3 tint = mix(fresh_tint, dry_tint, max(COLOR.g, smoothstep(0.55, 1.0, variation)));
+	tint *= mix(vec3(1.0), vec3(0.73, 1.02, 1.3), COLOR.b);
 	ALBEDO = tex.rgb * tint * mix(0.72, 1.0, COLOR.r);
 	ROUGHNESS = 1.0;
 }

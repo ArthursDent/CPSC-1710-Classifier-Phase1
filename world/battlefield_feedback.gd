@@ -45,7 +45,7 @@ func sync() -> void:
 			var unit: Dictionary = world.player_units().get(id,{})
 			if unit.is_empty() or float(unit.hp) <= 0: continue
 			var flying: bool = unit.kind == "large_drone" and not unit.get("landed",false)
-			var at: Vector3 = world.ground(unit.position,world.DRONE_HEIGHT if flying else 1.5)
+			var at: Vector3 = world.ground(unit.position,world.flight_height(unit) if flying else 1.5)
 			selections.append({"id":id,"at":at,"radius":world._unit_visual_radius(unit)})
 			if unit.get("destination") == null: continue
 			var route: PackedVector2Array = unit.route
@@ -78,7 +78,7 @@ func sync() -> void:
 			if target.is_empty(): continue
 			var key := "target:"+id
 			_remember(key,id)
-			var lift: float = world.DRONE_HEIGHT if target.get("kind","") == "large_drone" and not target.get("landed",false) else 1.5
+			var lift: float = world.flight_height(target) if target.get("kind","") == "large_drone" and not target.get("landed",false) else 1.5
 			targets.append({"id":id,"at":world.ground(target.position,lift),"key":key})
 		# Attack orders connect each selected formation to its observed target.
 		for selected: Dictionary in selections:

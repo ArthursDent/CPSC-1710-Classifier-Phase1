@@ -267,6 +267,7 @@ static func restore_knowledge(target, saved: Dictionary) -> void:
 	target.reports = saved.reports.duplicate(true)
 	target.visible.clear()
 	for id: String in saved.visible: target.visible[id] = true
+	target.air_seen_at = float(saved.air_seen_at)
 
 static func restore_orders(target, saved: Dictionary, events: Array) -> void:
 	target.next_id = saved.next_id

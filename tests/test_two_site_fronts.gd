@@ -23,13 +23,18 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	if "ridge-case" in OS.get_cmdline_user_args():
+		await ridge_pass_case()
+		if failures == 0: print("PASS: Ridge Pass world and outpost construction")
+		quit(1 if failures > 0 else 0)
+		return
 	await hubs_case()
 	await rear_base_case()
 	await outposts_case()
 	await terrain_case()
 	await ridge_pass_case()
 	if failures == 0:
-		print("PASS: ridgeback terrain (ridges, saddles, flat pads, ravines, woods, trees, mirror); wider map, rear hubs 3.5 km from both fronts, V roads, woods, starting armies; rear base at the hub, Tab through three locations, one shared economy; forward outposts (trench, two bunkers, Logistics Center), defensive works only, trade at the hub; save")
+		print("PASS: Fronts and Ridge Pass terrain, rear hubs, Tab through sites, shared economy, defensive starts, local Construction Center rules and saves")
 	quit(1 if failures > 0 else 0)
 
 func open_fronts() -> void:
@@ -69,6 +74,36 @@ func ridge_pass_case() -> void:
 		check(not buildings.is_empty() and buildings.keys().all(func(id): return game.fog.circles.has(id)),"Friendly site illuminated before Tab: "+site)
 	check(game.hud.get_node("NewMap").get_popup().get_item_text(1) == "Ridge Pass","New map menu exposes Ridge Pass")
 	check(not game.hud.get_node("NewMap").get_global_rect().intersects(game.fog_button.get_global_rect()),"New map selector remains clear of Fog controls")
+	var outpost_view = game.production_view
+	var outpost_anchor := Map.site_anchor("blue_north")
+	var dozer: String = game.forces.add_product("bulldozer",outpost_anchor)
+	game.forces._units[dozer]["home_site_id"] = "blue_hub"
+	game.economy.gold = maxf(game.economy.gold,1500.0)
+	game.select_unit(dozer)
+	var center_at := Vector2.INF
+	for i in 24:
+		var candidate := outpost_anchor+Vector2.from_angle(TAU*i/24.0)*30.0
+		if outpost_view.production.placement_error("construction_center",candidate) == "" and outpost_view._works_under("construction_center",candidate) == "":
+			center_at = candidate
+			break
+	check(center_at.is_finite(),"Outpost has valid ground for its own Construction Center")
+	game._sync_units(0.0)
+	check(outpost_view.build_buttons.barracks.disabled,"Outpost build deck gates Barracks before the local Construction Center")
+	if center_at.is_finite():
+		outpost_view.build_buttons.construction_center.pressed.emit()
+		game.focus = World.to_metres(center_at)
+		game._update_camera()
+		check(outpost_view.try_place(game.screen_position(center_at)),"A hub Bulldozer can place a new Construction Center at the outpost (%s)" % game.notice)
+		var centers: Array = outpost_view.production.buildings.values().filter(func(b): return b.kind == "construction_center")
+		check(centers.size() == 1 and centers[0].build_remaining > 0.0,"The outpost gets a Construction Center site")
+		if not centers.is_empty():
+			outpost_view.selected = ""
+			game.select_unit(dozer)
+			outpost_view.refresh()
+			check(outpost_view.build_buttons.barracks.disabled,"The deck still gates Barracks while the Center is under construction")
+			centers[0].build_remaining = 0.0
+			outpost_view.refresh()
+			check(not outpost_view.build_buttons.barracks.disabled,"The deck unlocks Barracks once the local Center completes")
 	for side: String in ["blue","red"]:
 		var at: Vector2 = game.MapStart.outpost_zone(side+"_north")
 		var trench: Array = game.forces.field.structures.keys().filter(func(c): return game.forces.field.structures[c] == "trench" and Field.key_center(c).distance_to(at) < 30.0)
@@ -85,6 +120,23 @@ func ridge_pass_case() -> void:
 	game.forces._units[blue].home_site_id = "blue_north"
 	game._step_capture_points(30.0)
 	check(point.owner == "blue" and point.credited_site_id == "blue_hub","Neutral capture credits Blue's economic hub")
+	var view = game.production_view
+	var cache_at := Vector2.INF
+	for step in 16:
+		var near_point: Vector2 = point.position+Vector2.from_angle(TAU*step/16.0)*65.0/World.METRES_PER_UNIT
+		if view.production.placement_error("ammo_cache",near_point) == "":
+			cache_at = near_point
+			break
+	check(cache_at.is_finite(),"Open ground beside the captured middle permits an Ammo Cache")
+	if cache_at.is_finite():
+		game.select_unit(blue)
+		game._sync_units(0.0)
+		view.refresh()
+		view.drone_buttons.build_ammo_cache.pressed.emit()
+		game.focus = World.to_metres(cache_at)
+		game._update_camera()
+		check(view.try_place(game.screen_position(cache_at)) and view.production.buildings.values().any(func(b): return b.kind == "ammo_cache"),
+			"Ground squad can place an Ammo Cache through the HUD beside the captured objective")
 	var gold: float = game.economy.gold
 	game._step_capture_points(1.0)
 	check(game.economy.gold > gold,"Holding neutral objective pays existing Gold reward")
@@ -250,7 +302,7 @@ func rear_base_case() -> void:
 	await close_game()
 
 # --- Slice 2b: in the fronts start each forward site is an outpost, not a base: a 50 m trench across the front with
-# a bunker at each end, and a Logistics Center. Only defensive works can be built there. Trade moves to the rear hub:
+# a bunker at each end, and a Logistics Center. General construction needs a local Construction Center. Trade moves to the rear hub:
 # its trucks wait on the map's true rear edge level with the hub.
 func near_cell(site: String, cell: Vector2i) -> bool:
 	return Field.key_center(cell).distance_to(Map.site_anchor(site))*World.METRES_PER_UNIT < 400.0
@@ -289,9 +341,11 @@ func building_rules(label: String) -> void:
 	var forward = game.registry.records.blue_north.production
 	var hub = game.registry.records.blue_hub.production
 	var at: Vector2 = Map.site_anchor("blue_north")+Vector2(-30,30)
-	check("defensive works" in forward.placement_error("barracks",at),label+": no ordinary building at an outpost: "+forward.placement_error("barracks",at))
-	check("defensive works" in forward.placement_error("logistics_center",at),label+": not even a second Logistics Center")
-	check("defensive works" not in hub.placement_error("barracks",Map.hub_anchor("blue")+Vector2(0,40)),label+": the hub still builds")
+	check("Construction Center" in forward.placement_error("barracks",at),label+": ordinary buildings require a local Construction Center")
+	check(forward.placement_error("logistics_center",at) == "One Logistics Center per site",label+": the Logistics Center exception keeps the one-per-site limit")
+	check(forward.requirement_error("ammo_cache") == "",label+": Ammo Caches can be constructed at an undeveloped outpost")
+	check(hub.placement_error("barracks",at) == "Use that outpost's build menu",label+": the rear hub cannot bypass the outpost construction requirement")
+	check(hub.requirement_error("barracks") == "",label+": the rear hub retains ordinary construction")
 	check(game.forces.work_error("wall",at+Vector2(0,10)) == "",label+": defensive works can still go at an outpost: "+game.forces.work_error("wall",at+Vector2(0,10)))
 
 func outposts_case() -> void:

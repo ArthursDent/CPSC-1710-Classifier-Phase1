@@ -70,12 +70,12 @@ func _run() -> void:
 	var rifle: String = forces.snapshot_for("blue").filter(func(u): return u.kind == "rifle")[0].id
 	game.select_unit(rifle)
 	view.refresh()
-	check(view.mode() == "orders" and view.panel.visible and view.order_buttons.keys() == ["move","attack","suppress","capture","call_fire"],"An infantry squad's bar includes Call for Fire: %s" % [view.order_buttons.keys()])
+	check(view.mode() == "orders" and view.panel.visible and view.order_buttons.keys() == ["move","attack_move","attack","fire_at_will","suppress","capture","call_fire"],"Infantry shows both new combat orders and Call for Fire: %s" % [view.order_buttons.keys()])
 	var technical: String = forces.add_product("technical",Vector2(291,302)) # The start force has none (economy design 2026-11-14).
 	game._sync_units(0.0)
 	game.select_unit(technical)
 	view.refresh()
-	check(view.order_buttons.keys() == ["move","attack","suppress"],"A technical has no Capture card")
+	check(view.order_buttons.keys() == ["move","attack_move","attack","fire_at_will","suppress"],"A technical has combat orders and no Capture card")
 	game.select_unit(rifle)
 	view.refresh()
 
@@ -229,6 +229,61 @@ func _run() -> void:
 	forces.step(1.0/30.0)
 	check(not hunter.has("focus") and hunter.destination == start,"Attack pursuit does not overwrite a newer move")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_attack_chase.dat"))
+	game.select_unit(attacker)
+	view.refresh()
+	view.order_buttons.fire_at_will.pressed.emit()
+	check(not hunter.fire_at_will,"The Fire at Will card toggles automatic engagement off")
+	forces.submit_stop(attacker)
+	mark = forces._enemies[target_id]
+	mark.position = open_point(hunter.position.lerp(mark.position,0.35))
+	forces._update_observations()
+	var before_move: int = hunter.get("volleys",0)
+	step(1.0)
+	check(hunter.get("volleys",0) == before_move,"Holding fire prevents automatic shots at a nearby enemy")
+	look_at(hunter.position)
+	var advance_to := open_point(hunter.position+Vector2(25,0))
+	view.order_buttons.attack_move.pressed.emit()
+	mouse(game.screen_position(advance_to),MOUSE_BUTTON_LEFT)
+	check(hunter.get("attack_move",false) and hunter.destination != null and hunter.destination.distance_to(advance_to) < 2.0,
+		"Attack Move through the HUD sets a route and explicitly enables movement to contact")
+	for i in 40:
+		forces.step(1.0/30.0)
+		if hunter.get("volleys",0) > before_move: break
+	check(hunter.get("volleys",0) > before_move and float(hunter.get("halt_s",0.0)) > 0.0 and hunter.destination != null,
+		"Attack Move halts to fire with the waypoint intact")
+	var halted_position: Vector2 = hunter.position
+	forces._enemies.erase(target_id)
+	step(4.0)
+	check(hunter.position.distance_to(halted_position) > 0.25 and (hunter.destination == null or hunter.destination.distance_to(advance_to) < 2.0),
+		"Attack Move resumes its original route when the threat is gone")
+	check(forces.submit_move(attacker,start) and not hunter.has("attack_move"),"An ordinary move clears Attack Move")
+	view.order_buttons.fire_at_will.pressed.emit()
+	check(hunter.fire_at_will,"The Fire at Will card restores automatic engagement")
+	hunter["under_fire_until"] = forces.combat_clock+10.0
+	game._refresh()
+	game.contact_tab.pressed.emit()
+	check(game.selected_id == attacker and game.focus.is_equal_approx(World.to_metres(hunter.position)),"Troops in Contact jumps to a friendly unit under fire")
+	game.side_tabs.get_node("Research").pressed.emit()
+	check(view.research_panel.visible,"The Research tab opens the faction technology tree")
+	view.research_panel.hide()
+	hunter.basic_ammo[hunter.primary_ammo] = 0
+	game._refresh()
+	game.shortage_tab.button_pressed = true
+	check(game.shortage_panel.visible and game.shortage_text.text.contains("low on ammunition"),"Shortage alerts lists units with low ammunition")
+	var cache_at := open_point(hunter.position+Vector2(-30,0))
+	var cache_id: String = view.production.add_building("ammo_cache",cache_at,true)
+	var cache: Dictionary = view.production.buildings[cache_id]
+	cache["stores"] = {"ammo_shells":5}
+	var mortar_id: String = forces.add_product("mortar_60",open_point(cache_at+Vector2(20,0)))
+	var mortar: Dictionary = forces._units[mortar_id]
+	mortar.basic_ammo.ammo_shells = 0
+	game.select_unit(mortar_id)
+	game._sync_units(0.0)
+	look_at(cache_at)
+	mouse(game.screen_position(cache_at),MOUSE_BUTTON_RIGHT)
+	check(mortar.get("ammo_resupply_target","") == cache_id,"Right-clicking a friendly Ammo Cache orders a mortar to resupply")
+	step(6.0)
+	check(mortar.basic_ammo.ammo_shells == 5 and cache.stores.ammo_shells == 0,"The world order transfers the cache's shells to the mortar")
 
 	game.free()
 	current_scene = null

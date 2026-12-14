@@ -540,23 +540,25 @@ func _world_slice6() -> void:
 			truck_id = uid
 			break
 	if truck_id != "":
-		north_econ = game.registry.records["blue_north"].economy
+		# blue_north is an outpost holding only its own ammunition: treasury goods load at the rear hub's Center.
+		north_econ = game.registry.records["blue_hub"].economy
 		for uid: String in f._units:
 			if f._units[uid].get("cargo_truck", false):
 				f.set_hauling(uid, false)
 		f._units[truck_id]["freight"] = {}
+		f._units[truck_id].position = f.freight_endpoint("site:blue_hub").position+Vector2(0,-12) # Start at the hub: one leg, not two.
 		var steel_before: int = 10
 		north_econ.stockpiles["steel"] = steel_before
 		tr = f.rail.trains[tid]
 		tr["freight"] = {}
-		check(f.order_freight_trip(truck_id, "site:blue_north", "train:" + tid, [{"good": "steel", "amount": 4}]) == "",
+		check(f.order_freight_trip(truck_id, "site:blue_hub", "train:" + tid, [{"good": "steel", "amount": 4}]) == "",
 			"Truck can be ordered directly from Center to Train")
 		for i in 300:
 			await step(0.5)
 			if not f._units[truck_id].has("freight_order"):
 				break
 		check(int(tr.freight.get("steel", 0)) == 4 and int(north_econ.stockpiles.get("steel", 0)) == steel_before - 4,
-			"Truck loads 4 Steel from Logistics Center straight onto Train (train_freight=%s steel=%s)" % [str(tr.freight), str(north_econ.stockpiles.get("steel", 0))])
+			"Truck loads 4 Steel from the hub Logistics Center straight onto Train (train_freight=%s steel=%s)" % [str(tr.freight), str(north_econ.stockpiles.get("steel", 0))])
 
 	game.queue_free()
 	await process_frame

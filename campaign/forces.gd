@@ -11,39 +11,85 @@ const FREIGHT_RETRY := 1.0
 func unit_economy(unit: Dictionary, fallback = null):
 	return site_economies.get(unit.get("home_site_id",""),fallback)
 
-# Same-site operators can use manufactured output from an operational UAV Factory.
-func _drone_stock_source(unit: Dictionary, good: String) -> Dictionary:
-	var bank = _bank(unit,_enemies.has(unit.id))
-	if bank != null and int(bank.stockpiles.get(good,0)) > 0: return {}
+func _drone_supply_site(unit: Dictionary) -> String:
+	var home := String(unit.get("home_site_id",""))
+	if unit.get("variant","") != "drone_infantry" or not (Map.fronts or Map.ridge_pass):
+		return home
 	var side := "red" if _enemies.has(unit.id) else "blue"
-	for building: Dictionary in route_buildings(side).values():
-		if building.kind == "uav_factory" and building.get("side","blue") == side \
-				and building.get("home_site_id","") == unit.get("home_site_id","") \
-				and float(building.get("hp",0.0)) > 0.0 and float(building.get("build_remaining",0.0)) <= 0.000001 \
-				and Hauling.held(building,good) > 0:
-			return building
+	var nearest := INF
+	for id: String in site_productions:
+		if not Map.in_territory(id,unit.position): continue
+		if site_productions[id].side != side and not id.begins_with(side+"_") \
+				and not _own_buildings(unit).values().any(func(b): return b.get("home_site_id","") == id):
+			continue
+		var distance: float = unit.position.distance_squared_to(Map.site_anchor(id))
+		if distance < nearest:
+			home = id
+			nearest = distance
+	return home
+
+func _local_drone_only(unit: Dictionary, site: String) -> bool:
+	return unit.get("variant","") == "drone_infantry" and site_productions.has(site) and site_productions[site].outpost
+
+func _drone_sources(unit: Dictionary, site: String) -> Array[Dictionary]:
+	var sources: Array[Dictionary] = []
+	var side := "red" if _enemies.has(unit.id) else "blue"
+	for building: Dictionary in _own_buildings(unit).values():
+		if building.get("side","blue") == side and building.get("home_site_id","") == site \
+				and float(building.get("hp",0.0)) > 0.0 and float(building.get("build_remaining",0.0)) <= 0.000001:
+			if building.kind == "uav_factory" or (unit.get("variant","") == "drone_infantry" and building.has("local_freight")):
+				sources.append(building)
+	return sources
+
+func _drone_stock_source(unit: Dictionary, good: String) -> Dictionary:
+	var site := _drone_supply_site(unit)
+	if not _local_drone_only(unit,site):
+		var bank = _bank(unit,_enemies.has(unit.id))
+		if bank != null and int(bank.stockpiles.get(good,0)) > 0: return {}
+	for source: Dictionary in _drone_sources(unit,site):
+		if _drone_source_stock(source,good) > 0: return source
 	return {}
 
 func drone_stock_count(unit: Dictionary, good: String) -> int:
+	var site := _drone_supply_site(unit)
 	var bank = _bank(unit,_enemies.has(unit.id))
-	var total := int(bank.stockpiles.get(good,0)) if bank != null else 0
-	var side := "red" if _enemies.has(unit.id) else "blue"
-	for building: Dictionary in route_buildings(side).values():
-		if building.kind == "uav_factory" and building.get("side","blue") == side \
-				and building.get("home_site_id","") == unit.get("home_site_id","") \
-				and float(building.get("hp",0.0)) > 0.0 and float(building.get("build_remaining",0.0)) <= 0.000001:
-			total += Hauling.held(building,good)
+	var total := int(bank.stockpiles.get(good,0)) if bank != null and not _local_drone_only(unit,site) else 0
+	for source: Dictionary in _drone_sources(unit,site):
+		total += _drone_source_stock(source,good)
 	return total
 
+func _drone_stock_available(unit: Dictionary, good: String) -> bool:
+	if _bank(unit,_enemies.has(unit.id)) == null and not _local_drone_only(unit,_drone_supply_site(unit)):
+		return true
+	return drone_stock_count(unit,good) > 0
+
+func _drone_source_stock(source: Dictionary, good: String) -> int:
+	return int(source.local_freight.get(good,0)) if source.has("local_freight") else Hauling.held(source,good)
+
 func _take_drone_stock(unit: Dictionary, good: String, source: Dictionary) -> bool:
-	if source.is_empty(): return super._take_drone_stock(unit,good,source)
-	if Hauling.held(source,good) <= 0: return false
-	Hauling.add_held(source,good,-1)
+	if source.is_empty():
+		return not _local_drone_only(unit,_drone_supply_site(unit)) and super._take_drone_stock(unit,good,source)
+	if _drone_source_stock(source,good) <= 0: return false
+	if source.has("local_freight"): source.local_freight[good] -= 1
+	else: Hauling.add_held(source,good,-1)
 	return true
 
 func _refund_drone_stock(unit: Dictionary, good: String, source: Dictionary) -> void:
 	if source.is_empty(): super._refund_drone_stock(unit,good,source)
+	elif source.has("local_freight"): source.local_freight[good] = int(source.local_freight.get(good,0))+1
 	else: Hauling.add_held(source,good,1)
+
+func _recover_drone_stock(drone: Dictionary, squad: Dictionary) -> void:
+	var site := _drone_supply_site(squad)
+	if not _local_drone_only(squad,site):
+		super._recover_drone_stock(drone,squad)
+		return
+	var sources := _drone_sources(squad,site)
+	var depot: Dictionary = {}
+	for source: Dictionary in sources:
+		depot = source
+		if source.has("local_freight"): break
+	if not depot.is_empty(): _refund_drone_stock(squad,String(drone.drone_stock),depot)
 
 func order_rail_route(id: String, plan: Dictionary, fallback_economy = null, queued := false) -> String:
 	var unit: Dictionary = controlled_units().get(id,{})
@@ -203,10 +249,7 @@ func freight_endpoints(side := "") -> Array[Dictionary]:
 	var who := controlled_side if side == "" else side
 	var out: Array[Dictionary] = []
 	var buildings := route_buildings(who)
-	var site_ids: Array = []
-	for sid: String in site_economies:
-		if sid.begins_with(who+"_") or (not sid.begins_with("blue_") and not sid.begins_with("red_")):
-			site_ids.append(sid)
+	var site_ids := site_economies.keys()
 	site_ids.sort()
 	if site_ids.is_empty():
 		site_ids.append(home_site_id)
@@ -221,8 +264,12 @@ func freight_endpoints(side := "") -> Array[Dictionary]:
 			if b.get("kind","") == "logistics_center" and b.get("side","blue") == who \
 				and float(b.get("hp",0.0)) > 0.0 and float(b.get("build_remaining",0.0)) <= 0.000001 \
 				and (site_id == "" or b.get("home_site_id","") == site_id):
-				out.append({"id": "site:" + site_id, "kind": "site", "site_id": site_id, "building_id": bid,
-					"label": _endpoint_label("site", site_id, site_id), "position": b.position, "rect": _footprint(b)})
+				var depot := {"id": "site:" + site_id, "kind": "site", "site_id": site_id, "building_id": bid,
+					"label": _endpoint_label("site", site_id, site_id), "position": b.position, "rect": _footprint(b)}
+				if b.has("local_freight"):
+					depot["local_freight"] = b.local_freight
+					depot.label = site_id.replace("_"," ").capitalize()+" Outpost"
+				out.append(depot)
 				break
 	var station_ids := rail.stations.keys()
 	station_ids.sort()
@@ -295,6 +342,12 @@ func pickup_building_at(point: Vector2, side := "") -> Dictionary:
 			if not ep.is_empty(): return ep
 	return {}
 
+func ammo_cache_at(point: Vector2) -> Dictionary:
+	for building: Dictionary in route_buildings(controlled_side).values():
+		if building.kind == "ammo_cache" and _footprint(building).grow(2.0).has_point(point):
+			if not _building_endpoint(building.id).is_empty(): return building
+	return {}
+
 func freight_endpoint(endpoint_id: String, side := "") -> Dictionary:
 	if endpoint_id.begins_with("building:"):
 		return _building_endpoint(endpoint_id.trim_prefix("building:"),side)
@@ -339,6 +392,9 @@ func endpoint_inventory(endpoint_id: String, side := "") -> Dictionary:
 		var stored_t: Dictionary = tr.get("freight", {})
 		for good: String in Rail.CARGO_GOODS:
 			inv[good] = maxi(0, int(stored_t.get(good, 0)))
+		return inv
+	if ep.has("local_freight"):
+		inv.merge(ep.local_freight,true)
 		return inv
 	var econ = _site_economy_ref(ep.site_id, side)
 	if econ == null:
@@ -388,6 +444,12 @@ func _take_from_endpoint(ep: Dictionary, side: String, good: String, amount: int
 			tr["freight"] = Rail.clean_freight(tr_f)
 			rail.revision += 1
 		return take_t
+	if ep.has("local_freight"):
+		var have := int(ep.local_freight.get(good,0))
+		var take := mini(amount,have)
+		if take > 0:
+			ep.local_freight[good] = have-take
+		return take
 	var econ = _site_economy_ref(ep.site_id, side)
 	if econ == null:
 		return 0
@@ -432,6 +494,9 @@ func _give_to_endpoint(ep: Dictionary, side: String, good: String, amount: int) 
 			st["inventory"] = Rail.default_inventory()
 		st.inventory[good] = int(st.inventory.get(good, 0)) + amount
 		rail.revision += 1
+		return amount
+	if ep.has("local_freight"):
+		ep.local_freight[good] = int(ep.local_freight.get(good,0))+amount
 		return amount
 	var econ = _site_economy_ref(ep.site_id, side)
 	if econ == null:

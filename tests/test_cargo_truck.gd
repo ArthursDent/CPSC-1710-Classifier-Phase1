@@ -75,6 +75,11 @@ func _rules() -> void:
 		check(Rail.max_addable(mixed, g) == 0, "Full 5-boxcar load rejects extra whole " + g)
 	var almost_full := {"steel": 9} # 4.5 boxcars (0.5 free -> max 2 Fuel = 0.4, not 3 = 0.6).
 	check(Rail.max_addable(almost_full, "fuel") == 2 and Rail.max_addable(almost_full, "steel") == 1, "Half-boxcar remaining fits whole goods without exceeding 5.0")
+	check(Rail.max_addable({},"ammo_bullets") == 1000, "Truck fits exactly 1,000 bullets")
+	check(Rail.max_addable({"ammo_bullets":500},"ammo_shells") == 50
+		and Rail.max_addable({"ammo_shells":50},"ammo_rockets") == 100
+		and Rail.max_addable({"ammo_rockets":100},"ammo_bullets") == 500,
+		"500 bullets, 50 shells and 100 rockets each occupy half a truck")
 
 	# Isolated two-site Fuel test: Cargo Truck charges 1x Technical Fuel to its permanent home_site_id.
 	var f_fuel := Forces.new()
@@ -418,13 +423,62 @@ func _world_slice5() -> void:
 	await process_frame
 	world_done = true
 
+func _ridge_pickup() -> void:
+	await open("blue_north","ridge_pass")
+	var f: Forces = game.forces
+	var view = game.production_view
+	var depot := f.freight_endpoint("site:blue_north")
+	var stock := f.endpoint_inventory(depot.id)
+	check(stock.ammo_bullets == 800 and stock.ammo_rockets == 200 and stock.ammo_shells == 100 and stock.gold == 0,
+		"Ridge Pass forward depot starts with its own 800 bullets, 200 rockets and 100 shells")
+	var hub := f.endpoint_inventory("site:blue_hub")
+	check(hub.ammo_bullets > stock.ammo_bullets and hub.ammo_rockets > stock.ammo_rockets
+		and hub.ammo_shells > stock.ammo_shells, "The central depot starts with most of each ammunition type")
+	var id := f.add_product("cargo_truck",depot.position+Vector2(0,10))
+	f.hauling = false
+	game.select_unit(id)
+	game._refresh()
+	check(view.cargo_manifest().size() == Rail.CARGO_GOODS.size(),"Auto pickup can load any supported local good")
+	view.cargo_source_id = depot.id
+	view.cargo_manifest_qty = {"ammo_bullets":500,"ammo_rockets":100}
+	view.refresh()
+	var pickup: Button = view.cargo_controls.pickup
+	check(pickup.is_visible_in_tree() and not pickup.disabled,"Selected truck offers Pick up at the chosen depot")
+	pickup.pressed.emit()
+	f._step_freight(Rail.cargo_handling_seconds()+0.1)
+	var truck: Dictionary = f._units[id]
+	check(truck.freight == {"ammo_bullets":500,"ammo_rockets":100},"The pickup button loads a full mixed-ammunition truck")
+	check(f.endpoint_inventory(depot.id).ammo_bullets == 300 and f.endpoint_inventory(depot.id).ammo_rockets == 100
+		and f.endpoint_inventory("site:blue_hub") == hub,"Loading debits only the forward depot")
+	check(f.order_freight_deliver(id,depot.id) == "", "Truck can deliver to the outpost")
+	f._step_freight(Rail.cargo_handling_seconds()+0.1)
+	check(truck.freight.is_empty() and f.endpoint_inventory(depot.id) == stock,"Delivery restores the forward depot's inventory")
+	var building: Dictionary = game.all_buildings()[depot.building_id]
+	var squad: Dictionary = f._units[f.add_product("infantry",truck.position)]
+	check(f._take_reload_ammo(building,squad,"blue","ammo_bullets",900) == 800
+		and f.endpoint_inventory("site:blue_hub") == hub,"A unit reload can empty the outpost but cannot draw hub bullets there")
+	var saved := Save.snapshot(game)
+	check(Save.restore(game,saved) == "" and game.forces.endpoint_inventory(depot.id).ammo_bullets == 0,
+		"Forward inventory survives save and load")
+	# Automatic restock (playtest 2026-12-14): an idle Cargo Truck takes the outpost's shortfall there from the hub.
+	var g: Forces = game.forces
+	g.hauling = true
+	g.add_product("cargo_truck",depot.position+Vector2(0,-10))
+	g._step_freight(1.1)
+	var runs: Array = g._units.values().filter(func(u): return u.get("freight_order",{}).get("dest","") == depot.id)
+	check(runs.size() == 1 and runs[0].freight_order.source == "site:blue_hub"
+		and runs[0].freight_order.manifest == [{"good":"ammo_bullets","amount":800}],"An idle Cargo Truck is sent to restock the emptied outpost from the hub")
+	g._step_freight(1.1)
+	check(g._units.values().filter(func(u): return u.get("freight_order",{}).get("dest","") == depot.id).size() == 1,"One restock run per outpost at a time")
+	game.free()
+	world_done = true
+
 func run() -> void:
 	_rules()
-	# The world slice drove the removed two-site prepared pair; only the rule slice remains.
-	world_done = true
+	await _ridge_pickup()
 	check(rules_done and world_done, "Both rule and world Cargo Truck suites completed without abort")
 	if failures == 0:
-		print("PASS: slice 5 Cargo Truck production, speeds/fuel, 5-boxcar mixed capacity, manual 2-way transfers, station isolation, destruction/cancel, HUD and save %d" % Save.VERSION)
+		print("PASS: Cargo Truck production, fuel, freight capacity, Ridge Pass pickup and delivery, local reload and save")
 	else:
 		printerr("FAIL COUNT: %d" % failures)
 	quit(0 if failures == 0 else 1)

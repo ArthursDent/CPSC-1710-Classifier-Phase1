@@ -31,7 +31,7 @@ const RALLY_KINDS := ["barracks","vehicle_factory"] # Blue's hub buildings that 
 # defenders in the target's works counting double ("odds", scripted_commander._odds; batch 1 at 1.5:1 without works: turtle 9/9), and a trade personality short of Steel buys the next legal item of its mix
 # meanwhile ("fill_while_waiting") instead of stalling its factories.
 const FRONTS := {
-	"balanced": {"name":"balanced","hold_works":true,"odds":2.0,"fill_while_waiting":true,"push_after":60.0,"works":[],"garrison":[],"expand":""},
+	"balanced": {"name":"balanced","hold_works":true,"odds":2.0,"fill_while_waiting":true,"push_after":60.0,"works":[],"garrison":[],"expand":"","uav":true},
 	"infantry_technical": {"name":"infantry_technical","hold_works":true,"odds":2.0,"fill_while_waiting":true,"builds":3,"miners":2,"attack_at":600.0,"push_after":60.0,"withdraw_at":0.4,
 		"mix":{"infantry":3,"technical":2}},
 	"armor": {"name":"armor","hold_works":true,"odds":2.0,"fill_while_waiting":true,"focus":"armor","siege":true,"breach":true,"builds":3,"miners":2,"attack_at":1100.0,"push_after":120.0,"withdraw_at":0.5,

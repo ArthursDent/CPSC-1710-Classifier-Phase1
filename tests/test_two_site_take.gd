@@ -217,12 +217,17 @@ func take_case() -> void:
 	for id: String in reds: game.forces._enemies.erase(id)
 
 	# Blue takes Red North: the Logistics Center becomes Blue's, with Tab access and its income.
+	for building: Dictionary in game.forces._enemies.values():
+		if building.get("home_site_id","") == "red_north" and building.has("local_freight"):
+			building.local_freight["steel"] = 3
 	var blues := assault("red_north","blue")
 	for id: String in blues: game.forces._units[id].hp = 100000.0
 	tick(30.5)
 	check(registry.outposts.red_north.owner == "blue","Blue takes Red North")
 	var taken: Array = registry.records.red_north.production.buildings.values().map(func(b): return b.kind)
 	check(taken == ["logistics_center"] and red_structures("red_north").is_empty(),"Red North's Logistics Center is Blue's: %s" % [taken])
+	check(game.forces.endpoint_inventory("site:red_north").get("steel",0) == 3,
+		"The captured center offers its existing local freight to Blue's trucks")
 	check(registry.held_outposts() == 2 and registry.holds("red_north"),"Blue holds two outposts, one of them Red's")
 	check(game.fronts_result() == "","No result yet")
 	game._refresh()

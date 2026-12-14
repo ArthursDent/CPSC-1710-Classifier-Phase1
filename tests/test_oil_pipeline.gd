@@ -194,6 +194,15 @@ func _run() -> void:
 	mouse(game.screen_position(at),MOUSE_BUTTON_LEFT)
 	var planned: int = p.oil.sites.size()+p.oil.pipes.size()
 	check(planned > 2 and absf(game.economy.gold-(gold-planned*Oil.section_cost())) < 0.001,"Normal clicks charge the whole route at once")
+	var planned_route: Array = view.pipe_preview
+	var snapped_cell: Vector2i = view.pipe_anchor
+	var off_pipe := Vector2.INF
+	for offset: Vector2 in [Vector2(0,3),Vector2(0,-3),Vector2(3,0),Vector2(-3,0)]:
+		var at_offset := Oil.centre(snapped_cell)+offset
+		if not p.oil.sites.has(Oil.cell(at_offset)) and p.oil.snap_cell(at_offset,p.buildings) == snapped_cell:
+			off_pipe = at_offset
+			break
+	check(off_pipe.is_finite() and not planned_route.is_empty(),"A nearby cursor snaps to the existing planned pipe")
 	check(not p.oil.connected(p,wells[0].id) and not game.forces._units[dozer].get("pipe_queue",[]).is_empty(),"Nothing is connected yet; the selected Bulldozer has the route queued")
 	view.cancel_placing()
 	game._physics_process(0.1)

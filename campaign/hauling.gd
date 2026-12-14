@@ -174,6 +174,44 @@ static func assign(forces, side: String, roster: Dictionary, blocked: Dictionary
 					if job.get("stage",false): truck.freight_order["stage"] = true
 					break
 				blocked[job.building] = RETRY
+	_restock_outposts(forces,side,roster,blocked)
+
+# Outpost restock (playtest 2026-12-14): once an outpost Logistics Center's own ammunition falls to RESTOCK_AT of its
+# starting stock, the idle hauling Cargo Truck nearest the side's rear Logistics Center takes the shortfall there from
+# the rear stockpile. One run per outpost at a time; it runs after every site's own jobs.
+const RESTOCK_AT := 0.75
+
+static func _restock_outposts(forces, side: String, roster: Dictionary, blocked: Dictionary) -> void:
+	var centers: Array = forces.freight_endpoints(side).filter(func(c): return c.kind == "site")
+	var hubs: Array = centers.filter(func(c): return not c.has("local_freight"))
+	if hubs.is_empty(): return
+	var trucks: Array = roster.values().filter(func(u): return u.get("cargo_truck",false))
+	for outpost: Dictionary in centers:
+		if not outpost.has("local_freight") or blocked.has(outpost.id) \
+				or trucks.any(func(t): return t.get("freight_order",{}).get("dest","") == outpost.id): continue
+		hubs.sort_custom(func(a,b): return a.position.distance_to(outpost.position) < b.position.distance_to(outpost.position))
+		var hub: Dictionary = hubs[0]
+		var bank = forces._site_economy_ref(hub.site_id,side)
+		if bank == null: continue
+		var load := {}
+		var manifest := []
+		for good: String in Data.AMMO_GOODS:
+			var target := int(Data.SETTINGS.get("outpost_"+good,0))
+			var have := int(outpost.local_freight.get(good,0))
+			if target <= 0 or have > target*RESTOCK_AT: continue
+			var amount := mini(mini(target-have,int(bank.stockpiles.get(good,0))),Rail.max_addable(load,good))
+			if amount <= 0: continue
+			load[good] = amount
+			manifest.append({"good":good,"amount":amount})
+		if manifest.is_empty(): continue
+		var idle: Array = trucks.filter(func(t): return t.get("haul",true) and not t.has("freight_order") and t.destination == null \
+			and t.get("cargo",[]).is_empty() and Rail.clean_freight(t.get("freight",{})).is_empty())
+		if idle.is_empty(): return
+		idle.sort_custom(func(a,b): return a.position.distance_to(hub.position) < b.position.distance_to(hub.position))
+		if forces._begin_freight_order(idle[0],side,"trip",hub.id,outpost.id,manifest) == "":
+			idle[0].freight_order["haul"] = outpost.building_id
+		else:
+			blocked[outpost.id] = RETRY
 
 # Waiting exports, taken from the Center to the site's Export Hub. They rank by the Embassy's haul priority and,
 # within it, like a half-full producer: urgent factories go first, but a steady trickle of small pickups cannot
@@ -244,8 +282,11 @@ static func _jobs(forces, local: Array, trucks: Array, bank, from: Vector2, cent
 		var bid: String = String(order.get("dest","")).trim_prefix("building:").trim_prefix("station:")
 		for good: String in lines:
 			coming[bid+good] = int(coming.get(bid+good,0))+int(lines[good])
+	var center: Dictionary = forces.freight_endpoint(center_id)
 	var in_stock := func(good: String) -> int:
-		return (floori(bank.gold) if good == "gold" else int(bank.stockpiles.get(good,0)))-int(reserved.get(good,0))
+		var available := floori(bank.gold) if good == "gold" else int(bank.stockpiles.get(good,0))
+		if center.has("local_freight"): available = int(center.local_freight.get(good,0))
+		return available-int(reserved.get(good,0))
 	var jobs := []
 	for building: Dictionary in local:
 		var rank := priority(building)

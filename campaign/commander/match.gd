@@ -536,7 +536,7 @@ func _observe(part: String, view: Dictionary, side: String, faction_knowledge = 
 		if known.visible.has(id):
 			contacts.append(id)
 	view.merge({"time":time(),"side":side,"own":{"units":units,"economy":{},"sites":[]},"contacts":contacts,"reports":reports,
-		"expansions":[],
+		"expansions":[],"air_seen_at":known.air_seen_at,
 		# Radar-reported enemy firing positions: named by place, never by the gun that fired.
 		"radar_fire":forces.radar_reports[side].values().map(func(r): return {"id":"radar:%d,%d" % [roundi(r.position.x),roundi(r.position.y)],"position":r.position,"expires_in":r.remaining}),
 		"objectives":OBJECTIVES.duplicate(true) if side == "red" else [{"id":"enemy_base","kind":"base","position":RED_HOME}],"home":RED_HOME if side == "red" else BASE})

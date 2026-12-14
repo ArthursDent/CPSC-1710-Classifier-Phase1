@@ -6,7 +6,7 @@ const Production = preload("res://campaign/production.gd")
 # Refineries turn CRUDE_PER_FUEL crude into one Fuel every
 # FUEL_SECONDS into the shared Fuel stockpile (economy.stockpiles.fuel). Wells pump only while a Refinery
 # is operational, and the tank holds TANK_PER_REFINERY crude per operational Refinery.
-# Each vehicle formation burns a base 1 Fuel/min moving and 0.1 Fuel/min stationary, weighted by its fuel_scale. With no Fuel
+# Each vehicle formation burns a base 1 Fuel/min moving (or a Miner loading) and 0.1 Fuel/min stationary, weighted by its fuel_scale. With no Fuel
 # left, vehicles drive at EMPTY_SPEED of their speed (Forces.fuel_empty). Infantry and drones use none.
 # Imports: the Embassy's Fuel Supplier at twice the normal unit price (campaign/diplomacy.gd).
 # All numbers are first-pass values (Game Placeholders settings, see production_data.gd).

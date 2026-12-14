@@ -136,6 +136,8 @@ func setup(game) -> void:
 	_build_references(layout,str(game.get("map_template")) == "fronts")
 	_build_trees(layout)
 	_build_rocks()
+	if Map.fronts:
+		game.cover_count = Scenery.theatre_grass(self,Map.height_at)
 	if str(game.get("map_template")) != "fronts": _build_hub_links()
 
 func _position(m: Vector2, lift := 0.0) -> Vector3:

@@ -164,13 +164,13 @@ static func _draw(product: String) -> Image:
 	var image := Image.create(SIZE,SIZE,false,Image.FORMAT_RGBA8)
 	image.fill(BG)
 	match product:
-		"order_move":
-			var ink := Color("#69dfd0")
+		"order_move", "order_attack_move":
+			var ink := Color("#f2d16b") if product == "order_attack_move" else Color("#69dfd0")
 			_rect(image,Rect2i(18,18,4,16),ink)
 			for y in range(6,21):
 				var half := (y-6)*0.8
 				_rect(image,Rect2i(20-int(half),y,maxi(1,int(half)*2+1),1),ink)
-		"order_attack", "order_call_fire", "order_lay_guns", "order_recover_guns":
+		"order_attack", "order_fire_at_will", "order_call_fire", "order_lay_guns", "order_recover_guns":
 			var ink := Color("#ff8270")
 			_circle(image,Vector2(20,20),12,ink)
 			_circle(image,Vector2(20,20),9,BG)

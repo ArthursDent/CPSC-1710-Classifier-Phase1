@@ -15,6 +15,7 @@ func _initialize() -> void:
 	test_redirect()
 	test_second_unit_and_snapshot_isolation()
 	test_ground_obstacles_and_trench_progress()
+	test_group_pacing_both_sides()
 	if failures == 0:
 		print("PASS: movement, invalid orders, redirection and faction snapshots")
 	quit(1 if failures else 0)
@@ -82,6 +83,23 @@ func test_second_unit_and_snapshot_isolation() -> void:
 	check(unit(model, "B").position == Sector.POINT_P, "B moves to its own destination")
 	check(unit(model, "A").position == Sector.START_A, "A stays at spawn")
 
+
+# A group move paces its nearer members to the farthest one, for whichever side the player controls.
+func test_group_pacing_both_sides() -> void:
+	for side: String in ["blue","red"]:
+		var f := Forces.new()
+		f.theatre = true
+		f.controlled_side = side
+		var near := f.add_controlled_product("infantry",Vector2(300,262))
+		var far := f.add_controlled_product("infantry",Vector2(300,282))
+		check(f.submit_move(near,Vector2(320,262)) and f.submit_move(far,Vector2(380,282)),"%s group move accepted" % side)
+		var units: Dictionary = f.controlled_units()
+		units[near]["move_cohort"] = 1
+		units[far]["move_cohort"] = 1
+		f.step(0.5)
+		var near_moved: float = units[near].position.distance_to(Vector2(300,262))
+		var far_moved: float = units[far].position.distance_to(Vector2(300,282))
+		check(far_moved > 0.0 and near_moved < far_moved*0.6,"%s nearer member waits for the group (%.2f vs %.2f)" % [side,near_moved,far_moved])
 
 func test_ground_obstacles_and_trench_progress() -> void:
 	for side: String in ["blue","red"]:

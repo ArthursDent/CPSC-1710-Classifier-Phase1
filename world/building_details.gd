@@ -8,7 +8,7 @@ static func decorate(body: MeshInstance3D, _kind: String, size: Vector3, height:
 	_shell(body,size,height*0.5)
 
 # The Air Factory's airfield (playtest item 13): an apron with four marked parking slots, matching
-# ProductionData.airfield_rect and air_slot. The concrete is the building pad; these are the painted slot lines.
+# ProductionData.airfield_rect and air_slot. These are the painted slot lines over the building pad.
 # `ground` maps a local offset in metres to the local height of the pad there.
 static var _airfield_paint: StandardMaterial3D
 

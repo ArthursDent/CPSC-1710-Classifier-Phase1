@@ -74,6 +74,24 @@ func rules(workbook: bool) -> void:
 				f.step(0.1)
 				check(is_equal_approx(unit.position.distance_to(at),0.0 if aircraft else full*0.5),"Empty fuel movement %s red=%s" % [product,red])
 
+# A loading Miner runs its machinery: the full rate, not idle (playtest 2026-12-14: miners looked fuel-free).
+func miner_loading() -> void:
+	for red: bool in [false,true]:
+		var f := Forces.new()
+		f.theatre = true
+		var id := f.add_enemy_product("miner",Vector2(300,262)) if red else f.add_product("miner",Vector2(300,262))
+		var miner: Dictionary = (f._enemies if red else f._units)[id]
+		miner["mining"] = {"state":"loading","load":0.0,"goal":Vector2.ZERO}
+		f.step(0.1)
+		var used: float = f.red_vehicle_fuel_seconds if red else f.vehicle_fuel_seconds
+		check(is_equal_approx(used,0.1*miner.fuel_scale),"Loading Miner burns the moving rate red=%s: %s" % [red,used])
+		miner.mining.state = "idle"
+		f.vehicle_fuel_seconds = 0.0
+		f.red_vehicle_fuel_seconds = 0.0
+		f.step(0.1)
+		used = f.red_vehicle_fuel_seconds if red else f.vehicle_fuel_seconds
+		check(is_equal_approx(used,0.01*miner.fuel_scale),"Idle Miner burns the idle rate red=%s: %s" % [red,used])
+
 func world() -> void:
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	root.add_child(game)
@@ -133,7 +151,7 @@ func world() -> void:
 	game.select_unit("")
 	game.production_view.select(factory)
 	game.production_view.refresh()
-	check(game.production_view.product_buttons.apc.tooltip_text.contains("1.50/min moving") and game.production_view.product_buttons.apc.tooltip_text.contains("0.15/min stationary"),"Recruitment tooltip shows actual fuel rates")
+	check(game.production_view.product_buttons.apc.tooltip_text.contains("1.50/min moving") and game.production_view.product_buttons.apc.tooltip_text.contains("0.15/min idle"),"Recruitment tooltip shows actual fuel rates")
 	game.free()
 	current_scene = null
 	await process_frame
@@ -141,6 +159,7 @@ func world() -> void:
 func run() -> void:
 	rules(false)
 	rules(true)
+	miner_loading()
 	await world()
 	Data.reset()
 	if failures == 0: print("PASS: fuel multipliers, all products and both factions, moving/idle/landed use, empty speed, live stockpiles, tooltips, F6 and save replay")

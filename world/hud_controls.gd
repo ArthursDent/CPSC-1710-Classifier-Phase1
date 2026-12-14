@@ -140,4 +140,10 @@ static func refresh(world) -> void:
 	var readout: Panel = world.hud.get_node("CommanderReadout")
 	readout.visible = world.commander_label.text != ""
 	if readout.visible:
+		var tiles_visible: bool = world.side_tabs.visible
+		var right_edge: float = world.side_tabs.position.x-6.0 if tiles_visible else 1180.0
+		readout.size.x = maxf(0.0,right_edge-readout.position.x)
+		world.commander_label.clip_text = tiles_visible
+		if tiles_visible:
+			world.commander_label.size.x = maxf(0.0,right_edge-world.commander_label.position.x-4.0)
 		readout.size.y = maxf(26,world.commander_label.get_minimum_size().y+8)

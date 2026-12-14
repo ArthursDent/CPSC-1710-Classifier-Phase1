@@ -35,7 +35,7 @@ var oil := OilNetwork.new()
 # their output for Cargo Trucks. False (the enemy commander, spectator games, rule tests) keeps instant site stock.
 var hauled := false
 var free_trucks_granted := false # Only the site's first Logistics Center brings free Cargo Trucks.
-var outpost := false # Project 1 fronts start: a forward outpost builds defensive works only, no buildings.
+var outpost := false # Forward sites need their own Construction Center for general building.
 # Player sites only (the world sets both each step; rule tests and the enemy commander keep the defaults).
 var commander_check := Callable() # True while this site has a Commander on the map. Unset: no limit.
 var homed_aircraft := Callable() # (factory id) -> aircraft parked there or away from it. Unset: none.
@@ -200,6 +200,8 @@ func add_building(kind: String, at: Vector2, built := false, axis := Vector2i.DO
 	if kind == "rail_station":
 		buildings[id]["axis"] = axis
 		buildings[id]["inventory"] = Rail.default_inventory()
+	if kind == "logistics_center" and outpost:
+		buildings[id]["local_freight"] = {}
 	if kind == "airstrip":
 		buildings[id]["axis"] = Vector2i.RIGHT if axis == Vector2i.RIGHT else Vector2i.DOWN
 	if Map.enabled:
@@ -244,8 +246,6 @@ static func footprint_rect(kind: String, at: Vector2, axis := Vector2i.DOWN) -> 
 func placement_error(kind: String, at: Vector2, mining = null, working_age: float = INF, axis := Vector2i.DOWN, height_fn := Callable()) -> String:
 	if not Data.BUILDINGS.has(kind):
 		return "Unknown building"
-	if outpost:
-		return "Only defensive works can be built at a forward outpost"
 	var requirement: String = requirement_error(kind)
 	if requirement != "":
 		return requirement
@@ -255,6 +255,8 @@ func placement_error(kind: String, at: Vector2, mining = null, working_age: floa
 		return "Needs %d workers" % staff_required()
 	if not at.is_finite() or not World.BOUNDS.has_point(at):
 		return "Outside the theatre"
+	if outpost and kind == "construction_center" and Map.enabled and not Map.in_territory(home_site_id,at):
+		return "Place the Construction Center inside this outpost"
 	if kind == "oil_well":
 		var site := oil.site_at(at,true)
 		if site.is_empty(): return "Needs a discovered oil reservoir"
@@ -270,6 +272,10 @@ func placement_error(kind: String, at: Vector2, mining = null, working_age: floa
 	if kind == "gold_mine" and mining != null:
 		gold_site = mining.free_deposit("gold",at,30.0)
 		if not gold_site.is_empty(): at = gold_site.position
+	if Map.enabled and kind not in ["ammo_cache","antiair_battery","airstrip"]:
+		for site in neighbours:
+			if site.outpost and Map.in_territory(site.home_site_id,at) and not (outpost and Map.in_territory(home_site_id,at)):
+				return "Use that outpost's build menu"
 	var rect := footprint_rect(kind,at,axis)
 	if kind in ["gold_mine","iron_mine"] and mining != null:
 		for deposit: Dictionary in mining.deposits:
@@ -403,13 +409,16 @@ func operational(id: String) -> bool:
 	return buildings.has(id) and buildings[id].build_remaining <= EPSILON
 
 func has_operational(kind: String) -> bool:
-	return buildings.values().any(func(b): return b.kind == kind and b.build_remaining <= EPSILON)
+	return buildings.values().any(func(b): return b.kind == kind and b.build_remaining <= EPSILON and b.hp > 0.0)
 
+# The side's best UAV Factory at any of its sites: a Ridge Pass outpost flies the hub's drones (playtest 2026-12-14).
 func uav_level() -> int:
 	var level := 0
-	for building: Dictionary in buildings.values():
-		if building.kind == "uav_factory" and operational(building.id):
-			level = maxi(level,int(building.get("uav_level",1)))
+	for site in [self]+neighbours:
+		if site != self and site.side != side: continue
+		for building: Dictionary in site.buildings.values():
+			if building.kind == "uav_factory" and site.operational(building.id):
+				level = maxi(level,int(building.get("uav_level",1)))
 	return level
 
 static func uav_upgrade_cost(level: int) -> float:
@@ -573,6 +582,11 @@ func missing_requirements(kind: String) -> Array[String]:
 func requirement_error(kind: String) -> String:
 	if not Data.BUILDINGS.has(kind):
 		return "Unknown building"
+	if outpost:
+		if kind == "construction_center" and buildings.values().any(func(b): return b.kind == kind and b.hp > 0.0):
+			return "One Construction Center per outpost"
+		if kind not in ["construction_center","ammo_cache","antiair_battery","logistics_center","airstrip"] and not has_operational("construction_center"):
+			return "Needs an operational Construction Center at this outpost"
 	if kind == "research_facility":
 		for site in [self]+neighbours:
 			if site.side == side and site.buildings.values().any(func(b): return b.kind == kind):
@@ -640,10 +654,7 @@ func queue(id: String, product: String, economy) -> bool:
 	var building: Dictionary = buildings.get(id,{})
 	var inputs: Dictionary = Diplomacy.production_inputs(building.get("kind",""),product)
 	var cost := price(product,economy)
-	if queue_error(id,product,economy.gold,economy.stockpiles,population_of(economy),economy) != "" or not economy.spend(cost):
-		return false
-	if not _spend_materials(id,inputs,economy):
-		economy.gold += cost
+	if queue_error(id,product,economy.gold,economy.stockpiles,population_of(economy),economy) != "" or not _charge(id,cost,inputs,economy):
 		return false
 	var crew := _take_crew(product,economy,self)
 	var profile := training_profile(id,product)
@@ -651,6 +662,15 @@ func queue(id: String, product: String, economy) -> bool:
 		"training":profile.bonus,"gold_cost":cost,"inputs":inputs,"personnel":crew})
 	if product == "miner" and "miners_bought" in economy:
 		economy.miners_bought += 1
+	return true
+
+# Gold, then materials; the gold comes back if the materials are short.
+func _charge(id: String, cost: float, inputs: Dictionary, economy) -> bool:
+	if not economy.spend(cost):
+		return false
+	if not _spend_materials(id,inputs,economy):
+		economy.gold += cost
+		return false
 	return true
 
 # Total Working-Age + staffed building workers available for recruitment; INF for isolated callers without population.
@@ -719,10 +739,7 @@ func queue_kit_infantry(kit: String, id: String, economy) -> bool:
 	if kit_munitions(kit) > 0:
 		inputs["advanced_munitions"] = kit_munitions(kit)
 	var total_cost := float(Data.PRODUCTS.infantry.cost)+kit_cost(kit)
-	if not economy.spend(total_cost):
-		return false
-	if not _spend_materials(id,inputs,economy):
-		economy.gold += total_cost
+	if not _charge(id,total_cost,inputs,economy):
 		return false
 	var profile := training_profile(id,"infantry")
 	var duration := float(profile.duration)+kit_seconds(kit)

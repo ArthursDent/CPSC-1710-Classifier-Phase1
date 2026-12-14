@@ -164,6 +164,8 @@ const SETTING_LABELS := {
 	"frontsstartbaseincomegmin":"fronts_base_income", "outpostincomegmin":"outpost_gold",
 	"outpostpopulationpermin":"outpost_population",
 	"startingammobullets":"starting_ammo_bullets", "startingammoshells":"starting_ammo_shells", "startingammorockets":"starting_ammo_rockets",
+	"outpoststartingbullets":"outpost_ammo_bullets", "outpoststartingshells":"outpost_ammo_shells", "outpoststartingrockets":"outpost_ammo_rockets",
+	"truckbulletcapacity":"truck_ammo_bullets", "truckshellcapacity":"truck_ammo_shells", "truckrocketcapacity":"truck_ammo_rockets",
 	"basicammobulletspermin":"basic_ammo_bullets_per_min", "basicammoshellspermin":"basic_ammo_shells_per_min", "basicammorocketspermin":"basic_ammo_rockets_per_min",
 	"ammobulletsstorecap":"ammo_bullets_store_cap", "ammoshellsstorecap":"ammo_shells_store_cap", "ammorocketsstorecap":"ammo_rockets_store_cap",
 	"boxcarammobulletscapacity":"boxcar_ammo_bullets", "boxcarammoshellscapacity":"boxcar_ammo_shells", "boxcarammorocketscapacity":"boxcar_ammo_rockets",

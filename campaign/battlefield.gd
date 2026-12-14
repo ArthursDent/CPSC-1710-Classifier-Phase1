@@ -39,7 +39,7 @@ const PIECE_FRACTION := FINE/CELL_SIZE # A piece's share of the old whole-cell c
 
 var structures: Dictionary = {}
 var structure_positions: Dictionary = {} # Bunker cell -> chosen position inside its reserved cell.
-var structure_sides: Dictionary = {} # Minefield cell -> owning side ("blue" or "red"); missing defaults to "blue".
+var structure_sides: Dictionary = {} # Work cell (minefield, bunker, trench...) -> owning side ("blue" or "red"); missing defaults to "blue".
 var rock_obstacles: Array[Rect2] = [] # Rendered rock footprints, in map units; shared by both factions.
 var navigation_obstacles: Array[Rect2] = [] # Buildings for one synchronous combined route search.
 var _rock_cells := {} # Coarse spatial buckets keep local orders independent of scenery count.
@@ -419,8 +419,7 @@ func place(kind: String, point: Vector2, side: String = "blue") -> bool:
 		return false
 	structures[cell] = kind
 	structure_positions.erase(cell)
-	if kind == "minefield": structure_sides[cell] = side
-	else: structure_sides.erase(cell)
+	structure_sides[cell] = side
 	return true
 
 
