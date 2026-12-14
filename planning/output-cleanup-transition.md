@@ -69,8 +69,79 @@ Removal and retained-evidence records:
 `outputs/cleanup-commercial-removal-20261213/removal.json` and
 `preserved-evidence.json`. The first command stopped on a PowerShell parameter
 error during preflight, before any removal; the corrected command completed.
-Next action: review remaining older commercial exports/staging snapshots and
-propose a separate removal scope. No further deletion has been approved.
+The subsequent [comprehensive assessment](comprehensive-commercial-assessment-20261213.md)
+reviews remaining outputs, runtime dependencies, test reductions and a private
+code-only review setup. User selected only paper, figures and final summaries
+for local research retention; the proposed 61-file bundle is 5.74 MiB. About
+83.25 GiB of noncommercial files are candidates, subject to the listed changed/new
+file and active-work gates. No further original deletion has been approved.
+The verified raw-tree exclusion and disposable-copy cleanup are now in the
+commercial build workflow. The hosted private-review setup is unpublished.
+
+## First bulk offload — approved and completed December 13
+
+The [batch 1 manifest](../outputs/commercial-offload-batch1-20261213/README.md)
+lists 11,116 current files in 11 directories, totaling 20.16 GiB. Each matched
+the sealed archive by SHA-256, and all required shard components have recorded
+provider verification. The scope is older Windows packages, staging copies
+and duplicate smoke players. After approval, a fresh scan matched every file,
+checked exclusive access and found no referencing processes. All 11 listed
+directories were removed, totaling 21,642,099,086 logical bytes. A post-check
+rehashed 101 protected files, including the packs of both verified releases,
+archive receipts, all 61 paper copies, and retained parent logs and reports.
+[Removal receipt](../outputs/commercial-offload-batch1-20261213/removal.json).
+
+## Second bulk offload — approved and completed December 13
+
+The [batch 2 manifest](../outputs/research-offload-batch2-20261213/README.md)
+contains 71,875 archive-matched files totaling 4.56 GiB. It covers only the
+historical scripted pretraining sample directory and the Experiment 1 retrieval
+tarball. Fresh checks matched every approved file and confirmed exclusive access.
+No running process referenced either candidate path. Both targets were removed,
+freeing 4,900,205,435 logical bytes. The post-check matched 584 retained hashes,
+including all 256 extracted E1 match manifests, all 61 paper copies, and the
+live classifier's development Python executable. The model-labelled exports
+and Experiment 2 originals were outside the batch.
+[Removal receipt](../outputs/research-offload-batch2-20261213/removal.json).
+
+## Third bulk offload — approved and completed December 13
+
+The [batch 3 manifest](../outputs/research-offload-batch3-20261213/README.md)
+contains three archive-matched files totaling 1.85 GiB. It covers a December 4
+Experiment 1 retrieval tarball, the balance-sweep deployment tarball, and the
+older copy of the Git history bundle. The extracted evidence, result archives,
+current Git history, and byte-identical final-preservation bundle remain local.
+Fresh checks matched all three approved files, confirmed one local hard link
+per file and exclusive access, and found no processes using the candidate
+paths. All three files were removed, totaling 1,990,667,910 logical bytes.
+The post-check matched 149 retained hashes, including the final Git bundle,
+80 extracted Experiment 1 match manifests, the balance results tarball, and
+all 61 paper copies. The sampled pine import in four pilot copies has five
+links, and those caches stay local.
+[Removal receipt](../outputs/research-offload-batch3-20261213/removal.json).
+
+## Remaining cache allocation — December 13
+
+The [allocation audit](../outputs/remaining-storage-audit-20261213/README.md)
+measured 134,284 files on Windows. Four historical pilot import caches total
+4.86 GiB logically and would release only 25.6 MiB of file allocation within
+the measured scope. The largest import shares its file ID with the main cache.
+Fourteen historical workbook dependency folders have 5.12 GiB of measured
+allocation across 123,564 single-link files, all matching indexed archive size
+and verified shard receipts. The next proposed manifest needs fresh hashes.
+No files were moved or removed.
+
+## Fourth bulk offload — approved and completed December 13
+
+The [batch 4 manifest](../outputs/workbook-offload-batch4-20261213/README.md)
+lists all 123,564 files in 14 historical workbook dependency folders. Every
+file matched the archive by SHA-256 and had one hard link. The batch totals
+4.93 GiB in logical file sizes and 5.12 GiB of measured file allocation. A
+fresh preflight matched all hashes and verified exclusive access before removal.
+All 14 approved folders were removed. Windows free space increased by 5.13 GiB
+during the operation. Post-removal hashes matched 400 retained files, including
+the live balance workbook, all 42 workbook backups, and the 61 paper copies.
+[Removal receipt](../outputs/workbook-offload-batch4-20261213/removal.json).
 
 The sections below retain the preparation and interruption history; this current
 result supersedes earlier incomplete-transfer statements.
@@ -395,3 +466,39 @@ Dependency report `python-environment.json` records Python 3.13.15 and 29 projec
 packages; it was uploaded and independently file-ID/SHA-256 verified. All
 authorization/session files remain excluded from every archive. Original sources,
 paid recordings, freezes and ledgers have not been moved, deleted or overwritten.
+
+## Removal line of effort, batches 1–10 and map/test cleanup (moved from M1.md, 2026-12-13)
+
+Receipts: `outputs/*-offload-batch<N>-20261213/removal.json` (batches 9–10 also keep `removal.log`).
+Every batch re-hashed its files against the sealed Drive archive and re-verified the retained evidence afterward.
+
+| Batch | Removed | Notes |
+| --- | --- | --- |
+| 1 | 11,116 files / 20.16 GiB | 11 older Windows build, staging and smoke dirs; both retained packs, paper bundle and receipts reverified |
+| 2 | 71,875 files / 4.56 GiB | scripted-pretraining samples, one E1 retrieval tarball; 584 retained files matched |
+| 3 | 1.85 GiB | two archived tarballs and an earlier Git bundle; 149 retained files matched |
+| 4 | 123,564 files / 4.93 GiB | 14 historical workbook dependency folders; 400 retained files matched (live workbook and 42 backups). [Allocation audit](../outputs/remaining-storage-audit-20261213/README.md) |
+| 5 | 124,709 files / 10.25 GiB | 203 folders; 71 retained verified. Holds reviewed first: [holds review](cleanup-holds-review-20261213.md); new E2 files, screenshots and LFS dataset archived ([increment](preservation-increment-20261213.md)) |
+| 6 | 25,043 files / 15.93 GiB | 18 folders incl. four E2 recording folders; four gemma pilots held |
+| 7 | 21,034 files / 7.85 GiB | four pilots, sealed E2 protocol/models; live classifier Python kept (hard links: free space rose ~0.9 GiB) |
+| 8 | 27,098 files / 0.83 GiB | live classifier venv; classifier is now inert in development ("Local classifier runtime unavailable"), never in the commercial export. Code, `assets/commander_networks/`, `tools/classifier_data/live_inference.py` kept |
+| 9 | 109,199 files / 14.19 GiB | nine research folders (volume free 137.5 → 152.9 GB). README header text is garbled; receipt is the JSON line at the end of `removal.log` |
+| 10 | 4,308 files / 0.22 GiB | `outputs/strategy-batch`; `data/matches` emptied (7,899 archive-verified + 57 post-archive test files, recorded in `matches-exceptions.json`; 623 empty dirs remain, access denied); `datasets/` removed by `git rm` after hashes matched the increment manifest (staged, uncommitted; `.gitattributes` LFS line remains). Volume free ≈155.6 GB |
+
+**Map removal (original + two-site): deferred ("keep for now").** Making Fronts the default start broke 65/205 suites;
+172 test files run on the original coordinate frame and `shared/world.gd` has ~70 `Map.enabled` branches. Trial edit reverted.
+
+**Two-site template cleanup (done 2026-12-13).** Removed the `prepared`/`prepared_pair` templates, `PlayTwoSite.cmd`,
+`tools/two_site_review/`, `tools/strategy_maps/two_site.gd`, `tools/model_runner/recorded_two_site.gd`. `normal` stays only for
+the combat playtest arena. `world/two_site_start.gd` accepts `normal`, `fronts`, `ridge_pass` and rejects `red*` sites.
+Shared test helpers now live in `tests/world_two_site_base.gd`.
+- Suites deleted: `strategy_batch`, `strategy_maps`, `commander_async/budget/duel`, `two_site_commander_review`, `two_site_review_fixes`,
+  `two_site_scripted_construction`, `world_two_site_{map,access,chains,pair,capture,center_loss,services,embassy,unlocks,trade}`,
+  `two_site_defenses`, `helicopter_two_site`, `commander_trenches`, `export_hub`, `export_rail`, `logistics_center`, `logistics_step3`.
+- Re-pointed to Fronts: `action_bars`, `hud_compact`, `open_issues_nov26`, `train`, `playtest_slice4`, `start_parity`, `helicopter_opening`.
+  `cargo_truck` and `rail` keep rule slices only.
+- **Coverage gap:** Export Hub, Logistics Center, embassy, services, unlocks, trade, capture, center-loss and cargo-truck/rail world
+  behaviour on the Fronts hub/outposts have no world-level test.
+- SOAK list in `tools/run_regression.py` trimmed to existing suites; soak not rerun.
+- Data-loss note: uncommitted edits by another contributor in `tests/test_world_two_site_map.gd` were lost when the file was deleted with `git rm -f`.
+- Nothing from this line is committed.
