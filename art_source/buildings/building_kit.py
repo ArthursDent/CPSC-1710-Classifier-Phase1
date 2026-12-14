@@ -106,3 +106,25 @@ def arch(cx, half_w, z0, rise, segs=10):
     """Arc profile points (left to right) for prism_y: a hangar vault."""
     import math
     return [(cx - half_w * math.cos(math.pi * i / segs), z0 + rise * math.sin(math.pi * i / segs)) for i in range(segs + 1)]
+
+
+def foundation_skirt(P, sx, sy, depth=3.5, pad_z=0.12):
+    """Concrete slab + subterranean skirt so buildings sit flush on sloped terrain without a separate Godot BoxMesh."""
+    mat("Foundation", hexc("#686963"))
+    return box(f"{P}_FoundationSkirt", (sx + 0.6, sy + 0.6, depth + pad_z), (0, 0, pad_z - (depth + pad_z) / 2), "Foundation")
+
+
+def building_pbr_textures(root_dir):
+    """Load local CC0 Poly Haven concrete/stone and ambientCG steel textures for Cycles atlas baking."""
+    import bpy
+    def load(rel, non_color=False):
+        p = root_dir + rel
+        img = bpy.data.images.load(p, check_existing=True)
+        if non_color:
+            img.colorspace_settings.name = 'Non-Color'
+        return img
+    return {
+        "concrete_diff": load("assets/third_party/polyhaven_rocks/stone_01/textures/stone_01_diff_1k.jpg"),
+        "concrete_arm": load("assets/third_party/polyhaven_rocks/stone_01/textures/stone_01_arm_1k.jpg", non_color=True),
+        "metal": load("assets/ui/steel/panel.png"),
+    }

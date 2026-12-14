@@ -96,7 +96,7 @@ func _check_exact_positions() -> void:
 		check(issued.execute(gun_order,obs,m.forces,0.0).status == "accepted" and m._red_units(side)[gun].destination == point,"Artillery moves to exact coordinates without attack standoff")
 
 	# Exercise normal provider -> match -> recorder -> replay with fractional coordinates.
-	var source := Match.new({"match_id":"test-exact-position","seed":2,"time_limit":12.0,"provider":PointProvider.new()})
+	var source := Match.new({"match_id":"test-exact-position","seed":2,"time_limit":12.0,"provider":PointProvider.new(),"record":true})
 	var first: Dictionary = source.run()
 	var rows := Recorder.read_lines(source.recorder.folder.path_join("decisions.jsonl"))
 	var inputs := Recorder.read_lines(source.recorder.folder.path_join("inputs.jsonl"))
@@ -163,7 +163,7 @@ func _check_builder_exit() -> void:
 		check(builder.destination == next,side+" completion preserves a subsequent move order")
 
 func _check_spatial_capture() -> void:
-	var m := Match.new({"match_id":"test-commander-capture","provider":Scripted.new({}),"scenario":"economy","condition":"accelerated","capture_spatial":true,"fire_support_start":true})
+	var m := Match.new({"match_id":"test-commander-capture","provider":Scripted.new({}),"scenario":"economy","condition":"accelerated","capture_spatial":true,"fire_support_start":true,"record":true})
 	check(m.forces._units.values().any(func(u): return u.has("artillery")) and m.forces._enemies.values().any(func(u): return u.has("artillery")),"Research start gives both factions artillery")
 	check(m.red_economy.stockpiles.uas_small_isr == m.blue_economy.stockpiles.uas_small_isr and m.red_economy.stockpiles.uas_small_isr >= 3,"Research start gives matched ISR stock")
 	m._decide("tick")

@@ -27,7 +27,7 @@ static func cutout(texture: Texture2D) -> Texture2D:
 
 static func icon(product: String) -> Texture2D:
 	if not _cache.has(product):
-		var aliases := {"javelin_infantry":"kit_javelin","sa7_infantry":"kit_sa7","stinger_infantry":"kit_stinger", "machine_gun_infantry":"kit_machine_gun","armoured_infantry":"kit_armour"}
+		var aliases := {"javelin_infantry":"kit_javelin","sa7_infantry":"kit_sa7","stinger_infantry":"kit_stinger", "machine_gun_infantry":"kit_machine_gun","armoured_infantry":"kit_armour","rail":"rail_track"}
 		var key: String = aliases.get(product,product)
 		if key.begins_with("uas_") and key != "uas_team_medium" and key != "uas_team_large": key = "drone_"+key.trim_prefix("uas_")
 		var path := "res://assets/ui/catalogue/"+key+".png"

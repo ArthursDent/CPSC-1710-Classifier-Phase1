@@ -71,7 +71,7 @@ func _initialize() -> void:
 		var friend: String = f.add_enemy_product("infantry",Vector2(300,333)) if side == "red" else f.add_product("infantry",Vector2(300,333))
 		check(book.execute(command,old,f,3.0).status == "accepted",side+": friendly proximity permits HE mission")
 	var provider := MissionProvider.new()
-	var m := Match.new({"match_id":"test-commander-fire-mission","provider":provider,"capture_spatial":true})
+	var m := Match.new({"match_id":"test-commander-fire-mission","provider":provider,"capture_spatial":true,"record":true})
 	provider.gun = m.forces.add_enemy_product("artillery_105",Vector2(450,333))
 	m.forces._enemies[provider.gun].gun_deployment = 1.0
 	m.knowledge.reports.old = {"id":"old","kind":"rifle","type":"unit","position":Vector2(300,333),"last_seen":-120.0,"hp_fraction":1.0}

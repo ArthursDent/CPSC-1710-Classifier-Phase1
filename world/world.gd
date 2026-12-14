@@ -49,9 +49,10 @@ var oil_view := OilView.new()
 const RailView = preload("res://world/rail_view.gd")
 var rail_view := RailView.new()
 
-const MIN_ALTITUDE := 35.0
+const MIN_ALTITUDE := 5.0
 const MAX_ALTITUDE := 9000.0
 const ZOOM_STEP := 1.18
+const YAW_RATE := 1.6 # rad/s for Q/E camera orbit.
 # Unit models fade out and map symbols fade in across this altitude band.
 const SYMBOL_FADE := Vector2(450.0,1100.0)
 const MODEL_CUTOFF := 1400.0
@@ -177,8 +178,11 @@ var map_symbols: Array[Label3D] = []
 var battlefield_feedback
 var dragging := false
 var tilt := 0.0 # Degrees the view is lowered toward the horizon (Ctrl+middle-drag; Home resets).
-const MAX_TILT := 42.0
-const MIN_PITCH_DEGREES := 10.0
+var camera_yaw := 0.0 # Radians around focus (0 = north-up; Q/E or Ctrl+middle-drag rotates; Home resets).
+var unit_view_id := "" # Unit ID tracked in Total War-style ground Unit View (U / Insert / HUD button).
+var unit_view_button := Button.new()
+const MAX_TILT := 49.0
+const MIN_PITCH_DEGREES := 3.0
 var notice := ""
 var notice_time := 0.0
 
@@ -436,11 +440,12 @@ func _ready() -> void:
 		for arg: String in OS.get_cmdline_user_args():
 			if arg.begins_with("--blue-port="): settings["blue_port"] = int(arg.get_slice("=",1))
 			if arg.begins_with("--red-port="): settings["port"] = int(arg.get_slice("=",1))
-		start_model_duel(settings)
+		start_model_duel(settings,"--record-match" in OS.get_cmdline_user_args())
 	elif "--commander-test" in OS.get_cmdline_user_args():
-		start_commander_test({"provider":"external"} if "--external-commander" in OS.get_cmdline_user_args() else {})
+		start_commander_test({"provider":"external"} if "--external-commander" in OS.get_cmdline_user_args() else {},
+			"--record-match" in OS.get_cmdline_user_args())
 
-func start_commander_test(settings: Dictionary = {}, record := true) -> void:
+func start_commander_test(settings: Dictionary = {}, record := false) -> void:
 	if OS.has_feature("commercial") and settings.get("provider","") == "external": return
 	if map_site_id != "":
 		_notify("Restart the normal scene to use Commander test")
@@ -553,7 +558,7 @@ func start_fronts_commander(personality: String, blue := "") -> void:
 	commander = FrontsCommander.new({"world":self,"fronts_name":personality,"blue_name":blue})
 	_notify("Red commander: %s" % personality.replace("_"," + ").capitalize()+("; Blue commander: %s" % blue.replace("_"," + ").capitalize() if blue != "" else ""))
 
-func start_model_duel(settings: Dictionary = {}, record := true) -> void:
+func start_model_duel(settings: Dictionary = {}, record := false) -> void:
 	if OS.has_feature("commercial"): return
 	start_commander_test(settings.merged({"duel":true,"provider":"external"},true),record)
 
@@ -652,10 +657,12 @@ func _build_environment() -> void:
 	sun.directional_shadow_max_distance = 450
 	add_child(sun)
 
-# Haze belongs to ground-level views: it fades out as the camera climbs to the theatre overview.
+# Haze belongs to ground-level views: it fades out as the camera climbs to the theatre overview,
+# and thickens slightly near horizontal pitch so the dynamic 4.5 km horizon clip blends into the sky.
 func _update_atmosphere() -> void:
 	if scene_environment != null:
-		scene_environment.fog_density = FOG_DENSITY*clampf(1.0-altitude/FOG_CLEAR_ALTITUDE,0.0,1.0)
+		var horizon_boost := lerpf(2.2,1.0,smoothstep(6.0,26.0,rad_to_deg(pitch())))
+		scene_environment.fog_density = FOG_DENSITY*horizon_boost*clampf(1.0-altitude/FOG_CLEAR_ALTITUDE,0.0,1.0)
 
 # Terrain height in metres at a ground position (x, z metres); 0 outside the baked regions.
 func height_at(metres: Vector2) -> float:
@@ -1051,11 +1058,19 @@ func _build_hud() -> void:
 		if id in [0,1]: new_skirmish.call_deferred("fronts" if id == 0 else "ridge_pass"))
 	hud.add_child(new_map)
 	smoke_button.text = "Fire smoke"
-	smoke_button.position = Vector2(192,48)
+	smoke_button.position = Vector2(308,48)
 	smoke_button.size = Vector2(110,30)
 	smoke_button.visible = false
 	smoke_button.pressed.connect(begin_smoke)
 	hud.add_child(smoke_button)
+	unit_view_button.name = "UnitView"
+	unit_view_button.text = "Unit view (U)"
+	unit_view_button.toggle_mode = true
+	unit_view_button.focus_mode = Control.FOCUS_NONE
+	unit_view_button.position = Vector2(192,48)
+	unit_view_button.size = Vector2(108,30)
+	unit_view_button.pressed.connect(func(): toggle_unit_view())
+	hud.add_child(unit_view_button)
 	select_box.color = Color(SELECTED,0.15)
 	select_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	select_box.visible = false
@@ -1078,7 +1093,7 @@ func _build_hud() -> void:
 	hud.add_child(status)
 	var help := controls_help
 	help.tooltip_text = "Select all at this site:\nCtrl+I Infantry · Ctrl+C Armor · Ctrl+D Drones\nCtrl+R Artillery · Ctrl+H Aviation · Ctrl+B Dozers"
-	help.text = "Click or drag to select · Right-click move/target · M T F C orders · Wheel zoom · Middle-drag pan · Ctrl+middle-drag tilt · F6 balance"
+	help.text = "Click or drag to select · Right-click move/target · M T F C orders · Wheel zoom · WASD/middle-drag pan · Q/E or Ctrl+middle-drag rotate/tilt · U unit view · F6 balance"
 	help.clip_text = true
 	help.visible = false # The control hints are the status line's tooltip.
 	status.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -1330,16 +1345,106 @@ func tilt_camera(degrees: float) -> void:
 	tilt = clampf(tilt+degrees,0.0,MAX_TILT)
 	_update_camera()
 
+func rotate_camera(radians: float) -> void:
+	camera_yaw = wrapf(camera_yaw+radians,-PI,PI)
+	_update_camera()
+
+func reset_camera_angles() -> void:
+	exit_unit_view(false)
+	camera_yaw = 0.0
+	tilt = 0.0
+	_update_camera()
+
+func _unit_for_camera(id: String) -> Dictionary:
+	if id == "": return {}
+	if spectator_mode:
+		if forces._units.has(id): return forces._units[id]
+		if forces._enemies.has(id): return forces._enemies[id]
+		return {}
+	return player_units().get(id,{})
+
+func enter_unit_view(id := "") -> bool:
+	var target_id := id
+	if target_id == "":
+		target_id = selected_id
+		if target_id == "" and not selected_units().is_empty():
+			target_id = selected_units()[0]
+	var unit := _unit_for_camera(target_id)
+	if unit.is_empty() or float(unit.get("hp",0.0)) <= 0.0:
+		unit_view_button.set_pressed_no_signal(false)
+		_notify("Select a friendly unit first for Unit View")
+		return false
+	unit_view_id = target_id
+	focus = World.to_metres(unit.position)
+	var facing: Vector2 = unit.get("watch_direction",Vector2.LEFT)
+	if facing.length_squared() < 0.0001: facing = Vector2.LEFT
+	camera_yaw = atan2(-facing.x,-facing.y)
+	var airborne := bool(unit.get("aircraft",false)) and not bool(unit.get("landed",false))
+	altitude = 18.0 if airborne else 6.5
+	tilt = 40.0 if airborne else 46.0
+	unit_view_button.set_pressed_no_signal(true)
+	_update_camera()
+	_notify("Unit View: %s · Q/E or Ctrl+middle-drag orbit · Wheel zoom · U / Home / WASD exit" % target_id)
+	return true
+
+func exit_unit_view(announce := true) -> void:
+	if unit_view_id == "":
+		unit_view_button.set_pressed_no_signal(false)
+		return
+	unit_view_id = ""
+	unit_view_button.set_pressed_no_signal(false)
+	if altitude < 35.0:
+		altitude = 45.0
+		if tilt > 28.0: tilt = 22.0
+		_update_camera()
+	if announce:
+		_notify("Exited Unit View")
+
+func toggle_unit_view() -> bool:
+	if unit_view_id != "":
+		exit_unit_view(true)
+		return false
+	return enter_unit_view()
+
+func _sync_unit_view() -> void:
+	if unit_view_id == "": return
+	var unit := _unit_for_camera(unit_view_id)
+	if unit.is_empty() or float(unit.get("hp",0.0)) <= 0.0:
+		exit_unit_view(false)
+		return
+	var target_m := World.to_metres(unit.position)
+	if unit_nodes.has(unit_view_id):
+		var gpos: Vector3 = unit_nodes[unit_view_id].group.position
+		target_m = Vector2(gpos.x,gpos.z)
+	elif enemy_nodes.has(unit_view_id):
+		var epos: Vector3 = enemy_nodes[unit_view_id].group.position
+		target_m = Vector2(epos.x,epos.z)
+	if focus.distance_squared_to(target_m) > 0.0004:
+		focus = target_m
+		_update_camera()
+
+func _effective_lod_altitude(world_pos: Vector3) -> float:
+	if altitude < 35.0 or rad_to_deg(pitch()) < 35.0:
+		return maxf(altitude,camera.position.distance_to(world_pos)*0.65)
+	return altitude
+
 func _update_camera() -> void:
 	altitude = clampf(altitude,MIN_ALTITUDE,MAX_ALTITUDE)
 	var extent := World.to_metres(World.BOUNDS.size)
 	var start := World.to_metres(World.BOUNDS.position)
 	focus = focus.clamp(start,start+extent)
-	var back := altitude/tan(pitch())
+	var p := pitch()
+	var back := altitude/tan(p)
+	var offset := Vector2(sin(camera_yaw),cos(camera_yaw))*back
 	var base := height_at(focus)
-	camera.near = clampf(altitude*0.02,0.5,20.0) # Depth precision at height: roads and ground decals z-fought.
-	camera.position = Vector3(focus.x,base+altitude,focus.y+back)
-	camera.look_at(Vector3(focus.x,base,focus.y),Vector3.UP)
+	var cam_xz := focus+offset
+	var cam_y := maxf(base+altitude,height_at(cam_xz)+2.5)
+	var horizon_t := clampf(maxf(smoothstep(8.0,32.0,rad_to_deg(p)),smoothstep(60.0,900.0,altitude)),0.0,1.0)
+	camera.far = lerpf(4500.0,40000.0,horizon_t)
+	camera.near = clampf(altitude*0.02,0.4,20.0) # Depth precision at height: roads and ground decals z-fought.
+	camera.position = Vector3(cam_xz.x,cam_y,cam_xz.y)
+	var look_lift := lerpf(2.4,0.0,smoothstep(7.0,35.0,altitude))
+	camera.look_at(Vector3(focus.x,base+look_lift,focus.y),Vector3.UP)
 	_apply_detail()
 	_update_atmosphere()
 	if battlefield_feedback != null: battlefield_feedback.queue_redraw()
@@ -1353,6 +1458,7 @@ func set_fog(enabled: bool) -> void:
 	fog_button.set_pressed_no_signal(enabled)
 
 func fit_theatre() -> void:
+	exit_unit_view(false)
 	focus = World.to_metres(World.BOUNDS.get_center())
 	altitude = MAX_ALTITUDE
 	_update_camera()
@@ -1398,6 +1504,12 @@ func screen_to_theatre(screen: Vector2) -> Variant:
 	return null if ground == null else World.from_metres(ground)
 
 func zoom_at(screen: Vector2, factor: float) -> void:
+	if unit_view_id != "":
+		altitude *= factor
+		if altitude > 250.0:
+			exit_unit_view(false)
+		_update_camera()
+		return
 	var before: Variant = screen_to_ground(screen)
 	altitude *= factor
 	_update_camera()
@@ -1428,29 +1540,33 @@ func _apply_detail() -> void:
 		var view: Dictionary = unit_nodes[id]
 		var chosen: bool = id != "" and (id == selected_id or picked.has(id))
 		var unit: Dictionary = mine.get(id,{})
-		if show_models and view.get("detail_dirty",false) and not unit.is_empty() and not _off_screen(view.group.position):
+		var unit_show := show_models and _effective_lod_altitude(view.group.position) < MODEL_CUTOFF
+		if unit_show and view.get("detail_dirty",false) and not unit.is_empty() and not _off_screen(view.group.position):
 			_pose(view,unit,0.0)
-		if view.group.visible != show_models: view.group.visible = show_models
-		if view.symbol.visible != (not hide_unit_labels): view.symbol.visible = not hide_unit_labels
+		if view.group.visible != unit_show: view.group.visible = unit_show
+		if view.symbol.visible != (not hide_unit_labels or not unit_show): view.symbol.visible = not hide_unit_labels or not unit_show
 		if not unit.is_empty():
-			var tag := _player_symbol_text(unit,chosen,show_models)
+			var tag := _player_symbol_text(unit,chosen,unit_show)
 			if view.symbol.text != tag: view.symbol.text = tag
-		var size := 44 if glyphs else (30 if show_models or chosen else 22)
+		var size := 44 if glyphs else (30 if unit_show or chosen else 22)
 		if view.symbol.font_size != size: view.symbol.font_size = size
-		_set_label_alpha(view.symbol,0.9 if compact else (lerpf(0.0,1.0,symbol_alpha) if not chosen else maxf(0.8,symbol_alpha)))
+		var u_alpha := smoothstep(SYMBOL_FADE.x,SYMBOL_FADE.y,_effective_lod_altitude(view.group.position))
+		_set_label_alpha(view.symbol,0.9 if compact else (lerpf(0.0,1.0,u_alpha) if not chosen else maxf(0.8,u_alpha)))
 	for id: String in enemy_nodes:
 		var view: Dictionary = enemy_nodes[id]
 		var seen: bool = spectator_mode or forces._visible.has(id)
-		if show_models and seen and view.get("detail_dirty",false) and not _off_screen(view.group.position):
+		var unit_show := show_models and _effective_lod_altitude(view.group.position) < MODEL_CUTOFF
+		if unit_show and seen and view.get("detail_dirty",false) and not _off_screen(view.group.position):
 			var unit: Dictionary = forces._enemies.get(id,{})
 			if not unit.is_empty(): _pose(view,unit,0.0)
-		if view.group.visible != (show_models and seen): view.group.visible = show_models and seen
-		if view.symbol.visible != (seen and not hide_unit_labels): view.symbol.visible = seen and not hide_unit_labels
+		if view.group.visible != (unit_show and seen): view.group.visible = unit_show and seen
+		if view.symbol.visible != (seen and (not hide_unit_labels or not unit_show)): view.symbol.visible = seen and (not hide_unit_labels or not unit_show)
 		var tag := (_role_glyph(forces._enemies.get(id,{})) if glyphs else "▮") if compact else ("✕ "+id if spectator_mode else "✕")
 		if view.symbol.text != tag: view.symbol.text = tag
-		var size := 44 if glyphs else (30 if show_models else 22)
+		var size := 44 if glyphs else (30 if unit_show else 22)
 		if view.symbol.font_size != size: view.symbol.font_size = size
-		_set_label_alpha(view.symbol,0.9 if compact else lerpf(0.25,1.0,symbol_alpha))
+		var e_alpha := smoothstep(SYMBOL_FADE.x,SYMBOL_FADE.y,_effective_lod_altitude(view.group.position))
+		_set_label_alpha(view.symbol,0.9 if compact else lerpf(0.25,1.0,e_alpha))
 	for id: String in neutral_nodes:
 		var view: Dictionary = neutral_nodes[id]
 		var seen: bool = spectator_mode or forces._visible.has(id)
@@ -1904,8 +2020,9 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		view["post"] = post
 		view.erase("pose_at")
 		view.erase("far_signature")
+	var lod_alt := _effective_lod_altitude(view.group.position)
 	# Far view: a rifle company whose visible state is unchanged needs no pose work at all.
-	if unit.kind == "rifle" and altitude >= infantry_lod_altitude and not resuming and delta > 0.0 and not para and rope.is_empty():
+	if unit.kind == "rifle" and lod_alt >= infantry_lod_altitude and not resuming and delta > 0.0 and not para and rope.is_empty():
 		var signature := [unit.position,unit.get("watch_direction",Vector2.LEFT),alive_members(unit),unit.get("volleys",0),unit.get("dug_in",false),
 			floori(float(unit.get("suppression",0.0))/4.0),moving,unit.get("aim"),unit.reload > 0.000001,unit.get("sa7",false),unit.get("javelin",false),unit.get("equipment",[]).duplicate(),unit.get("grenades_ammo",0)]
 		if view.get("far_signature") == signature:
@@ -1942,7 +2059,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 	var aim: Variant = ground(unit.aim,1.8) if firing else null
 	# A stationary rifle company (position, facing and survivors unchanged) keeps its member transforms;
 	# only the animation is stepped. This skips ~12 terrain lookups and transform writes per company per tick.
-	var far: bool = unit.kind == "rifle" and not inside and altitude >= infantry_lod_altitude and view.members.size() > FAR_MEMBERS
+	var far: bool = unit.kind == "rifle" and not inside and lod_alt >= infantry_lod_altitude and view.members.size() > FAR_MEMBERS
 	var stride := maxi(1,view.members.size()/FAR_MEMBERS)
 	var settled: bool = unit.kind == "rifle" and not resuming and not para and rope.is_empty() and view.get("pose_at") == at and view.get("pose_yaw") == yaw and view.get("pose_alive") == alive and view.get("pose_far") == far
 	if unit.kind == "rifle":
@@ -2499,6 +2616,9 @@ func select_unit(id: String) -> void:
 	if id != "":
 		selected_group.append(id)
 		follow_selection()
+		if unit_view_id != "" and unit_view_id != id and player_units().has(id):
+			unit_view_id = id
+			_sync_unit_view()
 	if range_rings != null: range_rings.sync(ranges_held)
 
 # Category selection uses deployed friendly units at the active site (north or south),
@@ -2873,11 +2993,17 @@ const VEHICLE_TURN_RATE := 4.0 # rad/s a vehicle hull is drawn turning
 
 func _process(delta: float) -> void:
 	# Per rendered frame, not per physics step: camera stays smooth and responsive while paused, at any battle speed.
-	var pan_right := Input.is_physical_key_pressed(KEY_D) and not Input.is_key_pressed(KEY_CTRL)
-	var pan := Vector2(float(pan_right)-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
-	if pan != Vector2.ZERO:
-		focus += pan*delta*altitude*0.9
-		_update_camera()
+	var typing := get_viewport().gui_get_focus_owner() is LineEdit
+	var mods := Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_ALT) or Input.is_key_pressed(KEY_META)
+	if not typing and not mods:
+		var yaw_dir := float(Input.is_physical_key_pressed(KEY_E))-float(Input.is_physical_key_pressed(KEY_Q))
+		if yaw_dir != 0.0:
+			rotate_camera(yaw_dir*YAW_RATE*delta)
+		var pan := Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+		if pan != Vector2.ZERO:
+			if unit_view_id != "": exit_unit_view(false)
+			focus += pan.rotated(-camera_yaw)*delta*maxf(altitude,45.0)*0.9
+			_update_camera()
 	# Frame timing for defers_view: a frame starts at its first physics tick, or here when it runs none.
 	var now := Time.get_ticks_usec()
 	var start := frame_start_usec if frame_start_usec != 0 else now
@@ -2900,6 +3026,7 @@ func _process(delta: float) -> void:
 		_sync_units(elapsed)
 		tail_from_usec = 0 # A syncing frame's render is heavier: keep it out of the no-sync tail.
 	_interpolate_views()
+	_sync_unit_view()
 
 # A free spot at a rally point: rings of RALLY_SPACING around it, clear of other units'
 # positions and destinations, so units gathering there do not stack.
@@ -3675,7 +3802,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		forces.end_flank(selected_units())
 		for id in selected_units(): forces.submit_stop(id)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
-		tilt_camera(-tilt)
+		reset_camera_angles()
+	elif event is InputEventKey and event.pressed and not event.echo and not event.ctrl_pressed and not event.alt_pressed and (event.keycode == KEY_U or event.keycode == KEY_INSERT):
+		toggle_unit_view()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
 		set_paused(not duel_paused)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F5:
@@ -3687,11 +3816,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R and production_view.rotate_work():
 		pass
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		var had_modal: bool = right_from != null or production_view.placing != "" or targeting_smoke or pending_order != ""
 		right_from = null
 		_update_drag_preview(Vector2.ZERO)
 		production_view.cancel_placing()
 		targeting_smoke = false
 		cancel_order()
+		if not had_modal and unit_view_id != "":
+			exit_unit_view(true)
 	elif event is InputEventKey and event.pressed and not event.echo and not event.ctrl_pressed and ORDER_KEYS.has(event.keycode):
 		begin_order(ORDER_KEYS[event.keycode])
 	elif event is InputEventMouseMotion and production_view.placing != "" and not dragging:
@@ -3699,12 +3831,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and pending_order == "breach" and not dragging:
 		production_view.preview_breach(event.position)
 	elif event is InputEventMouseMotion and dragging and event.ctrl_pressed:
+		rotate_camera(-event.relative.x*0.007)
 		tilt_camera(-event.relative.y*0.25)
 	elif event is InputEventMouseMotion and dragging:
-		var before: Variant = screen_to_ground(event.position-event.relative)
-		var after: Variant = screen_to_ground(event.position)
-		if before != null and after != null:
-			focus += before-after
+		if unit_view_id != "":
+			rotate_camera(-event.relative.x*0.007)
+			tilt_camera(-event.relative.y*0.25)
+		else:
+			var before: Variant = screen_to_ground(event.position-event.relative)
+			var after: Variant = screen_to_ground(event.position)
+			if before != null and after != null:
+				focus += before-after
+			else:
+				focus += Vector2(-event.relative.x,-event.relative.y).rotated(-camera_yaw)*maxf(altitude,30.0)*0.003
 			_update_camera()
 
 # ---------------------------------------------------------------- action menu
@@ -3725,18 +3864,22 @@ func _spectator_input(event: InputEvent) -> void:
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom_at(event.position,ZOOM_STEP)
 	elif event is InputEventMouseMotion and dragging:
-		if event.ctrl_pressed:
+		if event.ctrl_pressed or unit_view_id != "":
+			rotate_camera(-event.relative.x*0.007)
 			tilt_camera(-event.relative.y*0.25)
 		else:
 			var before: Variant = screen_to_ground(event.position-event.relative)
 			var after: Variant = screen_to_ground(event.position)
 			if before != null and after != null:
 				focus += before-after
-				_update_camera()
+			else:
+				focus += Vector2(-event.relative.x,-event.relative.y).rotated(-camera_yaw)*maxf(altitude,30.0)*0.003
+			_update_camera()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_SPACE: duel_pause.pressed.emit()
-			KEY_HOME: tilt_camera(-tilt)
+			KEY_HOME: reset_camera_angles()
+			KEY_U, KEY_INSERT: toggle_unit_view()
 			KEY_F5: save_game()
 			KEY_F9: load_game()
 

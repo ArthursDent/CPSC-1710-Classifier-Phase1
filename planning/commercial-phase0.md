@@ -24,10 +24,12 @@ Godot editor, source/research folders, or the installed .NET runtime on PATH.
   duel controls and launch entry points are disabled. The live classifier is
   dynamically loaded only in development; it is absent from the commercial PCK.
   External/duel development saves are rejected before restoring commercial state.
-- Research recording stays enabled in development, disabled in commercial
-  builds. Other development exports use `user://replays/`; editor runs retain
-  `res://data/matches/`. Manifests declare `schema_version = 1`; increment it when
-  recorded unit/order types change. Existing frozen experiment code is unchanged.
+- Development play records on request. Add `--record-match` to a development
+  `--commander-test` or single-site `--model-duel` launch, or pass it to
+  `tools/commander_helper/launch_duel.py`. Dedicated research runners request
+  recording explicitly. Commercial builds disable it. Other development exports
+  use `user://replays/`; editor runs use `res://data/matches/`. Manifests declare
+  `schema_version = 1`; increment it when recorded unit/order types change.
 - Built-in unit movement and observation values now match current workbook play:
   infantry march `[25,25,25]`; Technical `[80,70,10]`; armor mostly `[70,70,10]`
   (Abrams `[70,60,10]`); dozer/miner/truck `[65,65,10]`; artillery `[40,40,10]`.
@@ -71,7 +73,9 @@ Release templates disable external script overrides, so no external diagnostic
 script is used. This check catches script, native and managed-load errors through
 the actual player entry point; it is not a full-match or performance benchmark.
 With `--render`, it captures the normal executable's startup frames; inspect the
-PNG before accepting the rendered check.
+PNG before accepting the rendered check. The smoke command keeps the logs,
+images, and `checks.json` and removes the disposable player by default. Pass
+`--keep-player` to keep the copy for diagnostics or manual play.
 
 ## Verification and remaining gates
 

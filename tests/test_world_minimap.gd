@@ -141,6 +141,31 @@ func _run() -> void:
 	await create_timer(0.25).timeout
 	var zoomed_outline: PackedVector2Array = minimap.get("_view_outline")
 	check(zoomed_outline.size() >= 3,"The view outline refreshes after camera movement")
+
+	# 360-degree camera yaw orbit, Total War-style Unit View, low-angle horizon far clip, minimap cone, and save/load.
+	game.rotate_camera(PI*0.5)
+	check(is_equal_approx(game.camera_yaw,PI*0.5),"rotate_camera updates camera_yaw")
+	check(game.camera.position.x > game.focus.x+100.0,"90-degree yaw orbits camera east of focus")
+	game.select_unit(mover)
+	game.forces._units[mover].watch_direction = Vector2.RIGHT
+	check(game.enter_unit_view(),"enter_unit_view activates on selected friendly unit")
+	check(game.unit_view_id == mover and game.unit_view_button.button_pressed,"Unit View tracks selected unit and toggles HUD button")
+	check(game.altitude < 10.0 and rad_to_deg(game.pitch()) <= 10.0,"Unit View drops to ground-level oblique battle sightline")
+	check(game.camera.far <= 5000.0,"Low-angle Unit View engages dynamic 4.5 km horizon far-plane guard")
+	check(game.camera.position.y >= game.height_at(Vector2(game.camera.position.x,game.camera.position.z))+2.4,"Ground clearance clamp keeps camera above terrain")
+	var horizon_outline: PackedVector2Array = minimap.call("camera_outline")
+	check(horizon_outline.size() >= 3,"Minimap camera outline stays valid when top rays point into the sky")
+	var WorldSave = preload("res://world/world_save.gd")
+	var snap: Dictionary = WorldSave.snapshot(game)
+	game.reset_camera_angles()
+	check(game.unit_view_id == "" and is_equal_approx(game.camera_yaw,0.0) and is_equal_approx(game.tilt,0.0),"reset_camera_angles clears Unit View, yaw and tilt")
+	check(WorldSave.restore(game,snap) == "","Save/load restores camera yaw and Unit View state")
+	check(game.unit_view_id == mover and not is_equal_approx(game.camera_yaw,0.0),"Restored save preserves Unit View target and yaw")
+	click(click_screen)
+	await process_frame
+	check(game.unit_view_id == "","Clicking the minimap exits Unit View")
+	game.reset_camera_angles()
+
 	await snap_minimap()
 	game.free()
 	current_scene = null

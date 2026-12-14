@@ -33,7 +33,6 @@ func _run() -> void:
 	game._update_camera()
 	game._sync_units(0.0)
 	for kind: String in ids:
-		if kind in ["logistics_center","basic_munitions_facility","ammo_cache"]: continue # Placeholder art until a model is authored.
 		check(load("res://world/factory_visual.gd").supports(kind),"FactoryVisual supports "+kind)
 		var model: Node3D = view.nodes[ids[kind]].model
 		check(model != null and model.get_meta("building_kind") == kind,"Imported model for "+kind)

@@ -144,11 +144,25 @@ func building_positions() -> Array[Vector2]:
 
 func camera_outline() -> PackedVector2Array:
 	var viewport_size: Vector2 = world.get_viewport().get_visible_rect().size
+	var cam: Camera3D = world.get("camera")
+	var cam_xz := Vector2(cam.position.x,cam.position.z) if cam != null else Vector2.ZERO
+	var max_reach := minf(cam.far*0.85,3200.0) if cam != null else 3200.0
 	var outline := PackedVector2Array()
 	for screen_point: Vector2 in [
 		Vector2.ZERO,Vector2(viewport_size.x,0.0),viewport_size,Vector2(0.0,viewport_size.y)
 	]:
 		var point: Variant = world.call("screen_to_theatre",screen_point)
+		if point == null and cam != null:
+			# Low-angle horizon views aim top corners into the sky; project along the horizontal ray to max_reach.
+			var dir3 := cam.project_ray_normal(screen_point)
+			var dir2 := Vector2(dir3.x,dir3.z)
+			if dir2.length_squared() < 0.0001:
+				return PackedVector2Array()
+			point = World.from_metres(cam_xz+dir2.normalized()*max_reach)
+		elif point != null and cam != null:
+			var hit_m := World.to_metres(point)
+			if cam_xz.distance_to(hit_m) > max_reach:
+				point = World.from_metres(cam_xz+(hit_m-cam_xz).normalized()*max_reach)
 		if point == null:
 			return PackedVector2Array()
 		outline.append(point)
@@ -239,6 +253,7 @@ func _draw_marker(position: Vector2, color: Color, radius: float) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		if _map_rect().has_point(event.position):
+			if world.has_method("exit_unit_view"): world.call("exit_unit_view",false)
 			world.set("focus",World.to_metres(local_to_theatre(event.position)))
 			world.call("_update_camera")
 		accept_event()

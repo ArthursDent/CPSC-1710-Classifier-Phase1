@@ -25,10 +25,13 @@ Route all gameplay actions—human UI, scripted AI, remote multiplayer peers, an
 Implementation and export exit gate verified 2026-12-12: [Phase 0 report](commercial-phase0.md).
 Repo consolidation, commercial licenses/notices, export exclusions and the listed
 stat parity work are implemented. The Fronts combat regression's false failure
-is corrected; Experiment 2 final retrieval/completion verification remains with its
-existing isolated continuation handoff.
+is corrected. Experiment 2 is complete (user confirmed 2026-12-13); its freeze and records
+stay immutable.
 
-- Let Experiment 2 finish untouched in its isolated freeze (`outputs/experiment2-freeze-20261210/`); merge/retire stale branches (`combined-arms-perf-and-dotnet` -> `master`, retire `econ-v2-minigame`).
+- **Commercial repository (pending user approval, 2026-12-13):** the reduced-size commercial
+  version will live at https://github.com/ArthursDent/Modern-RTS-Commercial-Steam. Research,
+  experiment and private output material stays in the current repo.
+- Experiment 2 is complete; leave its isolated freeze (`outputs/experiment2-freeze-20261210/`) untouched; merge/retire stale branches (`combined-arms-perf-and-dotnet` -> `master`, retire `econ-v2-minigame`).
 - Add Windows x64 `.NET` `export_presets.cfg` excluding `experiments/`, `outputs/`, `tools/`, `data/matches/`, `art_source/`, and `.venv/`.
 - Complete commercial license audit: record Unity Asset Store order # in `assets/third_party/military_pack/LICENSE.txt`, verify Mixamo `run_rifle` runtime-only packaging, and confirm all bundled assets in [assets.md](assets.md) are cleared for commercial distribution.
 - Unify workbook vs. built-in stat drift listed in [cleanup-audit-2026-12-04.md](cleanup-audit-2026-12-04.md) (S-300 damage, drone strike damage, speeds, observation ranges).

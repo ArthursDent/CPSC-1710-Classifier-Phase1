@@ -148,6 +148,77 @@ func _run() -> void:
 			check(view.condition.visible and view.condition.value == 100.0 and view.upgrade_button.size.y >= 48,"Factory health and larger upgrade action")
 		if kind in ["barracks","vehicle_factory","uav_factory"]:
 			await snapshot("world-hud-final-"+kind+".png")
+	var Research = preload("res://campaign/research.gd")
+	var research_saved: Dictionary = f.research.blue.export_state()
+	var lab_id: String = production.add_building("research_facility",Vector2(372,325),true)
+	f.set_world_buildings(production.buildings)
+	game.select_unit("")
+	view.select(lab_id)
+	game._refresh()
+	await settle()
+	view.cards.get_node("ResearchTree").pressed.emit()
+	await settle()
+	var tree = view.research_panel
+	check(tree != null and tree.visible,"Research facility opens AoE1 tech tree panel")
+	check(Rect2(Vector2.ZERO,root.get_visible_rect().size).grow(0.5).encloses(tree.get_global_rect()),"Tech tree panel fits 1184x752 viewport: %s in %s" % [tree.get_global_rect(),root.get_visible_rect()])
+	check(tree.branches.tab_count == 6 and tree.branches.get_tab_title(tree.branches.current_tab) == "All","Tech tree opens on panoramic All tab alongside 5 branch tabs")
+	check(tree.legend_bar.get_child_count() == tree.ROLE_ORDER.size(),"Role legend displays every card role swatch")
+	for badge: Control in tree.legend_bar.get_children():
+		inside(tree,badge,"Legend badge fits tech tree header: "+badge.name)
+	for node_id: String in Research.NODES:
+		check(tree.NODE_ROLE.has(node_id) and tree.ROLES.has(tree.NODE_ROLE[node_id]),"Explicit role color assigned for "+node_id)
+	var expected_edges := 0
+	for node_id: String in Research.NODES:
+		if Research.NODES[node_id].requires != "": expected_edges += 1
+	check(tree.tree_canvas.branch_spans.size() == 5 and tree.tree_canvas.connectors.size() == expected_edges,"Panoramic All view spans 5 branches and all %d prerequisite connectors" % expected_edges)
+	f.research.blue.completed.machine_gun = true
+	f.research.blue.completed.shock = true
+	f.research.blue.combat_score = 1500.0
+	f.research.blue.active = "specialist"
+	f.research.blue.progress.specialist = 75.0
+	tree.refresh()
+	await settle()
+	var edge_states := {}
+	for edge: Dictionary in tree.tree_canvas.connectors:
+		edge_states[edge.from+"->"+edge.to] = edge.state
+		var pts: PackedVector2Array = edge.points
+		var parent_btn: Button = tree.rows[edge.from]
+		var child_btn: Button = tree.rows[edge.to]
+		check(pts[0].distance_to(Vector2(roundf(parent_btn.position.x+parent_btn.size.x*0.5),parent_btn.position.y+parent_btn.size.y)) <= 1.0,"Connector starts at parent bottom center: "+edge.from)
+		check(pts[pts.size()-1].distance_to(Vector2(roundf(child_btn.position.x+child_btn.size.x*0.5),child_btn.position.y)) <= 1.0,"Connector ends at child top center: "+edge.to)
+		for seg in range(pts.size()-1):
+			var d: Vector2 = (pts[seg+1]-pts[seg]).abs()
+			check(d.x <= 0.01 or d.y <= 0.01,"Connector segment is orthogonal: %s->%s" % [edge.from,edge.to])
+	check(edge_states.get("machine_gun->shock","") == "done" and edge_states.get("shock->specialist","") == "active" and edge_states.get("shock->grenades","") == "ready" and edge_states.get("specialist->capacity","") == "locked","Connector pipes reflect done, active, ready and locked prerequisites")
+	await snapshot("world-tech-tree-all.png")
+	tree.scroll.scroll_horizontal = 1350
+	await snapshot("world-tech-tree-all-mid.png")
+	tree.scroll.scroll_horizontal = 0
+	for tab_idx in tree.branches.tab_count:
+		tree.branches.current_tab = tab_idx
+		tree.refresh()
+		await settle()
+		var tab_name: String = tree.branches.get_tab_title(tab_idx)
+		var shown_ids: Array = tree.rows.keys().filter(func(k): return tree.rows[k].visible)
+		check(shown_ids.size() == (Research.NODES.size() if tab_name == "All" else Research.NODES.keys().filter(func(k): return Research.NODES[k].get("branch","Infantry") == tab_name).size()),"Tab filters expected nodes: "+tab_name)
+		for i in shown_ids.size():
+			var id_a: String = shown_ids[i]
+			var tier_a: int = int(Research.NODES[id_a].tier)
+			var rect_a := Rect2(tree.rows[id_a].position,tree.rows[id_a].size)
+			var band_top: float = tree.HEADER_H + float(tier_a - 1) * tree.BAND_H
+			check(rect_a.position.y >= band_top and rect_a.end.y <= band_top + tree.BAND_H,"Card sits inside horizontal Tier %d band: %s" % [tier_a,id_a])
+			for j in range(i+1,shown_ids.size()):
+				var id_b: String = shown_ids[j]
+				var rect_b := Rect2(tree.rows[id_b].position,tree.rows[id_b].size)
+				check(not rect_a.intersects(rect_b),"Cards do not overlap on %s: %s vs %s" % [tab_name,id_a,id_b])
+		if tab_name != "All":
+			check(tree.tree_canvas.custom_minimum_size.x <= tree.scroll.size.x + 1.0,"Single-branch tab fits horizontally without scrolling: "+tab_name)
+		if tab_name in ["Infantry","Drones"]:
+			await snapshot("world-tech-tree-"+tab_name.to_lower()+".png")
+	tree.hide()
+	production.buildings.erase(lab_id)
+	f.set_world_buildings(production.buildings)
+	f.research.blue.import_state(research_saved)
 	# Explicit mock-only helpers ensure the spectator UI check never uses API keys.
 	for port in [8841,8842]:
 		helper_pids.append(OS.create_process("py",[ProjectSettings.globalize_path("res://tools/commander_helper/helper.py"),"--port",str(port),"--backend","mock"]))

@@ -10,15 +10,38 @@ static func decorate(body: MeshInstance3D, _kind: String, size: Vector3, height:
 # The Air Factory's airfield (playtest item 13): an apron with four marked parking slots, matching
 # ProductionData.airfield_rect and air_slot. The concrete is the building pad; these are the painted slot lines.
 # `ground` maps a local offset in metres to the local height of the pad there.
+static var _airfield_paint: StandardMaterial3D
+
 static func airfield(parent: Node3D, ground: Callable) -> void:
 	const Data = preload("res://campaign/production_data.gd")
 	var m := 4000.0/960.0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var add_strip := func(size: Vector3, at: Vector3) -> void:
+		var hx := size.x*0.5
+		var hz := size.z*0.5
+		var y := at.y+size.y*0.5
+		var a := Vector3(at.x-hx,y,at.z-hz)
+		var b := Vector3(at.x+hx,y,at.z-hz)
+		var c := Vector3(at.x+hx,y,at.z+hz)
+		var d := Vector3(at.x-hx,y,at.z+hz)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(a); st.add_vertex(b); st.add_vertex(c)
+		st.add_vertex(a); st.add_vertex(c); st.add_vertex(d)
 	for slot in Data.AIR_SLOTS:
 		var at := Data.air_slot(Vector2.ZERO,slot)*m
 		var half := Data.AIR_SLOT_M*0.5-1.0
 		for side in [-half,half]:
-			_box(parent,Vector3(0.4,0.1,Data.AIR_SLOT_M-2.0),Vector3(at.x+side,ground.call(at+Vector2(side,0))+0.1,at.y),Color("#d8d2c0"))
-		_box(parent,Vector3(5.0,0.1,0.4),Vector3(at.x,ground.call(at+Vector2(0,half))+0.1,at.y+half),Color("#d8d2c0"))
+			add_strip.call(Vector3(0.4,0.1,Data.AIR_SLOT_M-2.0),Vector3(at.x+side,ground.call(at+Vector2(side,0))+0.1,at.y))
+		add_strip.call(Vector3(5.0,0.1,0.4),Vector3(at.x,ground.call(at+Vector2(0,half))+0.1,at.y+half))
+	if _airfield_paint == null:
+		_airfield_paint = _material(Color("#d8d2c0"))
+	var lines := MeshInstance3D.new()
+	lines.name = "AirfieldLines"
+	lines.mesh = st.commit()
+	lines.material_override = _airfield_paint
+	lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(lines)
 
 # Shared architectural finish. Both factions use this helper. These details are
 # children of the rising body, so the existing construction ghost can hide them.

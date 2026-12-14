@@ -39,7 +39,7 @@ func _initialize() -> void:
 	check(paid.status == "accepted" and is_equal_approx(probe.red_economy.gold,50.0) and probe.red_production.buildings.values().any(func(b): return b.queue.size() == 1),"A build red can pay for is queued and paid: %s" % [paid])
 
 	# A recorded match.
-	var source := Match.new({"match_id":SOURCE,"scenario":"economy","seed":SEED,"provider":Scripted.new({"name":"waves"}),"time_limit":LIMIT})
+	var source := Match.new({"match_id":SOURCE,"scenario":"economy","seed":SEED,"provider":Scripted.new({"name":"waves"}),"time_limit":LIMIT,"record":true})
 	var first: Dictionary = source.run()
 	var folder: String = source.recorder.folder
 	var decisions := Recorder.read_lines(folder.path_join("decisions.jsonl"))

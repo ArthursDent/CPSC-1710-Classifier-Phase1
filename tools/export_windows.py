@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import struct
 import subprocess
 
@@ -21,6 +22,8 @@ FORBIDDEN = ('experiments/', 'outputs/', 'output/', 'tools/', 'data/', 'art_sour
     '.venv', 'tests/', 'planning/', '.git/', '.aws/', '.codex/', '.agents/', '.claude/',
     'assets/commander_networks/', 'campaign/commander/live_classifier.gd', 'addons/terrain_3d/csharp/')
 RAW_SUFFIXES = ('.fbx', '.blend', '.blend1', '.py', '.pt', '.onnx', '.tpz', '.zip')
+TREE_ROOT = 'assets/third_party/polyhaven_trees'
+TREE_NAMES = ('fir_sapling_medium', 'fir_tree_01', 'pine_tree_01', 'tree_small_02')
 FATAL = re.compile(r'(?m)(?:SCRIPT ERROR:|(?:^|\s)ERROR:|Export failed|Build FAILED)')
 
 
@@ -50,7 +53,14 @@ def audit_pack(path):
     # Imported resource data has hashed paths: inspect source remaps as well.
     if forbidden:
         raise RuntimeError('Research/source files in release: ' + ', '.join(forbidden[:20]))
-    for required in ('balance/RTS Buildout.xlsx', 'assets/third_party/mixamo/rifle_run.res', 'world/world.tscn'):
+    raw_trees = tuple(tree + '_1k.gltf' for tree in TREE_NAMES)
+    raw_payloads = [p for p in paths if
+        (p.startswith(TREE_ROOT + '/') and '_1k.gltf' in p) or
+        (p.startswith('.godot/imported/') and Path(p).name.startswith(raw_trees) and not p.endswith('.md5'))]
+    if raw_payloads:
+        raise RuntimeError('Raw tree geometry in release: ' + ', '.join(raw_payloads))
+    tree_meshes = [f'{TREE_ROOT}/{tree}/{tree}_{lod}.res' for tree in TREE_NAMES for lod in ('near', 'far')]
+    for required in ('balance/RTS Buildout.xlsx', 'assets/third_party/mixamo/rifle_run.res', 'world/world.tscn', *tree_meshes):
         if required not in paths and required+'.remap' not in paths:
             raise RuntimeError('Missing runtime resource: ' + required)
     if not any(p.startswith('world/terrain/data/') for p in paths):
@@ -69,6 +79,22 @@ def run(command, log, cwd=ROOT, timeout=900):
 def digest(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def remove_generated_tree(path, parent):
+    """Remove a disposable copy, including read-only entries copied on Windows."""
+    if path.resolve() != path or path.parent != parent:
+        raise RuntimeError(f'Unexpected disposable directory: {path}')
+    if not path.exists():
+        return
+
+    def retry_read_only(operation, entry, error):
+        if not isinstance(error, PermissionError) or operation not in (os.rmdir, os.unlink):
+            raise error
+        os.chmod(entry, os.stat(entry).st_mode | stat.S_IWRITE)
+        operation(entry)
+
+    shutil.rmtree(path, onexc=retry_read_only)
 
 
 def source_hashes(root=ROOT):
@@ -116,52 +142,45 @@ def main():
     sources = source_hashes()
     (out/'source-hashes.json').write_text(json.dumps(sources, indent=2), encoding='utf-8')
     stage = out/'project'
-    stage_project(stage)
-    staged_sources = source_hashes(stage)
-    if sources != staged_sources:
-        differences = [p for p in sources.keys() | staged_sources.keys()
-            if sources.get(p) != staged_sources.get(p)]
-        (out/'changed-sources.json').write_text(json.dumps(sorted(differences), indent=2), encoding='utf-8')
-        raise RuntimeError(f'Runtime sources changed while staging; use a fresh build. Evidence: {out}')
-    run([GODOT, '--headless', '--path', str(stage), '--export-release', 'Windows x64 Commercial', str(exe), '--quit'], out/'export.log', cwd=stage)
-    if sources != source_hashes(stage):
-        raise RuntimeError(f'Private source snapshot changed during export. Evidence: {out}')
-    paths = audit_pack(exe.with_suffix('.pck'))
-    (out/'pack-files.json').write_text(json.dumps(paths, indent=2), encoding='utf-8')
-    shutil.copy2(ROOT/'THIRD_PARTY_NOTICES.txt', release/'THIRD_PARTY_NOTICES.txt')
-    run([GODOT, '--headless', '--path', str(stage), '--script', 'tools/export_notices.gd', '--',
-        str(release/'GODOT_LICENSES.txt')], out/'notices.log', cwd=stage)
-    # Self-contained publishing must include the runtime; the developer SDK is not a player dependency.
-    if not list(release.rglob('coreclr.dll')) or not list(release.rglob('Modern Drone RTS.dll')):
-        raise RuntimeError('Export lacks self-contained .NET runtime or game assembly')
-    runtimeconfigs = list(release.rglob('Modern Drone RTS.runtimeconfig.json'))
-    if len(runtimeconfigs) != 1:
-        raise RuntimeError('Missing or ambiguous game runtime configuration')
-    frameworks = json.loads(runtimeconfigs[0].read_text())['runtimeOptions']['includedFrameworks']
-    version = next(f['version'] for f in frameworks if f['name'] == 'Microsoft.NETCore.App')
-    runtime_notices = ROOT/'assets/third_party/dotnet'/version
-    for notice in ('LICENSE.txt', 'THIRD-PARTY-NOTICES.txt'):
-        source = runtime_notices/notice
-        if not source.is_file():
-            raise RuntimeError(f'Retain official .NET {version} notice first: {source}')
-        shutil.copy2(source, release/('DOTNET_'+notice))
-    report = {'created_utc':stamp, 'executable':str(exe), 'packed_files':len(paths), 'exclusions_verified':True,
-        'source_sha256':sources, 'source_stable_during_export':True,
-        'source_stability_scope':'selected code, scenes, config and workbook; excludes binary assets/import cache',
-        'checkout_changed_since_snapshot':sources != source_hashes(),
-        'files':{str(p.relative_to(release)):digest(p)
-            for p in release.rglob('*') if p.is_file()}}
-    # Only the disposable project created above is removed; retain all reports.
-    if stage.resolve().parent != out or not stage.resolve().is_relative_to(ROOT/'outputs/commercial-builds'):
-        raise RuntimeError('Refusing to remove a staging directory outside this build')
     try:
-        shutil.rmtree(stage)
-        report['staging_cleanup'] = 'complete'
-    except OSError as error:
-        # Windows can retain import/compiler cache handles after the exporter
-        # exits. This does not invalidate the already verified player package.
-        report['staging_cleanup'] = 'deferred: '+str(error)
-        (out/'staging-cleanup.txt').write_text(str(error), encoding='utf-8')
+        stage_project(stage)
+        staged_sources = source_hashes(stage)
+        if sources != staged_sources:
+            differences = [p for p in sources.keys() | staged_sources.keys()
+                if sources.get(p) != staged_sources.get(p)]
+            (out/'changed-sources.json').write_text(json.dumps(sorted(differences), indent=2), encoding='utf-8')
+            raise RuntimeError(f'Runtime sources changed while staging; use a fresh build. Evidence: {out}')
+        run([GODOT, '--headless', '--path', str(stage), '--export-release', 'Windows x64 Commercial', str(exe), '--quit'], out/'export.log', cwd=stage)
+        if sources != source_hashes(stage):
+            raise RuntimeError(f'Private source snapshot changed during export. Evidence: {out}')
+        paths = audit_pack(exe.with_suffix('.pck'))
+        (out/'pack-files.json').write_text(json.dumps(paths, indent=2), encoding='utf-8')
+        shutil.copy2(ROOT/'THIRD_PARTY_NOTICES.txt', release/'THIRD_PARTY_NOTICES.txt')
+        run([GODOT, '--headless', '--path', str(stage), '--script', 'tools/export_notices.gd', '--',
+            str(release/'GODOT_LICENSES.txt')], out/'notices.log', cwd=stage)
+        # Self-contained publishing must include the runtime; the developer SDK is not a player dependency.
+        if not list(release.rglob('coreclr.dll')) or not list(release.rglob('Modern Drone RTS.dll')):
+            raise RuntimeError('Export lacks self-contained .NET runtime or game assembly')
+        runtimeconfigs = list(release.rglob('Modern Drone RTS.runtimeconfig.json'))
+        if len(runtimeconfigs) != 1:
+            raise RuntimeError('Missing or ambiguous game runtime configuration')
+        frameworks = json.loads(runtimeconfigs[0].read_text())['runtimeOptions']['includedFrameworks']
+        version = next(f['version'] for f in frameworks if f['name'] == 'Microsoft.NETCore.App')
+        runtime_notices = ROOT/'assets/third_party/dotnet'/version
+        for notice in ('LICENSE.txt', 'THIRD-PARTY-NOTICES.txt'):
+            source = runtime_notices/notice
+            if not source.is_file():
+                raise RuntimeError(f'Retain official .NET {version} notice first: {source}')
+            shutil.copy2(source, release/('DOTNET_'+notice))
+        report = {'created_utc':stamp, 'executable':str(exe), 'packed_files':len(paths), 'exclusions_verified':True,
+            'source_sha256':sources, 'source_stable_during_export':True,
+            'source_stability_scope':'selected code, scenes, config and workbook; excludes binary assets/import cache',
+            'checkout_changed_since_snapshot':sources != source_hashes(),
+            'files':{str(p.relative_to(release)):digest(p)
+                for p in release.rglob('*') if p.is_file()}}
+    finally:
+        remove_generated_tree(stage, out)
+    report['staging_cleanup'] = 'complete'
     (out/'build-report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
     print(f'PASS: built and audited {exe}')
 

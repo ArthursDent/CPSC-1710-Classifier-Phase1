@@ -25,7 +25,7 @@ func check(ok: bool, message: String) -> void:
 func _initialize() -> void:
 	# 1. Record a match.
 	var commander := Scripted.new({"withdraw_at":0.85})
-	var source := Match.new({"match_id":SOURCE,"seed":SEED,"provider":commander})
+	var source := Match.new({"match_id":SOURCE,"seed":SEED,"provider":commander,"record":true})
 	var first: Dictionary = source.run()
 	var folder: String = source.recorder.folder
 	var decisions := Recorder.read_lines(folder.path_join("decisions.jsonl"))
@@ -82,7 +82,7 @@ func _initialize() -> void:
 
 	# 2. Replay from inputs.jsonl alone.
 	var replayed := Replay.new(inputs,SOURCE)
-	var copy := Match.new({"match_id":COPY,"seed":SEED,"provider":replayed,"blue_replay":replayed,"replay_of":SOURCE})
+	var copy := Match.new({"match_id":COPY,"seed":SEED,"provider":replayed,"blue_replay":replayed,"replay_of":SOURCE,"record":true})
 	var second: Dictionary = copy.run()
 	var same: bool = second.hashes.size() == decisions.size()
 	for i in mini(second.hashes.size(),decisions.size()):

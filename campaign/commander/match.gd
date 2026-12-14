@@ -240,7 +240,7 @@ func _init(config: Dictionary) -> void:
 	_red_ids = _red_units().keys()
 	_blue_ids = _red_units("blue").keys()
 	_start_counts = {"red":_red_ids.size(),"blue":forces._units.size(),"red_hp":_hp(_red_units()),"blue_hp":_hp(forces._units)}
-	if config.get("record",true) and not OS.has_feature("commercial"):
+	if config.get("record",false) and not OS.has_feature("commercial"):
 		recorder = Recorder.new()
 		if not recorder.open(match_id,manifest(config)):
 			push_error("Commander match: cannot write %s" % match_id)

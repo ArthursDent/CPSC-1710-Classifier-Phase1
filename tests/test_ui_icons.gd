@@ -37,7 +37,7 @@ func _initialize() -> void:
 		for j in range(i+1,ammo_keys.size()):
 			check(resource_images[ammo_keys[i]] != resource_images[ammo_keys[j]],"Resource ammo icons differ: %s / %s" % [ammo_keys[i],ammo_keys[j]])
 	# Roster assets ship inside assets/ (outputs/ is excluded from player exports).
-	for id: String in ["infantry","cargo_truck","barracks","uav_factory","drone_small_isr","drone_large_attack","drone_jammer_drone"]:
+	for id: String in ["infantry","cargo_truck","barracks","uav_factory","basic_munitions_facility","ammo_cache","logistics_center","mobile_radar","mortar_technical","drone_small_isr","drone_large_attack","drone_jammer_drone"]:
 		check(Icons.icon(id).resource_path == "res://assets/ui/catalogue/"+id+".png","Recruiting portrait uses paper roster render: "+id)
 	print("PASS: complete cached 40px catalogue icons and distinct role silhouettes at 14px" if failures == 0 else "FAIL: UI icons (%d)" % failures)
 	quit(1 if failures else 0)

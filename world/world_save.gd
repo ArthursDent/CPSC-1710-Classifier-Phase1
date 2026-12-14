@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 153 # Airstrip axis and Mobile Radar on/off; no migration.
+const VERSION := 154 # Camera yaw orbit and Unit View state; no migration.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces
@@ -55,7 +55,7 @@ static func snapshot(game) -> Dictionary:
 		"diplomacy": game.diplomacy.export_state(),
 		"mining": game.mining.export_state(),
 		"fuel": game.fuel.export_state().merged({"empty":forces.fuel_empty}),
-		"camera": {"focus":game.focus,"altitude":game.altitude,"tilt":game.tilt},
+		"camera": {"focus":game.focus,"altitude":game.altitude,"tilt":game.tilt,"yaw":game.camera_yaw,"unit_view":game.unit_view_id},
 		"selected": game.selected_id,
 		"group": game.selected_group.duplicate(),
 		"control_groups": game.control_groups.duplicate(true),
@@ -157,6 +157,11 @@ static func restore(game, data: Variant) -> String:
 	game.focus = data.camera.focus
 	game.altitude = data.camera.altitude
 	game.tilt = data.camera.get("tilt",0.0)
+	if "camera_yaw" in game: game.camera_yaw = float(data.camera.get("yaw",0.0))
+	if "unit_view_id" in game:
+		game.unit_view_id = str(data.camera.get("unit_view",""))
+		if "unit_view_button" in game and game.unit_view_button != null:
+			game.unit_view_button.set_pressed_no_signal(game.unit_view_id != "")
 	game.selected_id = data.get("selected","")
 	game.selected_group.assign(data.get("group",[]))
 	game.control_groups = data.get("control_groups",{}).duplicate(true)

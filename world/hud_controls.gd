@@ -75,7 +75,7 @@ static func install(world, armored_button: Button) -> void:
 	for control: Control in [world.commander_focus,world.commander_style,world.duel_button,
 			world.raid_button,armored_button,world.fog_button,world.commander_button]:
 		control.hide()
-	_backing(world,"SaveLoadToolbar",Vector2(4,44),Vector2(186,36))
+	_backing(world,"SaveLoadToolbar",Vector2(4,44),Vector2(300,36))
 	_backing(world,"CommanderToolbar",Vector2(4,82),Vector2(570,38))
 	_backing(world,"CommanderReadout",Vector2(4,120),Vector2(1176,26)).visible = false
 	_button(world.fit_button,Vector2(130,34))
@@ -84,6 +84,7 @@ static func install(world, armored_button: Button) -> void:
 	_button(world.fog_button,Vector2(100,34))
 	_button(world.save_button,Vector2(86,30))
 	_button(world.load_button,Vector2(86,30))
+	_button(world.unit_view_button,Vector2(108,30))
 	_button(world.hud.get_node("NewMap"),Vector2(110,30))
 	_button(world.smoke_button,Vector2(110,30))
 	_button(world.commander_focus,Vector2(102,30))
@@ -104,6 +105,7 @@ static func install(world, armored_button: Button) -> void:
 	world.fog_button.tooltip_text = "Toggle the world fog overlay. Commander observations keep their own sight rules."
 	world.save_button.tooltip_text = "Save this development game · F5"
 	world.load_button.tooltip_text = "Load the development save · F9"
+	world.unit_view_button.tooltip_text = "Battle camera from the selected unit's ground perspective · U or Insert (Q/E or Ctrl+middle-drag rotates)"
 	world.smoke_button.tooltip_text = "Choose a point for the selected artillery's smoke round."
 	world.commander_focus.tooltip_text = "Development focus for the scripted enemy commander."
 	world.commander_style.tooltip_text = "Personality for the scripted enemy commander."
@@ -118,7 +120,7 @@ static func install(world, armored_button: Button) -> void:
 static func refresh(world) -> void:
 	# A spectator watches: player and development controls go, except an enabled restart (Original-map duels).
 	var watching: bool = world.spectator_mode
-	for control: Control in [world.save_button,world.load_button,world.hud.get_node("SaveLoadToolbar"),world.hud.get_node("StockPanel")]:
+	for control: Control in [world.save_button,world.load_button,world.unit_view_button,world.hud.get_node("SaveLoadToolbar"),world.hud.get_node("StockPanel")]:
 		if control.visible == watching: control.visible = not watching
 	world.commander_button.visible = watching and not world.commander_button.disabled and not OS.has_feature("commercial")
 	var popup: PopupMenu = world.hud.get_node("NewMap").get_popup()

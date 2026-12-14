@@ -41,7 +41,7 @@ func _initialize() -> void:
 			commander = Scripted.new(settings)
 			label = commander.personality.name
 		var id := "%s-%s-s%d-%s" % [stamp,scenario,match_seed,label]
-		var config := {"match_id":id,"scenario":scenario,"seed":match_seed,"provider":commander}
+		var config := {"match_id":id,"scenario":scenario,"seed":match_seed,"provider":commander,"record":true}
 		if args.has("limit"):
 			config["time_limit"] = float(args.limit)
 		var game := Match.new(config)
@@ -66,7 +66,7 @@ func replay(id: String) -> bool:
 	var recorded := Recorder.read_lines(folder.path_join("decisions.jsonl"))
 	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join("manifest.json")))
 	var source := Replay.new(inputs,id)
-	var game := Match.new({"match_id":id+"-replay","scenario":manifest.get("scenario","probe"),"seed":int(manifest.seed),"provider":source,"blue_replay":source,"replay_of":id,
+	var game := Match.new({"match_id":id+"-replay","scenario":manifest.get("scenario","probe"),"seed":int(manifest.seed),"provider":source,"blue_replay":source,"replay_of":id,"record":true,
 		"time_limit":float(manifest.get("time_limit",Match.TIME_LIMITS[manifest.get("scenario","probe")]/float(Match.TICKS_PER_SECOND)))})
 	var summary: Dictionary = game.run()
 	var same: bool = summary.hashes.size() == recorded.size()

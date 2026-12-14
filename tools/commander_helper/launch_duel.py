@@ -34,6 +34,7 @@ def main():
     parser.add_argument("--budget", type=float, help="total local USD guard, split equally across both helpers")
     parser.add_argument("--prepare-only", action="store_true", help="verify helper identities and limits without starting the game or making model calls")
     parser.add_argument("--fronts", action="store_true", help="run on the Fronts map instead of the single-site duel map")
+    parser.add_argument("--record-match", action="store_true", help="record the single-site duel and its checkpoints")
     parser.add_argument("--start", default="", help="Fronts starting preset (e.g. combined_arms, start_4)")
     parser.add_argument("--brief", default="", help="custom mission brief passed to both model commanders on Fronts")
     parser.add_argument("--time-limit", type=float, default=0, help="Fronts match length in simulated seconds (0 = no limit)")
@@ -49,6 +50,8 @@ def main():
         parser.error("--real requires a positive finite --budget")
     if args.real and args.smoke_test:
         parser.error("Use --prepare-only for a free real-provider configuration check")
+    if args.fronts and args.record_match:
+        parser.error("--record-match is available for single-site duels")
     godot = find_godot()
     ports = {"blue": args.blue_port, "red": args.red_port}
     # Fail before launching anything if another helper owns either port.
@@ -135,6 +138,8 @@ def main():
             if args.time_limit > 0:
                 command += ["--time-limit=%g" % args.time_limit]
         command += ["--model-duel", "--blue-port=%d" % ports["blue"], "--red-port=%d" % ports["red"]]
+        if args.record_match:
+            command.append("--record-match")
         result = subprocess.call(command, cwd=ROOT)
         if args.smoke_test and result == 0:
             text = game_log.read_text(encoding="utf-8")
