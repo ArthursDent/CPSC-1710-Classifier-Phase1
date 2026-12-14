@@ -856,6 +856,7 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 	var target: String = order.get("target","home" if type == "withdraw" else "")
 	var point: Variant = null if type == "hold" else resolve(target,observation)
 	var goals := {}
+	var claimed := {} # Bunker cells already given to a company of this order.
 	for unit_id: String in order.units:
 		_release(unit_id,time)
 		assigned[unit_id] = id
@@ -877,6 +878,9 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 				unit["focus"] = target.substr(8)
 			var distance: float = unit.position.distance_to(point)
 			goal = point+point.direction_to(unit.position)*minf(distance,float(unit.fire_range)*ARTILLERY_STANDOFF)
+		if point != null and type == "defend_position" and unit.kind == "rifle" and not exact_routes.has(unit_id):
+			var pad: Variant = _bunker_pad(forces,unit,point,claimed)
+			if pad != null: goal = pad
 		var lane = order.get("route") if type in ["scout_area","attack_objective","defend_position"] else null
 		if exact_routes.has(unit_id):
 			for key: String in ["route","destination","gun_action","landed"]:
@@ -895,6 +899,20 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 	if type == "hold":
 		_end(id,"completed","",time)
 	return {"order":id,"status":"accepted","reason":"","time":time}
+
+# An empty own bunker beside a defended point (an outpost's take zone), or null. Only a company on the bunker's pad
+# gets Bunker cover (Forces._update_cover), so one company of a defend order takes a pad and the rest hold the trench.
+const BUNKER_PAD_REACH := 20.0
+func _bunker_pad(forces, unit: Dictionary, point: Vector2, claimed: Dictionary) -> Variant:
+	if not claimed.is_empty(): return null
+	for cell: Vector2i in forces.field.structures:
+		if forces.field.structures[cell] != "bunker" or claimed.has(cell) or forces.field.structure_sides.get(cell,"blue") != faction: continue
+		var at: Vector2 = forces.field.structure_position(cell)
+		if at.distance_to(point) > BUNKER_PAD_REACH: continue
+		if _roster(forces).values().any(func(u): return u.id != unit.id and forces.in_bunker(u) and forces.field.cell_at(u.position) == cell): continue
+		claimed[cell] = true
+		return at
+	return null
 
 # A point next to `goal` that the unit can reach, on its own side, or null: a vehicle cannot drive onto a trench piece,
 # so without this a wave's Technicals sent at an outpost's take zone (the trench middle) never moved (fronts, 2026-11-28).
@@ -916,7 +934,6 @@ func _route_to(forces, unit: Dictionary, goal: Vector2, lane) -> bool:
 	if lane == "woods" and unit.kind == "rifle":
 		var concealed: PackedVector2Array = ConcealedRoute.route(unit.position,goal,forces.field)
 		if not concealed.is_empty():
-	var claimed := {} # Bunker cells already given to a company of this order.
 			unit.route = forces.avoid_buildings(unit.position,concealed)
 			unit.destination = goal
 			return true
@@ -942,9 +959,6 @@ static func _open_point(at: Vector2, unit: Dictionary) -> Vector2:
 		for k in 12:
 			var point := at+Vector2.from_angle(TAU*k/12.0)*ring*5.0
 			if World.passable(point,unit.get("move_kind",unit.kind)):
-		if point != null and type == "defend_position" and unit.kind == "rifle" and not exact_routes.has(unit_id):
-			var pad: Variant = _bunker_pad(forces,unit,point,claimed)
-			if pad != null: goal = pad
 				return point
 	return at
 
@@ -964,20 +978,6 @@ func _end(id: String, status: String, reason: String, time: float) -> void:
 	order.reason = reason
 	order.ended = time
 	events.append({"order":id,"type":order.type,"status":status,"reason":reason,"time":time})
-# An empty own bunker beside a defended point (an outpost's take zone), or null. Only a company on the bunker's pad
-# gets Bunker cover (Forces._update_cover), so one company of a defend order takes a pad and the rest hold the trench.
-const BUNKER_PAD_REACH := 20.0
-func _bunker_pad(forces, unit: Dictionary, point: Vector2, claimed: Dictionary) -> Variant:
-	if not claimed.is_empty(): return null
-	for cell: Vector2i in forces.field.structures:
-		if forces.field.structures[cell] != "bunker" or claimed.has(cell) or forces.field.structure_sides.get(cell,"blue") != faction: continue
-		var at: Vector2 = forces.field.structure_position(cell)
-		if at.distance_to(point) > BUNKER_PAD_REACH: continue
-		if _roster(forces).values().any(func(u): return u.id != unit.id and forces.in_bunker(u) and forces.field.cell_at(u.position) == cell): continue
-		claimed[cell] = true
-		return at
-	return null
-
 
 # Follow every open order: completed when its surviving units have arrived (a work:
 # when it stands), interrupted when they are all lost.
