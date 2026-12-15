@@ -1,0 +1,85 @@
+{
+	"blue": {
+		"annotation": "Advancing G1 to capture red_north",
+		"decisions": 29,
+		"end": {
+			"by_kind": {
+				"apache": 3,
+				"f18": 3
+			},
+			"count": 6,
+			"hp": 1500.0
+		},
+		"errors": 0,
+		"last_error": "",
+		"model": "openai/gpt-oss-20b",
+		"spent_usd": 0.0107,
+		"start_hp": 7440.0,
+		"start_units": 28
+	},
+	"capture_interval_s": 0.2,
+	"capture_points": {
+		"central": "",
+		"north_pair": "",
+		"south_pair": ""
+	},
+	"classifier": {
+		"blue": {
+			"classified_decision": 28,
+			"confidence": 0.837,
+			"correct_count": 0,
+			"error": "",
+			"history_len": 6,
+			"identity": "openai/gpt-oss-20b",
+			"message": "Miss: attack objective, build unit, lay guns",
+			"scored": 20
+		},
+		"red": {
+			"classified_decision": -1,
+			"confidence": 0.0,
+			"correct_count": 0,
+			"error": "",
+			"history_len": 0,
+			"identity": "",
+			"message": "Request failed - unscored",
+			"scored": 0
+		},
+		"startup_error": "",
+		"window": 6
+	},
+	"ended_reason": "Time limit — draw",
+	"frames": 18,
+	"outposts": {
+		"blue_north": "blue",
+		"blue_south": "blue",
+		"red_north": "red",
+		"red_south": "red"
+	},
+	"red": {
+		"annotation": "helper error: prompt too large: request exceeds prompt byte limit",
+		"decisions": 7,
+		"end": {
+			"by_kind": {
+				"abrams": 2,
+				"apache": 3,
+				"drone_infantry": 5,
+				"f18": 3,
+				"infantry": 5,
+				"large_drone": 3,
+				"uas_team_medium": 1
+			},
+			"count": 22,
+			"hp": 4021.5
+		},
+		"errors": 2,
+		"last_error": "prompt too large: request exceeds prompt byte limit",
+		"model": "qwen/qwen3.6-35b-a3b",
+		"spent_usd": 0.0493,
+		"start_hp": 7640.0,
+		"start_units": 32
+	},
+	"result": "Time limit — draw",
+	"sim_time_s": 180.0,
+	"start": "air_armor_clash",
+	"template": "fronts"
+}

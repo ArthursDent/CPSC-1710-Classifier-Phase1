@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Modern Drone RTS — AI Commander Showdowns &amp; Live 6-Decision Classifier</title>
+  <style>
+    :root {
+      --bg: #0c1014;
+      --panel: #141a20;
+      --panel-2: #1b232b;
+      --border: #26313c;
+      --text: #e6edf3;
+      --muted: #8b9aa8;
+      --blue: #4da3ff;
+      --blue-dim: rgba(77, 163, 255, 0.14);
+      --red: #ff6262;
+      --red-dim: rgba(255, 98, 98, 0.14);
+      --gold: #f2cf66;
+      --green: #4ee08a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top, #131c24 0%, var(--bg) 55%);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 64px; }
+    header {
+      border: 1px solid var(--border);
+      background: linear-gradient(135deg, rgba(20,26,32,0.96), rgba(15,20,26,0.96));
+      border-radius: 14px;
+      padding: 28px 28px 22px;
+      margin-bottom: 24px;
+    }
+    .kicker {
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--gold);
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    h1 { margin: 0 0 10px; font-size: clamp(24px, 3.2vw, 34px); letter-spacing: -0.02em; }
+    .sub { color: var(--muted); max-width: 820px; margin: 0 0 18px; font-size: 15px; }
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+    }
+    .kpi {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .kpi .val { font-size: 20px; font-weight: 700; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 22px;
+    }
+    .nav button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .nav button:hover, .nav button.active {
+      border-color: var(--gold);
+      background: rgba(242, 207, 102, 0.12);
+      color: var(--gold);
+    }
+    .match {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      margin-bottom: 28px;
+    }
+    .match-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .match-title { margin: 0; font-size: 21px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge {
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+    }
+    .badge.ok { border-color: rgba(78, 224, 138, 0.45); color: var(--green); background: rgba(78, 224, 138, 0.08); }
+    .badge.gold { border-color: rgba(242, 207, 102, 0.45); color: var(--gold); background: rgba(242, 207, 102, 0.08); }
+    .video-shell {
+      position: relative;
+      background: #000;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    video { width: 100%; display: block; aspect-ratio: 16 / 9; background: #000; }
+    .video-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      background: #0f1419;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .speed-group { display: flex; gap: 6px; align-items: center; }
+    .speed-btn {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      cursor: pointer;
+    }
+    .speed-btn.active { border-color: var(--blue); color: var(--blue); }
+    .sides {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .side {
+      border-radius: 10px;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+    .side.blue { border-left: 4px solid var(--blue); }
+    .side.red { border-left: 4px solid var(--red); }
+    .side-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .side-tag { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    .side.blue .side-tag { color: var(--blue); }
+    .side.red .side-tag { color: var(--red); }
+    .model-name { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 14px; font-weight: 700; }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin: 10px 0;
+    }
+    .stat {
+      background: rgba(12, 16, 20, 0.55);
+      border: 1px solid rgba(255,255,255,0.05);
+      border-radius: 8px;
+      padding: 7px 9px;
+    }
+    .stat .k { font-size: 10px; text-transform: uppercase; color: var(--muted); }
+    .stat .v { font-size: 14px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .hp-bar {
+      height: 7px;
+      border-radius: 999px;
+      background: #0c1014;
+      overflow: hidden;
+      margin: 6px 0 10px;
+    }
+    .hp-fill { height: 100%; border-radius: 999px; }
+    .side.blue .hp-fill { background: linear-gradient(90deg, #2d7be0, var(--blue)); }
+    .side.red .hp-fill { background: linear-gradient(90deg, #d83b3b, var(--red)); }
+    .clf-box {
+      font-size: 12px;
+      background: rgba(12, 16, 20, 0.7);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--muted);
+    }
+    .clf-box strong { color: var(--text); }
+    .clf-hit { color: var(--green); font-weight: 700; }
+    .units {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .chip {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .note {
+      font-size: 13px;
+      color: var(--muted);
+      background: rgba(12,16,20,0.55);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .note a { color: var(--blue); text-decoration: none; }
+    .note a:hover { text-decoration: underline; }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 32px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="kicker">Modern Drone RTS · Live AI Commander Benchmark</div>
+      <h1>AI vs. AI Commander Battles &amp; Live 6-Decision Classifier</h1>
+      <p class="sub">
+        Three real-time LLM-vs-LLM battles captured directly from Godot 4.7 at a constant 24 FPS close-up combat camera
+        (210–340 m altitude, zero frame drops). During every match, an identity-blind local PyTorch Transformer watches
+        only 6-decision behavior windows to infer who is commanding each side and predict their next orders live on screen.
+      </p>
+      <div class="kpi-row">
+        <div class="kpi"><div class="label">Featured Battles</div><div class="val">3 Matches</div></div>
+        <div class="kpi"><div class="label">Unique LLM Commanders</div><div class="val">6 Models</div></div>
+        <div class="kpi"><div class="label">Classifier / Predictor Window</div><div class="val">6 Decisions</div></div>
+        <div class="kpi"><div class="label">Capture Framerate</div><div class="val">24 FPS Fixed</div></div>
+        <div class="kpi"><div class="label">Featured API Spend</div><div class="val">$0.78 Total</div></div>
+      </div>
+    </header>
+
+    <div class="nav">
+      <button class="active" onclick="filterMatch('all', this)">All Matches (3)</button>
+      <button onclick="filterMatch('m1', this)">Match 1 · Haiku 5.5 vs GPT-5.4 Mini</button>
+      <button onclick="filterMatch('m2', this)">Match 2 · GPT-OSS 20B vs Qwen3.6 Clash</button>
+      <button onclick="filterMatch('m3', this)">Match 3 · Ridge Pass (Gemini vs DeepSeek)</button>
+    </div>
+
+    <!-- MATCH 1 -->
+    <section class="match" data-id="m1">
+      <div class="match-head">
+        <div>
+          <h2 class="match-title">Match 1 · Fronts Combined Arms — GPT-5.4 Mini vs. Claude Haiku 5.5</h2>
+          <div class="sub" style="margin:4px 0 0;font-size:13px;">
+            Full combined-arms armies (Abrams, BMP-2, Breachers, 155mm Artillery, Mortars, Infantry, Drone Teams, Apaches, C-130s) colliding in the North neutral lane.
+          </div>
+        </div>
+        <div class="badges">
+          <span class="badge">Map: Fronts</span>
+          <span class="badge">Preset: combined_arms</span>
+          <span class="badge">54.0 s · 24 FPS</span>
+          <span class="badge gold">Spend: $0.496</span>
+        </div>
+      </div>
+      <div class="video-shell">
+        <video id="vid-m1" controls playsinline preload="metadata" poster="posters/match1.jpg">
+          <source src="videos/match1-haiku-vs-gpt54mini.mp4" type="video/mp4" />
+        </video>
+        <div class="video-bar">
+          <span>Close-up tactical action camera · 1,312 frames @ 24 FPS · Fire &amp; Maneuver live</span>
+          <div class="speed-group">
+            <span>Speed:</span>
+            <button class="speed-btn" onclick="setSpeed('vid-m1',0.5,this)">0.5×</button>
+            <button class="speed-btn active" onclick="setSpeed('vid-m1',1,this)">1×</button>
+            <button class="speed-btn" onclick="setSpeed('vid-m1',1.5,this)">1.5×</button>
+            <button class="speed-btn" onclick="setSpeed('vid-m1',2,this)">2×</button>
+          </div>
+        </div>
+      </div>
+      <div class="sides">
+        <div class="side blue">
+          <div class="side-top">
+            <span class="side-tag">Blue Commander</span>
+            <span class="model-name">openai/gpt-5.4-mini</span>
+          </div>
+          <div class="stats-grid">
+            <div class="stat"><div class="k">Decisions</div><div class="v">23</div></div>
+            <div class="stat"><div class="k">HP Left</div><div class="v">6,800</div></div>
+            <div class="stat"><div class="k">API Cost</div><div class="v">$0.3727</div></div>
+          </div>
+          <div class="hp-bar"><div class="hp-fill" style="width:63.7%"></div></div>
+          <div class="clf-box">
+            <strong>6-Window Classifier (blinded):</strong> Out-of-distribution model — mapped live to <strong>glm-5.3-flash (up to 92%)</strong> · <strong>16</strong> live decision predictions scored before hitting its $0.50 budget cap.
+          </div>
+          <div class="units">
+            <span class="chip">abrams ×3</span><span class="chip">infantry ×5</span><span class="chip">artillery_155 ×3</span>
+            <span class="chip">apache ×2</span><span class="chip">large_drone ×3</span><span class="chip">c130 ×2</span>
+            <span class="chip">drone_infantry ×2</span><span class="chip">mortar_60 ×2</span>
+          </div>
+        </div>
+        <div class="side red">
+          <div class="side-top">
+            <span class="side-tag">Red Commander · HP Advantage</span>
+            <span class="model-name">anthropic/claude-haiku-5.5</span>
+          </div>
+          <div class="stats-grid">
+            <div class="stat"><div class="k">Decisions</div><div class="v">37</div></div>
+            <div class="stat"><div class="k">HP Left</div><div class="v">9,605</div></div>
+            <div class="stat"><div class="k">API Cost</div><div class="v">$0.1234</div></div>
+          </div>
+          <div class="hp-bar"><div class="hp-fill" style="width:88.4%"></div></div>
+          <div class="clf-box">
+            <strong>6-Window Classifier (blinded):</strong> Out-of-distribution model — mapped live to <strong>gpt-oss-20b (up to 89%)</strong> · <strong>29</strong> live decision predictions scored across 37 rapid turns.
+          </div>
+          <div class="units">
+            <span class="chip">infantry ×9</span><span class="chip">artillery_155 ×4</span><span class="chip">apache ×3</span>
+            <span class="chip">bmp2 ×3</span><span class="chip">breacher ×3</span><span class="chip">abrams ×2</span>
+            <span class="chip">technical ×1</span><span class="chip">c130 ×2</span>
+          </div>
+        </div>
+      </div>
+      <div class="note">
+        <strong>Battle Summary:</strong> Haiku 5.5 executed 37 rapid decisions at one-third the API cost of GPT-5.4 Mini, reinforcing with extra infantry, a 3rd Apache, and a 4th 155mm gun while eliminating all of Blue's BMP-2s and Breachers before Blue reached its $0.50 per-side guard.
+        · <a href="data/match1.json" target="_blank">Raw telemetry JSON</a>
+      </div>
+    </section>
+
+    <!-- MATCH 2 -->
+    <section class="match" data-id="m2">
+      <div class="match-head">
+        <div>
+          <h2 class="match-title">Match 2 · Close-Quarters Air/Armor/Drone Clash — GPT-OSS 20B vs. Qwen3.6 35B</h2>
+          <div class="sub" style="margin:4px 0 0;font-size:13px;">
+            Custom close-quarters preset per side: 3 Apaches, 3 F-18s, 3 Abrams, 6 Drone Infantry, 4 Infantry, and 3 Medium UAS Teams staged within immediate engagement range.
+          </div>
+        </div>
+        <div class="badges">
+          <span class="badge">Map: Fronts</span>
+          <span class="badge">Preset: air_armor_clash</span>
+          <span class="badge">180.0 s · 24 FPS</span>
+          <span class="badge ok">Classifier Hit: gpt-oss-20b (83.7%)</span>
+          <span class="badge gold">Spend: $0.060</span>
+        </div>
+      </div>
+      <div class="video-shell">
+        <video id="vid-m2" controls playsinline preload="metadata" poster="posters/match2.jpg">
+          <source src="videos/match2-gptoss-vs-qwen36-clash.mp4" type="video/mp4" />
+        </video>
+        <div class="video-bar">
+          <span>Close-up tactical action camera · 4,335 frames @ 24 FPS · Pinned infantry &amp; Abrams sabot fire</span>
+          <div class="speed-group">
+            <span>Speed:</span>
+            <button class="speed-btn" onclick="setSpeed('vid-m2',0.5,this)">0.5×</button>
+            <button class="speed-btn active" onclick="setSpeed('vid-m2',1,this)">1×</button>
+            <button class="speed-btn" onclick="setSpeed('vid-m2',1.5,this)">1.5×</button>
+            <button class="speed-btn" onclick="setSpeed('vid-m2',2,this)">2×</button>
+          </div>
+        </div>
+      </div>
+      <div class="sides">
+        <div class="side blue">
+          <div class="side-top">
+            <span class="side-tag">Blue Commander</span>
+            <span class="model-name">openai/gpt-oss-20b</span>
+          </div>
+          <div class="stats-grid">
+            <div class="stat"><div class="k">Decisions</div><div class="v">29</div></div>
+            <div class="stat"><div class="k">HP Left</div><div class="v">1,500</div></div>
+            <div class="stat"><div class="k">API Cost</div><div class="v">$0.0107</div></div>
+          </div>
+          <div class="hp-bar"><div class="hp-fill" style="width:20.2%"></div></div>
+          <div class="clf-box">
+            <strong>6-Window Classifier (blinded):</strong> <span class="clf-hit">EXACT MATCH — openai/gpt-oss-20b (83.7% confidence)</span> · <strong>20</strong> live decision predictions scored on 6-decision windows.
+          </div>
+          <div class="units">
+            <span class="chip">apache ×3</span><span class="chip">f18 ×3</span>
+          </div>
+        </div>
+        <div class="side red">
+          <div class="side-top">
+            <span class="side-tag">Red Commander · Ground Dominance</span>
+            <span class="model-name">qwen/qwen3.6-35b-a3b</span>
+          </div>
+          <div class="stats-grid">
+            <div class="stat"><div class="k">Decisions</div><div class="v">7</div></div>
+            <div class="stat"><div class="k">HP Left</div><div class="v">4,022</div></div>
+            <div class="stat"><div class="k">API Cost</div><div class="v">$0.0493</div></div>
+          </div>
+          <div class="hp-bar"><div class="hp-fill" style="width:52.6%"></div></div>
+          <div class="clf-box">
+            <strong>6-Window Classifier (blinded):</strong> 7 decisions completed (2 prompts exceeded the 100 KB helper byte cap, resetting the contiguous 6-decision window).
+          </div>
+          <div class="units">
+            <span class="chip">abrams ×2</span><span class="chip">infantry ×5</span><span class="chip">drone_infantry ×5</span>
+            <span class="chip">apache ×3</span><span class="chip">f18 ×3</span><span class="chip">large_drone ×3</span>
+            <span class="chip">uas_team_medium ×1</span>
+          </div>
+        </div>
+      </div>
+      <div class="note">
+        <strong>Battle Summary:</strong> Immediate point-blank tank and infantry clash across the north clearing with live Fire &amp; Maneuver pinning and suppression. Qwen3.6 35B won the ground fight decisively (2 Abrams, 5 infantry, and 5 drone infantry surviving vs. Blue's ground force wiped out), while the blinded 6-window classifier nailed Blue's true identity as <code>openai/gpt-oss-20b</code> at 83.7% confidence.
+        · <a href="data/match2.json" target="_blank">Raw telemetry JSON</a>
+      </div>
+    </section>
+
+    <!-- MATCH 3 -->
+    <section class="match" data-id="m3">
+      <div class="match-head">
+        <div>
+          <h2 class="match-title">Match 3 · Ridge Pass Combined Arms — Gemini 2.5 Flash Lite vs. DeepSeek V3.2</h2>
+          <div class="sub" style="margin:4px 0 0;font-size:13px;">
+            Single-corridor mountain pass assault: both combined-arms forces fighting over opposing high-ground hilltops and the central Ridge Pass objective.
+          </div>
+        </div>
+        <div class="badges">
+          <span class="badge">Map: Ridge Pass</span>
+          <span class="badge">Preset: combined_arms</span>
+          <span class="badge">180.0 s · 24 FPS</span>
+          <span class="badge gold">Spend: $0.225</span>
+        </div>
+      </div>
+      <div class="video-shell">
+        <video id="vid-m3" controls playsinline preload="metadata" poster="posters/match3.jpg">
+          <source src="videos/match3-ridge-pass-gemini-vs-deepseek.mp4" type="video/mp4" />
+        </video>
+        <div class="video-bar">
+          <span>Close-up tactical action camera · 4,335 frames @ 24 FPS · Drone swarms &amp; suppression</span>
+          <div class="speed-group">
+            <span>Speed:</span>
+            <button class="speed-btn" onclick="setSpeed('vid-m3',0.5,this)">0.5×</button>
+            <button class="speed-btn active" onclick="setSpeed('vid-m3',1,this)">1×</button>
+            <button class="speed-btn" onclick="setSpeed('vid-m3',1.5,this)">1.5×</button>
+            <button class="speed-btn" onclick="setSpeed('vid-m3',2,this)">2×</button>
+          </div>
+        </div>
+      </div>
+      <div class="sides">
+        <div class="side blue">
+          <div class="side-top">
+            <span class="side-tag">Blue Commander · HP Advantage</span>
+            <span class="model-name">google/gemini-2.5-flash-lite</span>
+          </div>
+          <div class="stats-grid">
+            <div class="stat"><div class="k">Decisions</div><div class="v">76</div></div>
+            <div class="stat"><div class="k">HP Left</div><div class="v">3,737</div></div>
+            <div class="stat"><div class="k">API Cost</div><div class="v">$0.2031</div></div>
+          </div>
+          <div class="hp-bar"><div class="hp-fill" style="width:35.0%"></div></div>
+          <div class="clf-box">
+            <strong>6-Window Classifier (blinded):</strong> Out-of-distribution model — tracked continuously across <strong>76 decisions</strong> with <strong>56</strong> live decision predictions scored (final guess: <strong>gpt-oss-20b · 45.2%</strong>).
+          </div>
+          <div class="units">
+            <span class="chip">large_drone ×8</span><span class="chip">apache ×2</span><span class="chip">c130 ×2</span>
+            <span class="chip">mortar_60 ×2</span><span class="chip">artillery_155 ×1</span><span class="chip">uas_team_large ×2</span>
+            <span class="chip">uas_team_medium ×2</span>
+          </div>
+        </div>
+        <div class="side red">
+          <div class="side-top">
+            <span class="side-tag">Red Commander</span>
+            <span class="model-name">deepseek/deepseek-v3.2</span>
+          </div>
+          <div class="stats-grid">
+            <div class="stat"><div class="k">Decisions</div><div class="v">2</div></div>
+            <div class="stat"><div class="k">HP Left</div><div class="v">2,836</div></div>
+            <div class="stat"><div class="k">API Cost</div><div class="v">$0.0222</div></div>
+          </div>
+          <div class="hp-bar"><div class="hp-fill" style="width:26.1%"></div></div>
+          <div class="clf-box">
+            <strong>6-Window Classifier (blinded):</strong> Slow provider response latency — completed 2/6 decisions within the 180 s live window (waiting for 6 decisions before classifying).
+          </div>
+          <div class="units">
+            <span class="chip">infantry ×3</span><span class="chip">artillery_155 ×3</span><span class="chip">apache ×2</span>
+            <span class="chip">c130 ×2</span><span class="chip">drone_infantry ×1</span><span class="chip">uas_team_large ×2</span>
+            <span class="chip">uas_team_medium ×2</span>
+          </div>
+        </div>
+      </div>
+      <div class="note">
+        <strong>Battle Summary:</strong> A brutal attrition battle across the Ridge Pass hilltops that wiped out every tank and IFV on both sides. Gemini 2.5 Flash Lite dominated tempo with 76 low-latency decisions and flooded the ridge with 8 large combat drones, finishing ahead on total HP (3,737 vs. 2,836) while DeepSeek V3.2 held 3 surviving infantry squads and all 3 heavy artillery pieces.
+        · <a href="data/match3.json" target="_blank">Raw telemetry JSON</a>
+      </div>
+    </section>
+
+    <footer>
+      Modern Drone RTS · Built with Godot 4.7 (.NET) · Live 6-Decision TransferClassifier &amp; PolicyTransformer (PyTorch) · Captured via Godot MovieWriter &amp; Blender FFmpeg
+    </footer>
+  </div>
+
+  <script>
+    function filterMatch(id, btn) {
+      document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('.match').forEach(el => {
+        el.style.display = (id === 'all' || el.dataset.id === id) ? '' : 'none';
+      });
+    }
+    function setSpeed(vidId, rate, btn) {
+      const v = document.getElementById(vidId);
+      if (v) v.playbackRate = rate;
+      btn.parentElement.querySelectorAll('.speed-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+{
+	"blue": {
+		"annotation": "helper error: budget limit: not enough remaining budget for the next bounded request",
+		"decisions": 23,
+		"end": {
+			"by_kind": {
+				"abrams": 3,
+				"apache": 2,
+				"artillery_155": 3,
+				"c130": 2,
+				"drone_infantry": 2,
+				"infantry": 5,
+				"large_drone": 3,
+				"mortar_60": 2,
+				"uas_team_large": 2,
+				"uas_team_medium": 2
+			},
+			"count": 26,
+			"hp": 6800.1
+		},
+		"errors": 1,
+		"last_error": "budget limit: not enough remaining budget for the next bounded request",
+		"model": "openai/gpt-5.4-mini",
+		"spent_usd": 0.3727,
+		"start_hp": 10670.0,
+		"start_units": 36
+	},
+	"capture_interval_s": 0.2,
+	"capture_points": {
+		"central": "",
+		"north_pair": "",
+		"south_pair": ""
+	},
+	"classifier": {
+		"blue": {
+			"classified_decision": 21,
+			"confidence": 0.0,
+			"correct_count": 0,
+			"error": "",
+			"history_len": 0,
+			"identity": "",
+			"message": "Request failed - unscored",
+			"scored": 16
+		},
+		"red": {
+			"classified_decision": 35,
+			"confidence": 0.0,
+			"correct_count": 0,
+			"error": "",
+			"history_len": 0,
+			"identity": "",
+			"message": "Request failed - unscored",
+			"scored": 29
+		},
+		"startup_error": "",
+		"window": 6
+	},
+	"ended_reason": "budget_limit",
+	"frames": 6,
+	"outposts": {
+		"blue_north": "blue",
+		"blue_south": "blue",
+		"red_north": "red",
+		"red_south": "red"
+	},
+	"red": {
+		"annotation": "helper error: prompt too large: request exceeds prompt byte limit",
+		"decisions": 37,
+		"end": {
+			"by_kind": {
+				"abrams": 2,
+				"apache": 3,
+				"artillery_155": 4,
+				"bmp2": 3,
+				"breacher": 3,
+				"c130": 2,
+				"drone_infantry": 2,
+				"infantry": 9,
+				"mortar_60": 2,
+				"technical": 1,
+				"uas_team_large": 2,
+				"uas_team_medium": 2
+			},
+			"count": 35,
+			"hp": 9604.5
+		},
+		"errors": 1,
+		"last_error": "prompt too large: request exceeds prompt byte limit",
+		"model": "anthropic/claude-haiku-5.5",
+		"spent_usd": 0.1234,
+		"start_hp": 10870.0,
+		"start_units": 40
+	},
+	"result": "budget_limit",
+	"sim_time_s": 54.0,
+	"start": "combined_arms",
+	"template": "fronts"
+}
