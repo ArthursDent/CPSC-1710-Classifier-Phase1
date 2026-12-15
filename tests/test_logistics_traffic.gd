@@ -116,14 +116,17 @@ func _test_road_cell_congestion_and_twin_lanes() -> void:
 	f.submit_move(c2, Vector2(540, 350))
 	f.submit_move(solo, Vector2(540, 356))
 
+	# Sample before either truck can leave the shared road cell.
+	f.step(0.02)
+	var solo_dist: float = f._units[solo].position.x - 420.0
+	for id in [c1,c2]:
+		var distance: float = f._units[id].position.distance_to(Vector2(420,350))
+		check(absf(distance-0.4*solo_dist) < 0.001,"Two trucks sharing a road cell move at 40%% of parallel lane speed (%.3f vs %.3f)" % [distance,solo_dist])
 	for i in 15:
 		f.step(0.2)
-
-	var solo_dist: float = f._units[solo].position.x - 420.0
-	var c1_dist: float = f._units[c1].position.x - 420.0
-	var c2_dist: float = f._units[c2].position.x - 420.0
-	check(solo_dist > c1_dist * 2.0 and is_equal_approx(c1_dist, c2_dist),
-		"Two trucks on the same 5 m road cell slow sharply vs a solo twin-lane truck (%.2f vs %.2f)" % [c1_dist, solo_dist])
+	var gap: float = f._units[c1].position.distance_to(f._units[c2].position)
+	check(gap >= 0.9*f.unit_spacing_units() and f._units[c1].position.x > 420.0+solo_dist and f._units[c2].position.x > 420.0+solo_dist,
+		"Trucks separate and continue along the road (gap %.2f)" % gap)
 
 func _test_bay_congestion() -> void:
 	var f := _new_forces()

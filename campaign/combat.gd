@@ -57,6 +57,27 @@ static var FORTIFIED_APACHE_GUN_HIT := 0.4
 static var FORTIFIED_APACHE_MISSILE_HIT := 0.8
 static var FORTIFIED_AIR_DAMAGE_SCALE := 0.5
 static var AIR_SUPPRESSION_WEIGHT := 6.0
+static var PRONE_SECONDS := 1.5
+static var PRONE_CONCEALMENT := 0.8
+static var AUTO_PRONE_IDLE_SECONDS := 1.5
+static var VEHICLE_COVER_REACH_M := 10.0
+static var COVER_SEARCH_M := 25.0
+static var PINNED_RATIO := 0.75
+static var PINNED_MOVE_SCALE := 0.25
+static var PINNED_FIRE_RATE_SCALE := 0.45
+static var SUPPRESSION_FIRE_RATE_PENALTY := 1.0
+static var MOMENTUM_RATIO := 1.5
+static var MOMENTUM_BUILD := 1.35
+static var MOMENTUM_RECOVER := 0.25
+static var MOVING_SUPPRESSION_MULT := 1.35
+static var FLANK_SUPPRESSION_MULT := 1.5
+# Soft cover is stronger against fire from its front (within FRONTAL_HALF_ANGLE of `cover_facing`, the bearing of the
+# first threat to fire on the stopped squad); fire from elsewhere gets only the base COVER value (Concept 3, 2026-12-14).
+# shortcut: frontal_cover_mult is read from settings but has no workbook row yet; add it with the other F&M rows.
+static var FRONTAL_COVER_MULT := 1.5
+const FRONTAL_COVER := ["Prone", "Vehicle", "Hills", "Woods", "Wall"]
+const FRONTAL_HALF_ANGLE := PI*0.25
+static var UNIT_SPACING_M := 8.0
 
 const XP_LEVELS := [0.0, 100.0, 300.0] # Total XP to reach Level 1, 2, 3.
 const ACCURACY_BY_LEVEL := [1.0, 1.15, 1.3]
@@ -68,8 +89,9 @@ const PROFILES := [
 	{"build":3.0, "cap":30.0, "recover":100.0/15.0},
 ]
 # Share of hit chance and suppression removed when the cover is used.
-static var COVER := {"Hills":0.2, "Woods":0.3, "Mountain":0.4, "Building":0.5, "Wall":0.5, "Dug in":0.5, "Trench":0.5, "Bunker":0.75}
-const ALWAYS_USED := ["Wall", "Dug in", "Trench", "Bunker", "Woods"] # No chance roll.
+static var COVER := {"Prone":0.15, "Vehicle":0.18, "Hills":0.2, "Woods":0.3, "Mountain":0.4, "Building":0.5, "Wall":0.5, "Dug in":0.5, "Trench":0.5, "Bunker":0.75}
+const ALWAYS_USED := ["Prone", "Vehicle", "Wall", "Dug in", "Trench", "Bunker", "Woods", "Hills"] # No chance roll.
+const DIRECTIONAL_COVER := ["Vehicle", "Wall"]
 static var WOODS_SETTLE_SECONDS := [3.0, 2.0, 1.0] # Seconds still before infantry get woods cover: Level 1 (no rank), 2, 3.
 const SETTLE_DRIFT := 2.0 # Map units a squad may shift and still count as stationary.
 const BUILDING_COVER_REACH := 6.0 # map units (25 m) from a building's footprint.
@@ -112,6 +134,24 @@ static func apply_settings(settings: Dictionary) -> void:
 		maxf(0.0,settings.get("woods_settle_l2_seconds",2.0)),maxf(0.0,settings.get("woods_settle_l3_seconds",1.0))]
 	FULL_ACCURACY_RANGE = clampf(settings.get("full_accuracy_range",0.25),0.0,1.0)
 	MAX_RANGE_ACCURACY = clampf(settings.get("max_range_accuracy",0.5),0.0,1.0)
+	COVER.Prone = clampf(settings.get("prone_cover",0.15),0.0,1.0)
+	PRONE_SECONDS = maxf(0.0,settings.get("prone_seconds",1.5))
+	PRONE_CONCEALMENT = clampf(settings.get("prone_concealment",0.8),0.05,1.0)
+	AUTO_PRONE_IDLE_SECONDS = maxf(0.0,settings.get("auto_prone_idle_seconds",1.5))
+	COVER.Vehicle = clampf(settings.get("vehicle_cover",0.18),0.0,1.0)
+	VEHICLE_COVER_REACH_M = maxf(1.0,settings.get("vehicle_cover_reach_m",10.0))
+	COVER_SEARCH_M = maxf(1.0,settings.get("cover_search_m",25.0))
+	PINNED_RATIO = clampf(settings.get("pinned_suppression_ratio",0.75),0.1,1.0)
+	PINNED_MOVE_SCALE = clampf(settings.get("pinned_move_scale",0.25),0.05,1.0)
+	PINNED_FIRE_RATE_SCALE = clampf(settings.get("pinned_fire_rate_scale",0.45),0.1,1.0)
+	SUPPRESSION_FIRE_RATE_PENALTY = clampf(settings.get("suppression_fire_rate_penalty",1.0),0.0,2.0)
+	MOMENTUM_RATIO = maxf(0.1,settings.get("suppression_momentum_ratio",1.5))
+	MOMENTUM_BUILD = maxf(1.0,settings.get("suppression_momentum_build",1.35))
+	MOMENTUM_RECOVER = clampf(settings.get("suppression_momentum_recover",0.25),0.0,1.0)
+	MOVING_SUPPRESSION_MULT = maxf(1.0,settings.get("moving_suppression_mult",1.35))
+	FLANK_SUPPRESSION_MULT = maxf(1.0,settings.get("flank_suppression_mult",1.5))
+	FRONTAL_COVER_MULT = maxf(1.0,settings.get("frontal_cover_mult",1.5))
+	UNIT_SPACING_M = maxf(0.0,settings.get("unit_spacing_m",8.0))
 
 
 static func level(xp: float) -> int:
@@ -201,6 +241,70 @@ static func penalty(unit: Dictionary) -> float:
 	return clampf(float(unit.get("suppression",0.0))/100.0,0.0,0.5) if suppressible(unit) else 0.0
 
 
+static func is_pinned(unit: Dictionary) -> bool:
+	if not suppressible(unit): return false
+	var cap := float(profile(unit).cap)
+	return cap > 0.0 and float(unit.get("suppression",0.0)) >= cap*PINNED_RATIO-0.0001
+
+
+# Suppression as a share of the unit's cap; 0 for a unit that cannot be suppressed.
+static func suppression_ratio(unit: Dictionary) -> float:
+	if not suppressible(unit): return 0.0
+	var cap := float(profile(unit).cap)
+	return clampf(float(unit.get("suppression",0.0))/cap,0.0,1.0) if cap > 0.0 else 0.0
+
+
+static func move_scale(unit: Dictionary) -> float:
+	if not suppressible(unit): return 1.0
+	if is_pinned(unit): return maxf(0.05,PINNED_MOVE_SCALE)
+	return 1.0-penalty(unit)
+
+
+static func fire_rate_scale(unit: Dictionary) -> float:
+	if not suppressible(unit): return 1.0
+	if is_pinned(unit): return maxf(0.1,PINNED_FIRE_RATE_SCALE)
+	return clampf(1.0-penalty(unit)*SUPPRESSION_FIRE_RATE_PENALTY,0.1,1.0)
+
+
+static func outside_vision_cone(target: Dictionary, shooter_pos: Vector2) -> bool:
+	return tunnel_vision(target) and not target.position.is_equal_approx(shooter_pos) and not within_vision(target,shooter_pos)
+
+
+static func add_outgoing(unit: Dictionary, clock: float, weight: float) -> void:
+	if weight <= 0.0: return
+	var events: Array = unit.get("outgoing_fire",[])
+	events.append([clock,weight])
+	unit["outgoing_fire"] = events
+
+
+static func outgoing_weight(unit: Dictionary, clock: float) -> float:
+	var events: Array = unit.get("outgoing_fire",[])
+	if events.is_empty(): return 0.0
+	var total := 0.0
+	for i in range(events.size()-1,-1,-1):
+		if clock-float(events[i][0]) > EFFECTIVE_WINDOW:
+			events.remove_at(i)
+		else:
+			total += float(events[i][1])
+	if events.is_empty(): unit.erase("outgoing_fire")
+	else: unit["outgoing_fire"] = events
+	return total
+
+
+# A stopped unit's cover faces the first shooter to fire on it and keeps that facing until it moves (turning to
+# return fire does not restore frontal protection against flankers).
+static func cover_strength(unit: Dictionary, cover: String, shooter_pos: Vector2) -> float:
+	var strength: float = COVER.get(cover,0.0)
+	if cover not in FRONTAL_COVER: return strength
+	if unit.get("destination") != null: return strength
+	if not unit.has("cover_facing") or unit.position.distance_to(unit.get("cover_at",unit.position)) > SETTLE_DRIFT:
+		if unit.position.is_equal_approx(shooter_pos): return strength
+		unit["cover_facing"] = unit.position.direction_to(shooter_pos)
+		unit["cover_at"] = unit.position
+	if absf(Vector2(unit.cover_facing).angle_to(shooter_pos-unit.position)) > FRONTAL_HALF_ANGLE+0.001: return strength
+	return minf(0.9,strength*FRONTAL_COVER_MULT)
+
+
 static func cover_use(unit: Dictionary) -> float:
 	return COVER_USE_BY_LEVEL[unit_level(unit)-1]
 
@@ -230,6 +334,7 @@ static func damage_per_hit(shooter: Dictionary, rate: float, interval: float) ->
 
 # Advance the meter by `delta` seconds; prunes events older than the window.
 static func step_suppression(unit: Dictionary, clock: float, delta: float, stopped := FIRE_STOPPED) -> void:
+	if unit.has("outgoing_fire"): outgoing_weight(unit,clock)
 	if not suppressible(unit):
 		return
 	var events: Array = unit.get("fire_events",[])
@@ -257,11 +362,16 @@ static func step_suppression(unit: Dictionary, clock: float, delta: float, stopp
 	unit["fire_events"] = events
 	var rules: Dictionary = profile(unit)
 	var meter := float(unit.get("suppression",0.0))
+	var outgoing := outgoing_weight(unit,clock)
+	var armed: bool = not unit.get("unarmed",false) and (unit.has("dps") or unit.get("armed",false))
+	var outgunned: bool = armed and total >= maxf(alive_members(unit)*0.75,outgoing*MOMENTUM_RATIO)
 	if total > 0.0 and total >= alive_members(unit)*0.5 and clock-latest <= stopped:
-		var rate_scale := clampf(weighted_rate/total,0.0,1.0)
-		meter = minf(meter+rules.build*rate_scale*delta,maxf(rules.cap,meter))
+		var rate_scale := clampf(weighted_rate/total,0.0,2.5)
+		var build_mult := MOMENTUM_BUILD if outgunned else 1.0
+		meter = minf(meter+rules.build*rate_scale*build_mult*delta,maxf(rules.cap,meter))
 	else:
-		meter -= rules.recover*delta
+		var keeping_fire: bool = armed and total > 0.0 and clock-latest <= stopped and total > outgoing
+		meter -= rules.recover*(MOMENTUM_RECOVER if keeping_fire else 1.0)*delta
 	unit["suppression"] = clampf(meter,0.0,rules.cap)
 	if unit.suppression <= 0.0:
 		unit.erase("suppression_direction")
@@ -272,7 +382,7 @@ static func add_event(unit: Dictionary, clock: float, weight: float, rate_scale 
 	if not suppressible(unit) or weight <= 0.0:
 		return
 	var events: Array = unit.get("fire_events",[])
-	events.append([clock,weight*(1.0 if unit.get("kind","") == "rifle" else VEHICLE_SUPPRESSION_WEIGHT),clampf(rate_scale,0.0,1.0)])
+	events.append([clock,weight*(1.0 if unit.get("kind","") == "rifle" else VEHICLE_SUPPRESSION_WEIGHT),clampf(rate_scale,0.0,2.5)])
 	unit["fire_events"] = events
 	if source != "":
 		var sources: Array = unit.get("suppression_sources",[])

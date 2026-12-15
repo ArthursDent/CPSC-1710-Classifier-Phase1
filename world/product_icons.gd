@@ -200,6 +200,36 @@ static func _draw(product: String) -> Image:
 				var half := (34-y)*0.8
 				_rect(image,Rect2i(20-int(half),y,maxi(1,int(half)*2+1),1),ink)
 			for x in [7,19,31]: _circle(image,Vector2(x+1,6),3,Color("#f2d16b"))
+		"order_bound_advance": # Twin leapfrog arrows: overwatch base and bounding spearhead.
+			var overwatch := Color("#f2d16b")
+			var bound := Color("#69dfd0")
+			_circle(image,Vector2(12,29),4,overwatch)
+			_rect(image,Rect2i(10,17,4,9),overwatch)
+			for y in range(11,18):
+				var half := (y-11)*0.75
+				_rect(image,Rect2i(12-int(half),y,maxi(1,int(half)*2+1),1),overwatch)
+			_rect(image,Rect2i(25,16,4,17),bound)
+			for y in range(6,17):
+				var half := (y-6)*0.75
+				_rect(image,Rect2i(27-int(half),y,maxi(1,int(half)*2+1),1),bound)
+		"order_get_cover": # Parapet shield wall with sheltered chevron behind it.
+			var wall := Color("#aeb8b0")
+			var crest := Color("#69dfd0")
+			_rect(image,Rect2i(6,10,28,5),wall)
+			for x in [6,16,26]: _rect(image,Rect2i(x,6,8,5),wall)
+			_circle(image,Vector2(20,23),4,crest)
+			_rect(image,Rect2i(15,27,10,7),crest)
+		"order_prone": # Low prone silhouette on ground baseline with drop arrow.
+			var ground_c := Color("#aeb8b0")
+			var figure_c := Color("#9be0b0")
+			_rect(image,Rect2i(5,31,30,2),ground_c)
+			_circle(image,Vector2(29,26),3,figure_c)
+			_rect(image,Rect2i(10,25,16,5),figure_c)
+			_rect(image,Rect2i(31,26,5,2),Color("#f2d16b"))
+			_rect(image,Rect2i(18,7,4,9),Color("#f2d16b"))
+			for y in range(15,21):
+				var half := (20-y)*0.8
+				_rect(image,Rect2i(20-int(half),y,maxi(1,int(half)*2+1),1),Color("#f2d16b"))
 		"order_capture":
 			_rect(image,Rect2i(11,6,3,28),Color("#e5e8df"))
 			_rect(image,Rect2i(14,7,16,11),Color("#f2d16b"))

@@ -114,6 +114,18 @@ func ridge_pass_case() -> void:
 	check(Landforms.hill_strength(Vector2(210,170)) > 0.9,"Disabling Ridge Pass restores legacy hills")
 
 func ridge_pass_cover_case(info: Dictionary, pad_height: float) -> void:
+	var forces := Forces.new()
+	forces.theatre = true
+	var crest_point := Map.point([466,2060])
+	var squad := forces.add_product("infantry",crest_point)
+	var plan := forces.seek_cover([squad])
+	for tick in 200:
+		if forces._units[squad].destination == null: break
+		forces.step(0.1)
+	var unit: Dictionary = forces._units[squad]
+	check(plan.covers == ["Hills"] and unit.destination == null and forces.cover_of(unit) == "Hills"
+		and Map.height_at(unit.position*Map.METRES_PER_UNIT) >= Map.height_at(crest_point*Map.METRES_PER_UNIT)-0.1,
+		"Ridge Pass Get Cover grants the selected high ground without moving downhill: %s" % [plan])
 	var folds: Array = info.hills_m.filter(func(h): return h.has("flank_m"))
 	check(folds.size() == 20,"Ten V2 footprints are mirrored to the other side")
 	for i in range(0,folds.size()-1,2):

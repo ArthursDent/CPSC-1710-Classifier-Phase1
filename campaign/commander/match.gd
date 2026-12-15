@@ -520,6 +520,8 @@ func _observe(part: String, view: Dictionary, side: String, faction_knowledge = 
 			"paradrop":bool(forces.ProductionData.PRODUCTS.get(unit.get("variant",""),{}).get("paradrop",false)) and forces.technology(unit,"paratroopers"),"descending":forces.descending(unit),"ammo":unit.get("ammo",{}).duplicate(),
 			"carrying_goods":unit.get("cargo_truck",false) and not forces.Rail.clean_freight(unit.get("freight",{})).is_empty(),
 			"hp":unit.hp,"max_hp":unit.max_hp,"moving":unit.destination != null,"suppression":float(unit.get("suppression",0.0)),
+			"pinned":forces.Combat.is_pinned(unit),"prone":forces.is_prone(unit) or float(unit.get("prone_down_s",0.0)) > 0.0,
+			"cover":forces.cover_of(unit),"bounding":unit.has("bound_drill"),
 			"order":issued.order_of(unit.id),"destination":unit.destination,"load":float(unit.get("mining",{}).get("load",0.0))})
 		if prompt:
 			units[-1].merge({"ground_height_m":forces.Map.height_at(forces.World.to_metres(unit.position)) if forces.Map.enabled else 0.0,
@@ -1259,6 +1261,7 @@ func full_state() -> Dictionary:
 			"gun_deployment":unit.get("gun_deployment",0.0),"gun_action":unit.get("gun_action",""),
 			"suppression":float(unit.get("suppression",0.0)),"mining":unit.get("mining",{}),"focus":unit.get("focus",""),
 			"suppression_sources":unit.get("suppression_sources",[]).duplicate(true),"suppression_direction":unit.get("suppression_direction"),"active_fire_until":unit.get("active_fire_until",0.0),
+			"prone":unit.get("prone",false),"bound_drill":unit.get("bound_drill",0),
 			"sa7":unit.get("sa7",false),"aa_cooldown":unit.get("aa_cooldown",0.0)}
 	var blue := {}
 	for unit: Dictionary in forces._units.values():
@@ -1266,6 +1269,7 @@ func full_state() -> Dictionary:
 			"gun_deployment":unit.get("gun_deployment",0.0),"gun_action":unit.get("gun_action",""),
 			"suppression":float(unit.get("suppression",0.0)),"focus":unit.get("focus",""),
 			"suppression_sources":unit.get("suppression_sources",[]).duplicate(true),"suppression_direction":unit.get("suppression_direction"),"active_fire_until":unit.get("active_fire_until",0.0),
+			"prone":unit.get("prone",false),"bound_drill":unit.get("bound_drill",0),
 			"sa7":unit.get("sa7",false),"aa_cooldown":unit.get("aa_cooldown",0.0),"sa7_training":unit.get("sa7_training_remaining",0.0),
 			"work_cell":unit.get("work_cell"),"work_queue":unit.get("work_queue",[]),"work_queue_error":unit.get("work_queue_error","")}
 	var buildings := {}

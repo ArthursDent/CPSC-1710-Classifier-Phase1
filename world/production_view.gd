@@ -898,17 +898,17 @@ func try_place(screen: Vector2, queued := false, remove_pipe := false) -> bool:
 
 # ---------------------------------------------------------------- unit orders
 
-const ORDER_CARDS := [["move","Move","M"],["attack_move","Attack\nMove",""],["attack","Attack","T"],["fire_at_will","Fire at\nWill",""],["suppress","Suppress","F"],["fall_back","Fall\nBack","V"],["capture","Capture","C"],["call_fire","Call for\nFire","G"],["breach","Breach","B"],["lay_guns","Lay\nGuns",""],["recover_guns","Recover\nGuns",""]]
+const ORDER_CARDS := [["move","Move","M"],["attack_move","Attack\nMove",""],["bound_advance","Bound",""],["attack","Attack","T"],["fire_at_will","Fire at\nWill",""],["suppress","Suppress","F"],["fall_back","Fall\nBack","V"],["get_cover","Get\nCover","C"],["prone","Prone",""],["call_fire","Call for\nFire","G"],["breach","Breach","B"],["lay_guns","Lay\nGuns",""],["recover_guns","Recover\nGuns",""]]
 var order_buttons := {} # order kind -> Button
 
-# Move / Attack / Suppress / Capture cards for the selected unit (Suppress only for direct-fire
-# weapons, Capture only for infantry).
+# Move / Attack / Suppress / Get Cover / Prone / Bound cards for the selected unit.
 func _order_cards() -> void:
 	order_buttons.clear()
 	# A card shows when any selected unit can use it; the order then goes to every unit that can.
 	var armed := false
 	var attacker := false # Attack hidden when only Mobile Radars are selected: they have no weapon.
 	var infantry := false
+	var foot_infantry := false
 	var artillery := false
 	var drillers := 0
 	for unit: Dictionary in _group():
@@ -916,6 +916,7 @@ func _order_cards() -> void:
 		drillers += 1 if world.forces.can_fall_back(unit) else 0
 		armed = armed or (world.forces.FIRE_RANGE.has(unit.get("kind","")) and not unit.get("unarmed",false) and not unit.has("artillery"))
 		infantry = infantry or (unit.get("kind","") == "rifle" and unit.get("drone_role","") == "" and not unit.get("engineer",false))
+		foot_infantry = foot_infantry or world.forces.can_go_prone(unit)
 		artillery = artillery or unit.has("artillery")
 	var breacher: bool = not world.Map.enabled and world.player_units().get(world.selected_id,{}).get("breacher",false)
 	var simple := _mixed_group()
@@ -924,10 +925,11 @@ func _order_cards() -> void:
 		if entry[0] == "breach" and not breacher: continue
 		if entry[0] in ["lay_guns","recover_guns"] and not artillery: continue
 		if entry[0] == "fall_back" and drillers < 2: continue
+		if entry[0] == "bound_advance" and drillers < 1: continue
 		if entry[0] == "attack" and not attacker: continue
 		if entry[0] == "fire_at_will" and not _group().any(world.forces.can_set_fire_at_will): continue
 		if entry[0] == "attack_move" and not _group().any(world.forces.can_attack_move): continue
-		if entry[0] == "suppress" and not armed or entry[0] in ["capture","call_fire"] and not infantry:
+		if entry[0] == "suppress" and not armed or entry[0] == "call_fire" and not infantry or entry[0] in ["get_cover","prone"] and not foot_infantry:
 			continue
 		var card := _card("Order_"+entry[0],"order_"+entry[0],world.begin_order.bind(entry[0]))
 		card.text = "%s\n(%s)" % [entry[1],entry[2]] if entry[2] != "" else entry[1]
@@ -938,6 +940,8 @@ func _order_cards() -> void:
 		var tile_size := Vector2(66,ConstructionCard.TILE.y) if entry[0] == "attack_move" else ConstructionCard.TILE
 		ConstructionCard.prepare(card,tile_size,true)
 		order_buttons[entry[0]] = card
+	if not simple and order_buttons.size() > 7:
+		_compact_cards("OrderGrid",6)
 
 func _sync_order_cards() -> void:
 	for kind: String in order_buttons:
@@ -947,6 +951,10 @@ func _sync_order_cards() -> void:
 			if kind == "fire_at_will":
 				active = _group().filter(world.forces.can_set_fire_at_will).all(func(u): return u.get("fire_at_will",true) and not u.get("disengage",false))
 				card.tooltip_text = "Fire at Will: %s\nAutomatically engage visible targets in range. Move and Attack Move retain their own movement rules." % ("On" if active else "Off or mixed")
+			elif kind == "prone":
+				active = _group().filter(world.forces.can_go_prone).any(func(u): return world.forces.is_prone(u) or float(u.get("prone_down_s",0.0)) > 0.0)
+			elif kind == "bound_advance" and not active:
+				active = _group().any(func(u): return u.has("bound_drill"))
 			card.modulate = SELECT if active else Color.WHITE
 			if not card.has_meta("order_active") or card.get_meta("order_active") != active:
 				card.add_theme_stylebox_override("normal",ConstructionCard.surface(Color("#423e2b") if active else Color("#252c2c"),SELECT if active else Color("#626c68")))
@@ -2572,7 +2580,7 @@ func train_selected() -> bool:
 # unit selection, "engineer" while an engineer does, otherwise "" (bar hidden).
 # Several units of different kinds: one simple bar instead of one member's own (user, 2026-11-26). Units all of
 # one product keep their bar, so a few Bulldozers still build and a few drone squads still launch.
-const GROUP_ORDERS := ["move","attack_move","attack","fire_at_will","suppress","fall_back"]
+const GROUP_ORDERS := ["move","attack_move","bound_advance","attack","fire_at_will","suppress","fall_back","get_cover","prone"]
 func _mixed_group() -> bool:
 	var kinds := {}
 	for unit: Dictionary in _group():

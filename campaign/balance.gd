@@ -170,6 +170,14 @@ const SETTING_LABELS := {
 	"ammobulletsstorecap":"ammo_bullets_store_cap", "ammoshellsstorecap":"ammo_shells_store_cap", "ammorocketsstorecap":"ammo_rockets_store_cap",
 	"boxcarammobulletscapacity":"boxcar_ammo_bullets", "boxcarammoshellscapacity":"boxcar_ammo_shells", "boxcarammorocketscapacity":"boxcar_ammo_rockets",
 	"ammoreloadtimes":"ammo_reload_seconds", "ammolowwarningratio":"ammo_low_ratio", "vehicleammunitioncacheresearchrp":"research_vehicle_ammo_cache_cost",
+	"pronecoverfraction":"prone_cover", "pronetransitiontimes":"prone_seconds", "proneconcealmentmultiplier":"prone_concealment", "autoproneidledelays":"auto_prone_idle_seconds",
+	"vehiclecoverfraction":"vehicle_cover", "vehiclecoverreachm":"vehicle_cover_reach_m", "coversearchradiusm":"cover_search_m",
+	"pinnedsuppressionratio":"pinned_suppression_ratio", "pinnedmovementscale":"pinned_move_scale", "pinnedfireratescale":"pinned_fire_rate_scale",
+	"suppressionfireratepenalty":"suppression_fire_rate_penalty", "suppressionmomentumratio":"suppression_momentum_ratio",
+	"suppressionmomentumbuildmultiplier":"suppression_momentum_build", "suppressionmomentumrecoveryscale":"suppression_momentum_recover",
+	"movinginfantrysuppressionmultiplier":"moving_suppression_mult", "flankcrossfiresuppressionmultiplier":"flank_suppression_mult",
+	"boundingadvancelegm":"bound_advance_m", "boundingadvancemaxlegtimes":"bound_leg_max_seconds", "unitspacingm":"unit_spacing_m",
+	"boundingadvancefinalcoverm":"bound_final_cover_m",
 }
 const WORK_NAMES := {"wall":"wall", "walls":"wall", "bunker":"bunker", "bunkers":"bunker", "duginbunker":"bunker",
 	"duginbunkers":"bunker", "minefield":"minefield", "minefields":"minefield"}

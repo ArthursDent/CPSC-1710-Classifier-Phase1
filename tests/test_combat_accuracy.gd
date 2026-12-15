@@ -72,8 +72,9 @@ func _accuracy() -> void:
 	f.combat_clock += Combat.WOODS_SETTLE_SECONDS[0] # The garrison has been standing in the wood.
 	check(f.cover_of(target) == "" and f.cover_of(in_wood) == "Woods","Cover comes from position: open %s, woods %s" % [f.cover_of(target),f.cover_of(in_wood)])
 	near(hit_rate(f,recruit,target),0.5,"Recruit, stationary target in the open")
-	# Woods cut hit chance by 30%; a stationary infantry formation always uses it.
-	near(hit_rate(f,recruit,in_wood),0.5*(1.0-0.3),"Recruit, target in forest")
+	# Woods cut hit chance by 30%, raised by the frontal cover bonus against this (first, so frontal) shooter; a
+	# stationary infantry formation always uses it.
+	near(hit_rate(f,recruit,in_wood),0.5*(1.0-0.3*Combat.FRONTAL_COVER_MULT),"Recruit, target in forest")
 	target.destination = open+Vector2(10,0)
 	near(hit_rate(f,recruit,target),0.5*Combat.MOVING_TARGET,"Recruit, moving target in the open")
 	target.destination = null
@@ -136,8 +137,8 @@ func _suppression() -> void:
 	check(guard.suppression > 7.0,"A garrison (no experience) uses the general baseline, 10 points/s: %.1f" % guard.suppression)
 	ticks(f,60*10)
 	check(is_equal_approx(squad.suppression,50.0),"Level 1 caps at 50: %.1f" % squad.suppression)
-	check(is_equal_approx(Combat.penalty(squad),0.5),"Suppression 50 is a 50% accuracy and speed penalty")
-	# Movement slows by the same penalty.
+	check(is_equal_approx(Combat.penalty(squad),0.5) and Combat.is_pinned(squad),"Suppression 50 is a 50% accuracy penalty and Pinned")
+	# Pinned movement slows to PINNED_MOVE_SCALE (non-zero crawl/scramble, never halted completely), and fire rate slows too.
 	var start: Vector2 = squad.position
 	# Measure suppression's movement penalty with return fire disabled.
 	squad["unarmed"] = true
@@ -145,7 +146,8 @@ func _suppression() -> void:
 	f._assign_route(squad,start+Vector2(0,-40))
 	f.step(1.0)
 	var moved: float = squad.position.distance_to(start)
-	check(moved > 0.0 and absf(moved-squad.speed*f._speed_factor(start,"rifle")*0.5*f.move_scale()) < 0.6,"Suppressed squad moves at half its (halved) theatre speed: %.2f" % moved)
+	check(moved > 0.0 and absf(moved-squad.speed*f._speed_factor(start,"rifle")*Combat.PINNED_MOVE_SCALE*f.move_scale()) < 0.6,"Pinned squad still moves at pinned scale (never 0): %.2f" % moved)
+	check(Combat.fire_rate_scale(squad) < 0.6 and Combat.fire_rate_scale({"kind":"rifle","suppression":25.0,"xp":0.0}) < 1.0,"Suppressed and Pinned units lose fire rate")
 	f._units[squad.id].destination = null
 	f._units[squad.id].route = PackedVector2Array()
 	f._enemies.erase("G")
@@ -153,7 +155,7 @@ func _suppression() -> void:
 	f.step(2.5) # Fire counts as stopped after 1.25 volley intervals (2 s at the halved attack speed).
 	var after_stop: float = squad.suppression
 	f.step(4.0)
-	check(after_stop > 40.0 and absf((after_stop-squad.suppression)-4.0*50.0/15.0) < 0.01,"Recovery starts when fire stops, 3.33 points/s: %.1f -> %.1f" % [after_stop,squad.suppression])
+	check(after_stop >= Combat.profile(squad).cap*Combat.PINNED_RATIO and not Combat.is_pinned(squad) and absf((after_stop-squad.suppression)-4.0*50.0/15.0) < 0.01,"Recovery crosses the Pinned threshold at 3.33 points/s: %.1f -> %.1f" % [after_stop,squad.suppression])
 	ticks(f,60*16)
 	check(squad.suppression == 0.0,"Fully recovered")
 
@@ -228,7 +230,7 @@ func _world() -> void:
 	game.selected_id = rifle
 	game.selected_group.assign([rifle])
 	var status: String = game.combat_status(squad)
-	check(status.begins_with("Lv1 0 XP") and status.contains("suppressed"),"Status line shows level, XP and suppression: %s" % status)
+	check(status.begins_with("Lv1 0 XP") and status.contains("PINNED 50%"),"Status line shows level, XP and Pinned suppression: %s" % status)
 	for i in 60: # Save with projectiles in the air (flights are short at the halved ranges).
 		if not f.rounds.is_empty():
 			break

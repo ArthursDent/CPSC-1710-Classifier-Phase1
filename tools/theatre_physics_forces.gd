@@ -10,10 +10,10 @@ var legacy_sight_lookup := false
 var legacy_observer_scan := false
 var legacy_building_sight := false
 
-func cover_of(unit: Dictionary) -> String:
-	if profile_level == "off": return super.cover_of(unit)
+func cover_of(unit: Dictionary, shooter_pos: Variant = null) -> String:
+	if profile_level == "off": return super.cover_of(unit,shooter_pos)
 	var started := Time.get_ticks_usec()
-	var result := super.cover_of(unit)
+	var result := super.cover_of(unit,shooter_pos)
 	record_stage("cover_of",started)
 	return result
 

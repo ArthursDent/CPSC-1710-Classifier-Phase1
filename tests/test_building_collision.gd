@@ -35,7 +35,9 @@ func _initialize() -> void:
 					inside += 1
 	check(inside == 0,"No unit ever stood inside a building (%d samples)" % inside)
 	for id in [squad,truck]:
-		check(forces._units[id].position.distance_to(Vector2(260,299)) < 1.0,"%s arrived (at %s)" % [id,forces._units[id].position])
+		var arrived: Dictionary = forces._units[id]
+		check(arrived.destination == null and arrived.position.distance_to(Vector2(260,299)) <= forces.unit_spacing_units()+0.01,"%s arrived (at %s)" % [id,arrived.position])
+	check(forces._units[truck].position.distance_to(forces._units[squad].position) >= 0.9*forces.unit_spacing_units(),"The two detours finish in distinct spaces")
 	# A unit leaving a building's own yard is not trapped, and a clear line stays one straight leg.
 	var clear := forces.avoid_buildings(Vector2(180,250),PackedVector2Array([Vector2(260,250)]))
 	check(clear.size() == 1,"An unobstructed line is not changed")

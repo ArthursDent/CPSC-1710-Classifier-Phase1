@@ -152,7 +152,8 @@ func _run() -> void:
 	var across := length(near,f.field.route(near,far,"technical"))
 	check(across < near.distance_to(far)*1.2 and drives(unit,far),"The vehicle drives straight across the river (%.0f)" % across)
 	place(dozer,near)
-	check(drives(twin,far),"Other vehicles use it too")
+	var second_exit := far+Vector2.RIGHT*f.unit_spacing_units()*2.0
+	check(drives(twin,second_exit) and twin.destination == null and twin.position.distance_to(unit.position) >= f.unit_spacing_units(),"Second vehicle crosses and parks beside the first")
 
 	# Drawn as a selectable work; demolish needs a builder and an empty bridge, and takes the whole span.
 	var view = game.production_view

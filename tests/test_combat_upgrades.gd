@@ -52,7 +52,11 @@ func rules() -> void:
 	var start: Vector2 = truck.position
 	f._advance(truck,0.1)
 	f._advance(fresh_truck,0.1)
-	check(is_equal_approx(truck.position.distance_to(start)*2,fresh_truck.position.distance_to(start)),"Vehicle suppression halves movement at its cap")
+	# Subtracting nearby theatre coordinates loses precision on a single short step.
+	var crawl: float = truck.position.distance_to(start)
+	var expected: float = fresh_truck.position.distance_to(start)*Combat.PINNED_MOVE_SCALE
+	check(Combat.is_pinned(truck) and crawl > 0.0 and absf(crawl-expected) < 0.001,
+		"Pinned vehicle crawls at the configured scale: %.6f expected %.6f" % [crawl,expected])
 	Combat.step_suppression(truck,10,1)
 	check(is_equal_approx(truck.suppression,50.0-50.0/15.0),"Vehicle suppression recovers")
 	var gun: Dictionary = f._units[f.add_product("artillery_105",below+Vector2(30,0))]

@@ -20,7 +20,12 @@ const COMBAT_KEYS := ["hill_accuracy","hill_cover","vehicle_suppression_weight",
 	"general_suppression_cap","general_suppression_build","general_suppression_recover",
 	"woods_edge_sight_m","woods_fire_reveal_seconds","woods_settle_seconds","woods_settle_l2_seconds","woods_settle_l3_seconds","fortified_drone_hit","fortified_apache_gun_hit",
 	"fortified_apache_missile_hit","fortified_air_damage_scale","air_suppression_weight",
-	"full_accuracy_range","max_range_accuracy"]
+	"full_accuracy_range","max_range_accuracy",
+	"prone_cover","prone_seconds","prone_concealment","auto_prone_idle_seconds",
+	"vehicle_cover","vehicle_cover_reach_m","cover_search_m",
+	"pinned_suppression_ratio","pinned_move_scale","pinned_fire_rate_scale",
+	"suppression_fire_rate_penalty","suppression_momentum_ratio","suppression_momentum_build","suppression_momentum_recover",
+	"moving_suppression_mult","flank_suppression_mult","unit_spacing_m"]
 var failures := 0
 
 func live_combat_settings() -> Dictionary:
@@ -46,7 +51,15 @@ func live_combat_settings() -> Dictionary:
 		"fortified_drone_hit":combat.FORTIFIED_DRONE_HIT,"fortified_apache_gun_hit":combat.FORTIFIED_APACHE_GUN_HIT,
 		"fortified_apache_missile_hit":combat.FORTIFIED_APACHE_MISSILE_HIT,"fortified_air_damage_scale":combat.FORTIFIED_AIR_DAMAGE_SCALE,
 		"air_suppression_weight":combat.AIR_SUPPRESSION_WEIGHT,
-		"full_accuracy_range":combat.FULL_ACCURACY_RANGE,"max_range_accuracy":combat.MAX_RANGE_ACCURACY}
+		"full_accuracy_range":combat.FULL_ACCURACY_RANGE,"max_range_accuracy":combat.MAX_RANGE_ACCURACY,
+		"prone_cover":combat.COVER.Prone,"prone_seconds":combat.PRONE_SECONDS,"prone_concealment":combat.PRONE_CONCEALMENT,
+		"auto_prone_idle_seconds":combat.AUTO_PRONE_IDLE_SECONDS,"vehicle_cover":combat.COVER.Vehicle,
+		"vehicle_cover_reach_m":combat.VEHICLE_COVER_REACH_M,"cover_search_m":combat.COVER_SEARCH_M,
+		"pinned_suppression_ratio":combat.PINNED_RATIO,"pinned_move_scale":combat.PINNED_MOVE_SCALE,
+		"pinned_fire_rate_scale":combat.PINNED_FIRE_RATE_SCALE,"suppression_fire_rate_penalty":combat.SUPPRESSION_FIRE_RATE_PENALTY,
+		"suppression_momentum_ratio":combat.MOMENTUM_RATIO,"suppression_momentum_build":combat.MOMENTUM_BUILD,
+		"suppression_momentum_recover":combat.MOMENTUM_RECOVER,"moving_suppression_mult":combat.MOVING_SUPPRESSION_MULT,
+		"flank_suppression_mult":combat.FLANK_SUPPRESSION_MULT,"unit_spacing_m":combat.UNIT_SPACING_M}
 
 func check_combat_settings(expected: Dictionary, context: String) -> void:
 	var live := live_combat_settings()

@@ -122,6 +122,8 @@ func _run() -> void:
 		for id: String in flankers:
 			for point: Vector2 in record.flank.waypoints.get(id,[]):
 				widest = maxf(widest,point.distance_to(f._enemies[foe].position))
+		for id: String in ids: # Before the holders die: with half the group flanking they may be the whole base of fire.
+			if f._units.has(id) and not record.flank.flankers.has(id): pinned = pinned or f._units[id].get("focus","") == foe
 		if record.flank.go and not lost: # The squad carrying the Commander dies once the flank is under way, then its heir.
 			lost = true
 			for turn in 2:
@@ -170,6 +172,13 @@ func _run() -> void:
 	f._update_observations()
 	f._script_flank(f._units[lone],{"group":[],"flank":{"side":1,"flankers":[lone],"point":at+Vector2(-30,0),"waypoints":{},"go":true}})
 	check(f._units[lone].get("focus","") == near_flanker and near_flanker != near_point,"A flanker takes the enemy nearest itself, not nearest the engage point")
+	# An AI flank ends when its target dies, instead of idling the group while other enemies stand in sight.
+	var ai_record := {"script":"right_flank","group":[],"flank":{"side":1,"flankers":[lone],"point":at,"target_id":near_point,"waypoints":{lone:[at+Vector2(0,60)]},"go":true}}
+	f._units[lone]["orphan_script"] = ai_record
+	f._units[lone]["flank_leg"] = true
+	f._enemies.erase(near_point)
+	f._script_flank(f._units[lone],ai_record)
+	check(not ai_record.has("script") and not f._units[lone].has("flank_leg"),"An AI flank ends when its target dies")
 	game.free()
 	if failures == 0: print("PASS: Left/Right Flank split, arc and strike")
 	quit(1 if failures else 0)

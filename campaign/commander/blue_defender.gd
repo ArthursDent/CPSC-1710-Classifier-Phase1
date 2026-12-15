@@ -74,11 +74,24 @@ func decide(forces, production = null, economy = null) -> Array:
 		if unit.position.distance_to(nearest.position) > reach and unit.destination == null:
 			orders.append({"type":"move","unit":unit.id,"point":nearest.position+nearest.position.direction_to(unit.position)*reach*0.8,
 				"attack_target":nearest.id})
+		elif production != null and unit.kind == "rifle" and unit.destination == null and float(unit.get("suppression",0.0)) >= 8.0 \
+				and forces.cover_of(unit) == "" and not forces.is_prone(unit) and _last.get(unit.id,"") != "cover":
+			orders.append({"type":"get_cover","unit":unit.id})
+			_last[unit.id] = "cover"
 	return orders
 
 # Carry out one blue order (live or replayed). Returns an error text or "".
 static func apply(order: Dictionary, forces, production = null, economy = null) -> String:
 	match order.get("type",""):
+		"get_cover":
+			var res: Dictionary = forces.seek_cover([order.unit],"blue")
+			return res.get("error","")
+		"prone":
+			return forces.submit_prone(order.unit,bool(order.get("down",true)),"blue")
+		"bound_advance":
+			var pt: Variant = order.point
+			if typeof(pt) == TYPE_ARRAY: pt = Vector2(pt[0],pt[1])
+			return forces.start_bounding_advance(order.get("units",[order.get("unit","")]),pt,"blue")
 		"lay_guns", "recover_guns":
 			return forces.submit_gun_order(order.unit,"lay" if order.type == "lay_guns" else "recover")
 		"build":

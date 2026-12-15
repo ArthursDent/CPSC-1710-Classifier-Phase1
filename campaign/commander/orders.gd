@@ -49,7 +49,7 @@ const DroneTech = preload("res://campaign/drone_tech.gd")
 
 const TYPES := ["scout_area","attack_objective","defend_position","withdraw","hold","build_unit","build_work","trade","launch_uav","return_to_base","land","board","unload","build_structure",
 	"subsidize_birthrate","allocate_uav","upgrade_uav_factory","upgrade_vehicle_factory","lay_guns","recover_guns","fire_mission","breach","build_pipeline","paradrop","flank",
-	"select_research","equip_unit","attach_sniper","suppress","resupply","drone_drop"]
+	"select_research","equip_unit","attach_sniper","suppress","resupply","drone_drop","get_cover","prone","bound_advance"]
 const MOVES := ["scout_area","attack_objective","defend_position","withdraw","hold"]
 const POSITION_TYPES := ["scout_area","attack_objective","defend_position"]
 const UNAVAILABLE := {} # Order types the faction cannot use at all.
@@ -130,6 +130,15 @@ static func available(observation: Dictionary, forces = null, include_suppress :
 		for reaching: Array in by_shooters:
 			legal.append({"type":"suppress","units":reaching,"targets":by_shooters[reaching],"cost":{},
 				"constraints":"Stop and pour area fire on the reported position to pin whoever is there; needs line of fire; a new move or hold order ends it"})
+	var under_threat: bool = not observation.reports.is_empty() or not radar.is_empty() or observation.own.units.any(func(u): return float(u.get("suppression",0.0)) > 0.0 or u.get("prone",false))
+	if under_threat:
+		var foot_combat: Array = observation.own.units.filter(func(u): return u.kind == "rifle" and u.get("drone_role","") == "" and not u.get("aircraft",false) and not u.get("descending",false)).map(func(u): return u.id)
+		if not foot_combat.is_empty():
+			legal.append({"type":"get_cover","units":foot_combat,"cost":{},"constraints":"Infantry seek the best cover within 25 m (Bunker > Trench/Building/Wall/Dug-in > Woods > High Ground > Behind Armored Vehicle), or drop prone if none"})
+			legal.append({"type":"prone","units":foot_combat,"down":[true,false],"cost":{},"constraints":"Infantry drop prone (1.5 s, +15% cover, 20% harder to spot, stationary) or stand up (1.5 s)"})
+		var bounders: Array = observation.own.units.filter(func(u): return u.role == "combat" and u.kind == "rifle" and not u.get("aircraft",false) and u.get("drone_role","") == "" and u.get("drones",{}).is_empty()).map(func(u): return u.id)
+		if not bounders.is_empty() and not (targets+contacts).is_empty():
+			legal.append({"type":"bound_advance","units":bounders,"targets":targets+contacts,"cost":{},"constraints":"Infantry only. Alternating bounding overwatch to the target: one half fires from cover while the other bounds forward, then swap"})
 	var dry: Array = observation.own.units.filter(func(u): return u.get("resupply",false)).map(func(u): return u.id)
 	if not dry.is_empty():
 		legal.append({"type":"resupply","units":dry,"cost":{"advanced_munitions":1},"constraints":"One squad per order: refills grenades and missiles beside a Barracks or Logistics Center"})
@@ -366,8 +375,12 @@ static func option_count(actions: Dictionary) -> Dictionary:
 				n = entry.items.size()
 			"board":
 				n = entry.carriers.size()
-			"return_to_base","land","unload","lay_guns","recover_guns":
+			"return_to_base","land","unload","lay_guns","recover_guns","get_cover":
 				n = entry.units.size()
+			"prone":
+				n = entry.units.size()*entry.get("down",[true,false]).size()
+			"bound_advance":
+				n = entry.targets.size()
 			"paradrop":
 				n = entry.units.size()*entry.targets.size()
 			"flank":
@@ -478,7 +491,7 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 	if not TYPES.has(type):
 		return "Unknown order type %s" % type
 	if order.get("target") is String and order.target.begins_with("point:"):
-		if type not in POSITION_TYPES: return "Coordinate targets support scout_area, attack_objective and defend_position only"
+		if type not in POSITION_TYPES+["bound_advance"]: return "Coordinate targets support scout_area, attack_objective, defend_position and bound_advance only"
 		if position_target(order.target,observation) == null: return "Use point:x,y with two finite coordinates inside map bounds"
 	if type == "breach":
 		var given: Variant = order.get("units",[])
@@ -634,6 +647,23 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 	var units: Array = order.get("units",[])
 	if units.is_empty():
 		return "No units assigned"
+	if type in ["get_cover","prone","bound_advance"]:
+		var mine := {}
+		for unit: Dictionary in observation.own.units:
+			mine[unit.id] = unit
+		for id in units:
+			if not mine.has(id): return "Unit %s is not available" % id
+			var u: Dictionary = mine[id]
+			if type in ["get_cover","prone"] and (u.kind != "rifle" or u.get("drone_role","") != "" or u.get("aircraft",false)):
+				return "Only infantry on foot can use %s" % type
+			if type == "bound_advance" and (u.get("role","") != "combat" or u.kind != "rifle" or u.get("aircraft",false) or u.get("drone_role","") != "" or not u.get("drones",{}).is_empty()):
+				return "Bounding Advance is for infantry on foot with no active drones"
+		if type == "prone" and order.has("down") and not order.down is bool:
+			return "down is true or false"
+		if type == "bound_advance":
+			if not order.get("target","") is String or resolve(order.target,observation) == null:
+				return "Unknown target %s" % order.get("target","")
+		return ""
 	if type in ["suppress","resupply","drone_drop"]:
 		var mine := {}
 		for unit: Dictionary in observation.own.units:
@@ -801,6 +831,36 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 				error = forces.purchase_equipment(order.units[0],str(order.get("item","")))
 			"attach_sniper":
 				error = forces.attach_nearest_sniper_squad(order.units[0])
+			"get_cover":
+				for unit_id: String in order.units: _release(unit_id,time)
+				var cover_res: Dictionary = forces.seek_cover(order.units,faction)
+				error = cover_res.get("error","")
+				if error == "":
+					orders[id] = {"id":id,"type":"get_cover","units":order.units.duplicate(),"target":"","point":null,"status":"accepted","issued":time,"ended":-1.0,"reason":""}
+					if int(cover_res.get("moved",0)) == 0:
+						_end(id,"completed","",time)
+					else:
+						for unit_id: String in order.units: assigned[unit_id] = id
+			"prone":
+				var down: bool = bool(order.get("down",true))
+				var changed := 0
+				var first_err := ""
+				for unit_id: String in order.units:
+					_release(unit_id,time)
+					var per_err: String = forces.submit_prone(unit_id,down,faction)
+					if per_err == "": changed += 1
+					elif first_err == "": first_err = per_err
+				if changed == 0: error = first_err if first_err != "" else "Could not change prone posture"
+				else:
+					orders[id] = {"id":id,"type":"prone","units":order.units.duplicate(),"down":down,"target":"","point":null,"status":"accepted","issued":time,"ended":-1.0,"reason":""}
+					_end(id,"completed","",time)
+			"bound_advance":
+				var point: Vector2 = resolve(order.target,observation)
+				for unit_id: String in order.units: _release(unit_id,time)
+				error = forces.start_bounding_advance(order.units,point,faction)
+				if error == "":
+					for unit_id: String in order.units: assigned[unit_id] = id
+					orders[id] = {"id":id,"type":"bound_advance","units":order.units.duplicate(),"target":order.target,"point":point,"status":"accepted","issued":time,"ended":-1.0,"reason":"","home":observation.home}
 			"suppress":
 				var point: Vector2 = resolve(order.target,observation)
 				for unit_id: String in order.units:
@@ -865,6 +925,10 @@ func execute(order: Dictionary, observation: Dictionary, forces, time: float, si
 		unit.erase("fire_mission")
 		unit.erase("focus")
 		unit.erase("suppress_at")
+		unit.erase("bound_drill")
+		unit.erase("bound_result")
+		unit.erase("prone_on_arrival")
+		unit.erase("seeking_cover")
 		unit.erase("priority")
 		if order.get("priority") != null and type in ["attack_objective","defend_position","hold"]:
 			unit["priority"] = order.priority
@@ -1004,6 +1068,19 @@ func track(forces, time: float) -> void:
 			_end(id,"interrupted","units lost",time)
 			continue
 		if order.type == "withdraw" and forces.has_method("cover_withdrawal"): forces.cover_withdrawal(alive,faction)
+		if order.type == "get_cover":
+			if alive.all(func(u): return _roster(forces)[u].destination == null and not _roster(forces)[u].get("seeking_cover",false)):
+				_end(id,"completed","",time)
+			continue
+		if order.type == "bound_advance":
+			var roster := _roster(forces)
+			if alive.any(func(u): return roster[u].get("bound_result","") == "blocked"):
+				_end(id,"interrupted","destination blocked",time)
+			elif alive.any(func(u): return not roster[u].has("bound_drill") and not roster[u].has("bound_result")):
+				_end(id,"interrupted","order replaced",time)
+			elif alive.all(func(u): return roster[u].get("bound_result","") in ["arrived","assault"]): # Assault: stopped to fight at close range.
+				_end(id,"completed","",time)
+			continue
 		if order.type == "flank":
 			var opponents: Dictionary = forces._units if faction == "red" else forces._enemies
 			var target_id := String(order.target).substr(8)

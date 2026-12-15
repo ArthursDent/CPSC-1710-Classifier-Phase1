@@ -70,12 +70,12 @@ func _run() -> void:
 	var rifle: String = forces.snapshot_for("blue").filter(func(u): return u.kind == "rifle")[0].id
 	game.select_unit(rifle)
 	view.refresh()
-	check(view.mode() == "orders" and view.panel.visible and view.order_buttons.keys() == ["move","attack_move","attack","fire_at_will","suppress","capture","call_fire"],"Infantry shows both new combat orders and Call for Fire: %s" % [view.order_buttons.keys()])
+	check(view.mode() == "orders" and view.panel.visible and view.order_buttons.keys() == ["move","attack_move","bound_advance","attack","fire_at_will","suppress","get_cover","prone","call_fire"],"Infantry shows fire-and-maneuver orders and Call for Fire: %s" % [view.order_buttons.keys()])
 	var technical: String = forces.add_product("technical",Vector2(291,302)) # The start force has none (economy design 2026-11-14).
 	game._sync_units(0.0)
 	game.select_unit(technical)
 	view.refresh()
-	check(view.order_buttons.keys() == ["move","attack_move","attack","fire_at_will","suppress"],"A technical has combat orders and no Capture card")
+	check(view.order_buttons.keys() == ["move","attack_move","bound_advance","attack","fire_at_will","suppress"],"A technical has combat and bound orders and no infantry cover/prone cards")
 	game.select_unit(rifle)
 	view.refresh()
 
@@ -91,7 +91,8 @@ func _run() -> void:
 	check(game.pending_order == "attack","T arms Attack")
 	key(KEY_ESCAPE)
 	check(game.pending_order == "","Esc cancels a pending order")
-	key(KEY_C)
+	view.order_buttons.bound_advance.pressed.emit()
+	check(game.pending_order == "bound_advance","Bound card arms Bounding Advance")
 	mouse(game.screen_position(goal),MOUSE_BUTTON_RIGHT)
 	check(game.pending_order == "","Right-click cancels a pending order")
 	step(30.0)
@@ -136,18 +137,40 @@ func _run() -> void:
 	forces.submit_move(rifle,squad.position)
 	check(not squad.has("suppress_at") and not squad.has("focus"),"A move order ends area fire")
 
-	# Capture: infantry hold a neutral deposit for 20 s, unopposed.
+	# Prone & Get Cover (C) & Pinned visual tags, then right-click Capture on a neutral deposit.
 	var stand := open_point(north.position+Vector2(25,0))
+	squad.position = stand
+	squad.route = PackedVector2Array()
+	squad.destination = null
+	squad.erase("prone")
+	squad.erase("prone_down_s")
+	squad.erase("prone_up_s")
+	look_at(stand,200.0)
+	view.order_buttons.prone.pressed.emit()
+	game._sync_units(0.0)
+	check(float(squad.get("prone_down_s",0.0)) > 0.0 and game.unit_nodes[rifle].tactical_tag.visible and game.unit_nodes[rifle].tactical_tag.text.contains("PRONE"),"Prone button starts 1.5 s transition and shows tactical tag")
+	step(1.6)
+	game._sync_units(0.0)
+	check(forces.is_prone(squad) and game.unit_nodes[rifle].tactical_tag.text == "▬ PRONE","Prone posture finishes with PRONE tag")
+	squad.suppression = 45.0
+	game._sync_units(0.0)
+	check(game.unit_nodes[rifle].suppression.visible and game.unit_nodes[rifle].suppression.text.contains("PINNED"),"High suppression shows PINNED tag: "+game.unit_nodes[rifle].suppression.text)
+	squad.suppression = 0.0
+	view.order_buttons.prone.pressed.emit()
+	step(1.6)
+	key(KEY_C)
+	check(game.pending_order == "" and game.notice.begins_with("Get Cover:"),"C immediately orders Get Cover without arming capture")
+	squad.erase("prone")
+	squad.erase("prone_down_s")
+	squad.erase("prone_up_s")
 	squad.position = stand
 	squad.route = PackedVector2Array()
 	squad.destination = null
 	look_at(north.position)
 	game._sync_units(0.0)
 	check(mining.nearest_deposit(north.position,"blue").id != north.id,"Miners skip a neutral deposit")
-	key(KEY_C)
-	check(game.pending_order == "capture","C arms Capture")
-	mouse(game.screen_position(north.position+Vector2(2,1)),MOUSE_BUTTON_LEFT)
-	check(game.pending_order == "" and squad.get("capture","") == north.id,"Clicking the deposit orders the capture")
+	mouse(game.screen_position(north.position+Vector2(2,1)),MOUSE_BUTTON_RIGHT)
+	check(game.pending_order == "" and squad.get("capture","") == north.id,"Right-clicking the deposit orders the capture")
 	var enemy_at := open_point(north.position+Vector2(-20,15))
 	forces.add_garrison("C",enemy_at,10000.0)
 	forces._enemies.C["damage_scale"] = 0.0 # Harmless: it only contests the deposit.

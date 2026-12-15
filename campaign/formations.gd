@@ -139,7 +139,7 @@ static func flank_side(shape: String) -> int:
 	return -1 if shape == "left_flank" else 1
 
 # One bool per unit (in `roles` order): true = flanking. Flankers are a quarter of everyone, rounded, and at least one
-# from two units up; artillery, Apache, ISR drones and the Commander always engage, so the flankers come from the other
+# from two units up (half was tried in the fire-and-maneuver trials, 2026-12-14: it left too thin a base of fire); artillery, Apache, ISR drones and the Commander always engage, so the flankers come from the other
 # roles, each giving in proportion to its numbers (largest remainders get the spares).
 static func flank_halves(roles: Array) -> Array:
 	var out := []

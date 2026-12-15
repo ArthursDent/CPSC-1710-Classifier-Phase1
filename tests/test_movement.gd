@@ -16,6 +16,8 @@ func _initialize() -> void:
 	test_second_unit_and_snapshot_isolation()
 	test_ground_obstacles_and_trench_progress()
 	test_group_pacing_both_sides()
+	test_unit_spacing_and_bypass()
+	for count in [4,8,16]: test_shared_destination(count)
 	if failures == 0:
 		print("PASS: movement, invalid orders, redirection and faction snapshots")
 	quit(1 if failures else 0)
@@ -183,3 +185,54 @@ func test_ground_obstacles_and_trench_progress() -> void:
 		check(field._travel_clear(previous,point,true),"Clearing graph emits only drivable legs")
 		previous = point
 	Map.configure(false)
+
+
+func test_shared_destination(count: int) -> void:
+	var f := Forces.new()
+	f.theatre = true
+	var goal := Vector2(324,262)
+	for i in count:
+		var start := goal+Vector2.from_angle(TAU*i/count)*16.0
+		var id := f.add_product("infantry",start)
+		check(f.submit_move(id,goal),"Squad accepts shared destination")
+	var squads := f._units.values()
+	for tick in 400:
+		f.step(0.1)
+		if squads.all(func(u): return u.destination == null): break
+	var gap := INF
+	for a in squads:
+		for b in squads:
+			if a.id != b.id: gap = minf(gap,a.position.distance_to(b.position))
+	check(squads.all(func(u): return u.destination == null and u.position.distance_to(goal) <= 4.1*f.unit_spacing_units()) and gap >= 0.9*f.unit_spacing_units(),
+		"%d squads settle near one destination, minimum gap %.2f, still moving %d" % [count,gap,squads.filter(func(u): return u.destination != null).size()])
+
+func test_unit_spacing_and_bypass() -> void:
+	var f := Forces.new()
+	f.theatre = true
+	var start := Vector2(300,262)
+	var a := f.add_product("infantry",start)
+	var b := f.add_product("infantry",start+Vector2(0,4))
+	var same_goal := start+Vector2(24,0)
+	check(f.submit_move(a,same_goal) and f.submit_move(b,same_goal),"Both squads accept move to same coordinate")
+	for i in 900:
+		f.step(TICK)
+		if f._units[a].destination == null and f._units[b].destination == null: break
+	for id in [a,b]:
+		check(f._units[id].destination == null and f._units[id].position.distance_to(same_goal) <= f.unit_spacing_units()+0.01,"Each squad finishes within one spacing of the shared goal")
+	var settled_gap: float = f._units[a].position.distance_to(f._units[b].position)
+	check(settled_gap >= f.unit_spacing_units()*0.8,"Units ordered to same point de-stack instead of occupying same space (gap %.2f)" % settled_gap)
+	# Bypass check: a moving squad steers laterally around a stationary unit standing directly on its line of march.
+	var f2 := Forces.new()
+	f2.theatre = true
+	var mover := f2.add_product("infantry",Vector2(300,262))
+	var blocker := f2.add_product("infantry",Vector2(312,262))
+	check(f2.submit_move(mover,Vector2(326,262)),"Mover accepts route past stationary blocker")
+	var max_lateral := 0.0
+	var min_clearance := INF
+	for i in 900:
+		f2.step(TICK)
+		max_lateral = maxf(max_lateral,absf(f2._units[mover].position.y-262.0))
+		min_clearance = minf(min_clearance,f2._units[mover].position.distance_to(f2._units[blocker].position))
+		if f2._units[mover].destination == null: break
+	check(max_lateral > 0.35 and min_clearance > 0.45 and f2._units[mover].position.distance_to(Vector2(326,262)) < 1.0,
+		"Moving unit bypasses stationary unit laterally and reaches goal (lat %.2f, clear %.2f)" % [max_lateral,min_clearance])

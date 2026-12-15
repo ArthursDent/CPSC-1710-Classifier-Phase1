@@ -59,8 +59,13 @@ func sync() -> void:
 				route_cache[id] = {"route":route.duplicate(),"destination":destination,"points":points}
 			var key := "move:"+id
 			_remember(key,destination)
+			var move_label := "MOVE"
+			if unit.get("capture","") != "": move_label = "CAPTURE"
+			elif unit.has("bound_drill"): move_label = "BOUND"
+			elif unit.get("seeking_cover",false): move_label = "COVER"
+			elif unit.get("attack_move",false): move_label = "ATTACK MOVE"
 			var movement := {"id":id,"start":world.ground(unit.position,1.5),"points":route_cache[id].points,
-				"destination":world.ground(destination,1.5),"key":key,"label":"CAPTURE" if unit.get("capture","") != "" else "MOVE"}
+				"destination":world.ground(destination,1.5),"key":key,"label":move_label}
 			if unit.has("paradrop"): # Drop leg, then a faint return leg to where the C-130 will land.
 				movement.label = "PARADROP"
 				var site: String = world.forces.landing_site(unit)
@@ -175,10 +180,11 @@ func _draw() -> void:
 			draw_string_outline(font,point,training_text,HORIZONTAL_ALIGNMENT_LEFT,-1,12,4,EDGE)
 			draw_string(font,point,training_text,HORIZONTAL_ALIGNMENT_LEFT,-1,12,MOVE)
 	for movement: Dictionary in movements:
+		var m_tint := GOLD if movement.label == "BOUND" else MOVE
 		var previous: Variant = _screen(movement.start)
 		for point: Vector3 in movement.points:
 			var next: Variant = _screen(point)
-			if previous != null and next != null: _line(previous,next,Color(MOVE,0.7),1)
+			if previous != null and next != null: _line(previous,next,Color(m_tint,0.75),1.5 if movement.label == "BOUND" else 1.0)
 			previous = next
 		if movement.has("home"):
 			var a: Variant = _screen(movement.destination)
@@ -205,16 +211,17 @@ func _draw() -> void:
 			cluster.count += 1
 			cluster.pulse = maxf(cluster.pulse,_pulse(movement.key))
 	for cluster: Dictionary in clusters:
+		var c_tint := GOLD if cluster.label == "BOUND" else MOVE
 		var at: Vector2 = cluster.at
 		var radius: float = 6+cluster.pulse*5
 		draw_arc(at,radius,0,TAU,24,EDGE,4,true)
-		draw_arc(at,radius,0,TAU,24,MOVE,2,true)
-		_line(at-Vector2(3,0),at+Vector2(3,0),MOVE,1)
-		_line(at-Vector2(0,3),at+Vector2(0,3),MOVE,1)
+		draw_arc(at,radius,0,TAU,24,c_tint,2,true)
+		_line(at-Vector2(3,0),at+Vector2(3,0),c_tint,1)
+		_line(at-Vector2(0,3),at+Vector2(0,3),c_tint,1)
 		var text: String = cluster.label+(" ×%d" % cluster.count if cluster.count > 1 else "")
 		var font := get_theme_default_font()
 		draw_string_outline(font,at+Vector2(11,-8),text,HORIZONTAL_ALIGNMENT_LEFT,-1,11,4,EDGE)
-		draw_string(font,at+Vector2(11,-8),text,HORIZONTAL_ALIGNMENT_LEFT,-1,11,MOVE)
+		draw_string(font,at+Vector2(11,-8),text,HORIZONTAL_ALIGNMENT_LEFT,-1,11,c_tint)
 	for selected: Dictionary in selections:
 		var at: Variant = _screen(selected.at)
 		if at == null: continue

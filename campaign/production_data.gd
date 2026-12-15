@@ -369,6 +369,14 @@ const DEFAULT_SETTINGS := {
 	"ammo_bullets_store_cap": 3600.0, "ammo_shells_store_cap": 150.0, "ammo_rockets_store_cap": 600.0,
 	"boxcar_ammo_bullets": 500.0, "boxcar_ammo_shells": 20.0, "boxcar_ammo_rockets": 20.0,
 	"ammo_reload_seconds": 6.0, "ammo_low_ratio": 0.2, "research_vehicle_ammo_cache_cost": 120.0,
+	"prone_cover": 0.15, "prone_seconds": 1.5, "prone_concealment": 0.8, "auto_prone_idle_seconds": 1.5,
+	"vehicle_cover": 0.18, "vehicle_cover_reach_m": 10.0, "cover_search_m": 25.0,
+	"pinned_suppression_ratio": 0.75, "pinned_move_scale": 0.25, "pinned_fire_rate_scale": 0.45,
+	"suppression_fire_rate_penalty": 1.0, "suppression_momentum_ratio": 1.5,
+	"suppression_momentum_build": 1.35, "suppression_momentum_recover": 0.25,
+	"moving_suppression_mult": 1.35, "flank_suppression_mult": 1.5,
+	"bound_advance_m": 50.0, "bound_leg_max_seconds": 12.0, "unit_spacing_m": 8.0,
+	"bound_final_cover_m": 10.0,
 }
 static var SETTINGS: Dictionary = DEFAULT_SETTINGS.duplicate()
 

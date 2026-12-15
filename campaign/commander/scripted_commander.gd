@@ -134,7 +134,89 @@ func decide(observation: Dictionary, actions: Dictionary, context: Dictionary) -
 		if result.orders.any(func(o): return unit.id in o.get("units",[])): continue
 		if observation.reports.any(func(r): return r.id in observation.contacts and unit.position.distance_to(r.position) <= float(unit.get("fire_range",0.0))):
 			result.orders.append({"type":"lay_guns","units":[unit.id]})
+	if not observation.own.economy.is_empty():
+		_apply_fire_and_maneuver(observation,result.orders)
 	return result
+
+# Keep travel on Attack Move. Only bound locally while the group is in contact.
+const AI_BOUND_LEGS := 3
+
+func _contact_bound(ids: Array, target: String, observation: Dictionary, by_id: Dictionary, contacts: Array, en_route: bool) -> Dictionary:
+	var goal: Variant = Orders.resolve(target,observation)
+	if goal == null or contacts.is_empty(): return {}
+	var limit := AI_BOUND_LEGS*float(Data.SETTINGS.get("bound_advance_m",50.0))/Orders.World.METRES_PER_UNIT
+	var nearby := []
+	var centre := Vector2.ZERO
+	for id in ids:
+		var u: Dictionary = by_id.get(id,{})
+		if u.get("role","") != "combat" or u.get("kind","") != "rifle" or u.get("drone_role","") != "" or not u.get("drones",{}).is_empty(): continue # Infantry only: armor fights better on Attack Move (trials 2026-12-14).
+		if u.get("bounding",false) or u.get("descending",false) or _boarding.has(id): continue
+		if not en_route and u.position.distance_to(goal) > limit: continue
+		# Bound only once a contact is inside the company's own reach, so the overwatch half can fire (trials 2026-12-14).
+		var reach := minf(limit,float(u.get("fire_range",limit)))
+		if not contacts.any(func(r): return u.position.distance_to(r.position) <= reach): continue
+		nearby.append(id)
+		centre += u.position
+	if nearby.size() < 2: return {}
+	centre /= nearby.size()
+	if centre.distance_to(goal) <= Orders.ARRIVED: return {}
+	if centre.distance_to(goal) > limit:
+		# Only an ongoing wave can resume the original objective after a short leg.
+		var local := centre.move_toward(goal,limit)
+		target = "point:%.4f,%.4f" % [local.x,local.y]
+	return {"type":"bound_advance","units":nearby,"target":target}
+
+func _apply_fire_and_maneuver(observation: Dictionary, out: Array) -> void:
+	var by_id := {}
+	for unit: Dictionary in observation.own.units: by_id[unit.id] = unit
+	var enemy_ground: Array = observation.reports.filter(func(r): return r.get("type","") == "unit" and not r.get("aircraft",false) and not r.get("uav",false) and float(r.get("age",INF)) <= 45.0)
+	var contacts := enemy_ground.filter(func(r): return r.id in observation.contacts)
+	for i in range(out.size()):
+		var order: Dictionary = out[i]
+		if order.get("type","") != "attack_objective": continue
+		var bound := _contact_bound(order.units,order.target,observation,by_id,contacts,false)
+		if bound.is_empty(): continue
+		var rest: Array = order.units.filter(func(id): return not bound.units.has(id))
+		if rest.is_empty():
+			out[i] = bound
+		else:
+			order.units = rest
+			out.append(bound)
+
+	# Recheck the march each decision. Fresh orders, especially withdrawal, take precedence.
+	if phase == "attacking" and _wave_target != "" and Orders.resolve(_wave_target,observation) != null:
+		var marching := []
+		var resume := []
+		for id in wave:
+			if not by_id.has(id) or out.any(func(o): return id in o.get("units",[])): continue
+			var current: Dictionary = by_id[id].get("order",{})
+			if current.get("type","") == "attack_objective" and current.target == _wave_target and current.status == "accepted":
+				marching.append(id)
+			elif current.get("type","") == "bound_advance" and current.target.begins_with("point:") and current.target != _wave_target and current.status != "accepted":
+				resume.append(id)
+		var local := _contact_bound(marching,_wave_target,observation,by_id,contacts,true)
+		if not local.is_empty(): out.append(local)
+		if not resume.is_empty(): out.append({"type":"attack_objective","units":resume,"target":_wave_target})
+	if enemy_ground.is_empty(): return
+	# 2. Rifle squads under fire or holding in the open in enemy range seek cover within 25 m (or drop prone).
+	var busy := {}
+	for order: Dictionary in out:
+		for id: String in order.get("units",[]): busy[id] = true
+	var cover_squads: Array = []
+	for unit: Dictionary in observation.own.units:
+		if busy.has(unit.id) or unit.get("kind","") != "rifle" or unit.get("role","") != "combat": continue
+		if unit.get("drone_role","") != "" or unit.get("aircraft",false) or unit.get("descending",false): continue
+		if unit.get("bounding",false) or _boarding.has(unit.id): continue
+		var otype: String = unit.get("order",{}).get("type","")
+		if otype in ["withdraw","scout_area","bound_advance","get_cover"]: continue
+		if unit.get("cover","") not in ["","Open"] or unit.get("prone",false): continue
+		var supp := float(unit.get("suppression",0.0))
+		var reach := maxf(30.0,float(unit.get("fire_range",40.0))*1.15)
+		var threatened: bool = supp >= 8.0 or (not unit.get("moving",false) and enemy_ground.any(func(r): return r.id in observation.contacts and unit.position.distance_to(r.position) <= reach))
+		if threatened:
+			cover_squads.append(unit.id)
+	if not cover_squads.is_empty():
+		out.append({"type":"get_cover","units":cover_squads})
 
 # ---------------------------------------------------------------- slice 1
 

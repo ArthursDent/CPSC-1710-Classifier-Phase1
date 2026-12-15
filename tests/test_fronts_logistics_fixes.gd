@@ -237,8 +237,13 @@ func playtest_fixes(world) -> void:
 	world.altitude = 300.0
 	world._update_camera()
 	world._sync_units(0.0)
-	world.begin_order("capture")
-	check(world.carry_out_order(world.screen_position(objective.position)) and world.pending_order == "","Central Capture click exits targeting mode")
+	for pressed in [true,false]:
+		var ev := InputEventMouseButton.new()
+		ev.position = world.screen_position(objective.position)
+		ev.button_index = MOUSE_BUTTON_RIGHT
+		ev.pressed = pressed
+		root.push_input(ev,true)
+	check(f._units[capturer_id].destination != null and world.pending_order == "","Right-click orders Central Capture")
 	world.select_unit("")
 	f._advance(f._units[capturer_id],20.0)
 	world._step_capture_points(40.0)

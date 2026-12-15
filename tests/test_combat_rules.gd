@@ -406,11 +406,182 @@ func _world_and_scenery() -> void:
 	current_scene = null
 	await process_frame
 
+func _fire_and_maneuver() -> void:
+	Combat.apply_settings(Forces.ProductionData.DEFAULT_SETTINGS)
+	# 1. Fire superiority momentum: outgunned armed unit builds suppression faster and recovers slower under keeping-fire.
+	var even_u := {"kind":"rifle","hp":100.0,"max_hp":100.0,"members":12,"xp":0.0,"dps":40.0,"suppression":0.0,"fire_events":[]}
+	var outgunned_u := even_u.duplicate(true)
+	Combat.add_outgoing(even_u,0.0,12.0)
+	for i in 12:
+		Combat.add_event(even_u,0.0,1.0,1.0)
+		Combat.add_event(outgunned_u,0.0,1.0,1.0)
+	Combat.step_suppression(even_u,0.5,1.0)
+	Combat.step_suppression(outgunned_u,0.5,1.0)
+	check(outgunned_u.suppression > even_u.suppression+2.0,"Outgunned unit builds suppression faster via fire superiority momentum (%.2f vs %.2f)" % [outgunned_u.suppression,even_u.suppression])
+	even_u.suppression = 30.0
+	outgunned_u.suppression = 30.0
+	even_u.fire_events = [[1.0,3.0,1.0]]
+	outgunned_u.fire_events = [[1.0,3.0,1.0]]
+	Combat.step_suppression(even_u,1.2,1.0)
+	Combat.step_suppression(outgunned_u,1.2,1.0)
+	check(outgunned_u.suppression > even_u.suppression+1.5,"Superior keeping-fire slows enemy suppression recovery (%.2f vs %.2f)" % [outgunned_u.suppression,even_u.suppression])
+
+	# 2. Moving infantry suppression penalty + flanking crossfire bypassing directional cover.
+	var f := fresh()
+	var open := find_open_strip()
+	var still_id := f.add_enemy_product("infantry",open)
+	var move_id := f.add_enemy_product("infantry",open+Vector2(0,12))
+	for uid: String in [still_id,move_id]:
+		f._enemies[uid].hp = 1.0e6
+		f._enemies[uid].max_hp = 1.0e6
+		f._enemies[uid]["unarmed"] = true
+	f._assign_route(f._enemies[move_id],open+Vector2(40,12))
+	var s1: Dictionary = f._units[f.add_product("infantry",open-Vector2(18,0))]
+	var s2: Dictionary = f._units[f.add_product("infantry",open+Vector2(-18,12))]
+	for k in 6:
+		f._fire(s1,f._enemies[still_id],"blue",0.0)
+		f._fire(s2,f._enemies[move_id],"blue",0.0)
+	for r: Dictionary in f.rounds: r.remaining = 0.0
+	s1["unarmed"] = true
+	s2["unarmed"] = true
+	step(f,0.6)
+	check(f._enemies[move_id].suppression > f._enemies[still_id].suppression*1.15,"Moving infantry take faster suppression buildup than stationary (%.2f vs %.2f)" % [f._enemies[move_id].suppression,f._enemies[still_id].suppression])
+
+	# 3. Prone: 1.5 s transition, +15% cover, 0.8x concealment, 1.5 s stand-up before moving, no cover stacking, idle auto-prone.
+	f = fresh()
+	var p_id := f.add_product("infantry",open)
+	var p_unit: Dictionary = f._units[p_id]
+	check(f.submit_prone(p_id,true) == "" and not f.is_prone(p_unit),"Prone starts 1.5 s transition, not instant")
+	step(f,1.0)
+	check(not f.is_prone(p_unit) and f.cover_of(p_unit) == "","Still dropping prone at 1.0 s")
+	step(f,0.6)
+	check(f.is_prone(p_unit) and f.cover_of(p_unit) == "Prone" and is_equal_approx(Combat.COVER.Prone,0.15),"Prone completes at 1.5 s with 15%% cover")
+	check(is_equal_approx(f.sniper_detection(p_unit),Combat.PRONE_CONCEALMENT),"Prone grants concealment multiplier while not firing")
+	var start_at: Vector2 = p_unit.position
+	check(f.submit_move(p_id,open+Vector2(25,0)) and not f.is_prone(p_unit),"Move order wakes prone squad into stand-up transition")
+	step(f,1.0)
+	check(p_unit.position.is_equal_approx(start_at),"Prone squad stands up for 1.5 s before moving")
+	step(f,1.0)
+	check(p_unit.position.distance_to(start_at) > 1.0,"Prone squad moves once 1.5 s stand-up finishes")
+	# Woods (30%) beats Prone (15%) without stacking.
+	var woods_pt := Vector2(335,145)
+	var w_id := f.add_product("infantry",woods_pt)
+	step(f,3.2)
+	f._units[w_id]["prone"] = true
+	check(f.cover_of(f._units[w_id]) == "Woods","Best single cover wins: Prone does not stack over Woods")
+	# Auto-prone: unsuppressed idle infantry in open ground auto-drop prone when suddenly fired on.
+	f = fresh()
+	var idle_id := f.add_product("infantry",open)
+	var idle_sq: Dictionary = f._units[idle_id]
+	idle_sq.hp = 1.0e5
+	idle_sq.max_hp = 1.0e5
+	step(f,1.8)
+	var ambusher: Dictionary = f._enemies[f.add_enemy_product("infantry",open+Vector2(18,0))]
+	f._fire(ambusher,idle_sq,"red",0.0)
+	ambusher["unarmed"] = true
+	for r: Dictionary in f.rounds: r.remaining = 0.0
+	step(f,0.2)
+	check(float(idle_sq.get("prone_down_s",0.0)) > 0.0 or f.is_prone(idle_sq),"Idle unsuppressed infantry in open auto-drop prone under sudden fire")
+
+	# 4. Directional Behind-a-Vehicle cover (~18%), crossfire bypass, and 25 m Get Cover priority.
+	f = fresh()
+	var tank_id := f.add_product("abrams",open)
+	var sheltered_id := f.add_product("infantry",open+Vector2(-1.8,0))
+	var sheltered: Dictionary = f._units[sheltered_id]
+	check(f.cover_of(sheltered,open+Vector2(20,0)) == "Vehicle","Armored vehicle gives directional cover against fire from opposite side")
+	check(f.cover_of(sheltered,open+Vector2(-20,0)) == "","No vehicle cover when shooter is on the infantry side of the hull")
+	var truck_id := f.add_product("cargo_truck",open+Vector2(0,20))
+	var unarmored_inf := f.add_product("infantry",open+Vector2(-1.8,20))
+	check(f.cover_of(f._units[unarmored_inf],open+Vector2(20,20)) == "","Unarmored truck gives no vehicle cover")
+	f._units.erase(truck_id)
+	f._units.erase(unarmored_inf)
+	# Suppressed unit flanked outside its narrowed tunnel-vision cone loses directional vehicle cover.
+	sheltered.suppression = 50.0
+	sheltered["suppression_direction"] = Vector2.UP
+	check(f.cover_of(sheltered,open+Vector2(20,0)) == "","Crossfire outside narrowed vision cone bypasses directional vehicle cover")
+	sheltered.suppression = 0.0
+	sheltered.erase("suppression_direction")
+	# Vehicle drives away -> infantry lose vehicle cover.
+	f._units[tank_id].position = open+Vector2(30,0)
+	check(f.cover_of(sheltered,open+Vector2(45,0)) == "","Infantry lose vehicle cover when the armored vehicle moves away")
+	# Get Cover (25 m): fallback to Prone in open, then Behind Vehicle, then Trench over Vehicle.
+	f = fresh()
+	var lone := f.add_product("infantry",open)
+	var res := f.seek_cover([lone])
+	check(res.prone == 1 and float(f._units[lone].get("prone_down_s",0.0)) > 0.0,"Get Cover drops prone when no cover is within 25 m")
+	f = fresh()
+	var armor_near := f.add_product("bradley",open+Vector2(3.5,0))
+	f._units[armor_near].watch_direction = Vector2.RIGHT
+	var inf_near := f.add_product("infantry",open)
+	f.add_enemy_product("infantry",open+Vector2(22,0))
+	f._update_observations()
+	res = f.seek_cover([inf_near])
+	check(res.covers == ["Vehicle"] and f._units[inf_near].destination != null,"Get Cover seeks Behind Vehicle cover within 25 m")
+	var trench_key := Field.fine_key(open+Vector2(-3.0,2.0))
+	f.field.structures[trench_key] = "trench"
+	var inf_trench_pref := f.add_product("infantry",open+Vector2(0,2.0))
+	res = f.seek_cover([inf_trench_pref])
+	check(res.covers == ["Trench"],"Get Cover prefers Trench (50%%) over Behind Vehicle (18%%) within 25 m")
+	# One shared trench slot. Remaining squads keep separate positions.
+	for count in [4,8,16]:
+		f = fresh()
+		var centre := Field.key_center(Field.fine_key(open))
+		f.field.structures[Field.fine_key(centre)] = "trench"
+		var ids := []
+		for i in count:
+			ids.append(f.add_product("infantry",centre+Vector2.from_angle(TAU*i/count)*5.5))
+		res = f.seek_cover(ids)
+		check(res.covers.count("Trench") == 1,"One of %d squads claims the single trench slot" % count)
+		for tick in 200:
+			f.step(0.1)
+			if ids.all(func(id): return f._units[id].destination == null): break
+		var gap := INF
+		for id in ids:
+			for other in ids:
+				if id != other: gap = minf(gap,f._units[id].position.distance_to(f._units[other].position))
+		check(gap >= f.unit_spacing_units()*0.9 and ids.all(func(id): return f._units[id].destination == null) and ids.any(func(id): return f.cover_of(f._units[id]) == "Trench"),"%d squads settle without crowding the trench (gap %.2f)" % [count,gap])
+
+	# Compare the same reachable cover just inside and outside the final tolerance.
+	for offset: float in [2.0,3.0]:
+		f = fresh()
+		var pad := Field.key_center(Field.fine_key(open+Vector2(8,0)))
+		f.field.structures[Field.fine_key(pad)] = "trench"
+		var goal := pad-Vector2(offset,0)
+		var id := f.add_product("infantry",goal-Vector2(8,0))
+		check(f.start_bounding_advance([id],goal) == "","Short bound accepted")
+		for tick in 200:
+			f.step(0.1)
+			if f.bound_drills.is_empty(): break
+		var squad: Dictionary = f._units[id]
+		check(squad.get("bound_result","") == "arrived" and squad.position.distance_to(goal)*World.METRES_PER_UNIT <= 10.01,"Hybrid arrival stays within 10 m")
+		if offset == 2.0:
+			check(f.cover_of(squad) == "Trench","Final bound takes nearby trench")
+		else:
+			check(f.is_prone(squad) or squad.has("prone_down_s"),"Final bound ignores distant trench and drops prone")
+
+# Concept 3: soft cover is stronger from the front (the first shooter's bearing), and only base cover from the flank.
+func _frontal_cover() -> void:
+	Combat.apply_settings(Forces.ProductionData.DEFAULT_SETTINGS)
+	var mult: float = Combat.FRONTAL_COVER_MULT
+	var unit := {"kind":"rifle","position":Vector2.ZERO,"destination":null}
+	check(is_equal_approx(Combat.cover_strength(unit,"Prone",Vector2(30,0)),Combat.COVER.Prone*mult),"The first shooter fixes the cover's front and gets the frontal bonus")
+	check(is_equal_approx(Combat.cover_strength(unit,"Prone",Vector2(30,10)),Combat.COVER.Prone*mult),"Fire within 45 degrees of the front is frontal")
+	unit["watch_direction"] = Vector2.UP # Turning to face a flanker does not move the cover.
+	check(is_equal_approx(Combat.cover_strength(unit,"Woods",Vector2(0,30)),Combat.COVER.Woods),"A flanker gets only base cover, even after the squad turns")
+	check(is_equal_approx(Combat.cover_strength(unit,"Bunker",Vector2(30,0)),Combat.COVER.Bunker),"Built cover has no frontal bonus")
+	unit.position = Vector2(20,20) # It moved: the next shooter sets a new front.
+	check(is_equal_approx(Combat.cover_strength(unit,"Prone",Vector2(20,60)),Combat.COVER.Prone*mult),"Cover facing resets after moving")
+	unit["destination"] = Vector2(50,50)
+	check(is_equal_approx(Combat.cover_strength(unit,"Hills",Vector2(20,60)),Combat.COVER.Hills),"A moving unit gets no frontal bonus")
+	check("Hills" in Combat.ALWAYS_USED,"Hills cover is used at every rank")
+
 func _run() -> void:
+	_frontal_cover()
 	_v2_suppression()
 	_woods_detection()
 	_trench_and_suppression()
+	_fire_and_maneuver()
 	await _world_and_scenery()
 	if failures == 0:
-		print("PASS: woods overhead cover, 25 m edge sight, firing reveal, trench/bunker air rules, suppression rates and dense woods")
+		print("PASS: woods overhead cover, 25 m edge sight, firing reveal, trench/bunker air rules, suppression rates, fire and maneuver, and dense woods")
 	quit(1 if failures else 0)

@@ -68,6 +68,10 @@ static func _units(world, bars: Array[Dictionary]) -> void:
 			done = float(unit.rearm)/maxf(0.1,float(Data.SETTINGS.get("aircraft_rearm_seconds",10.0)))
 		elif unit.get("ammo_reloading",false):
 			done = float(unit.get("ammo_reload_done",0.0))
+		elif float(unit.get("prone_down_s",0.0)) > 0.0:
+			done = 1.0-float(unit.prone_down_s)/maxf(0.1,world.forces.Combat.PRONE_SECONDS)
+		elif float(unit.get("prone_up_s",0.0)) > 0.0:
+			done = 1.0-float(unit.prone_up_s)/maxf(0.1,world.forces.Combat.PRONE_SECONDS)
 		if done >= 0.0:
 			_add(bars,world,"unit:"+id,unit.position,5.0,done)
 

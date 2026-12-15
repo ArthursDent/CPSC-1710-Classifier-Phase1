@@ -158,6 +158,7 @@ var trained_formations: Array = [] # Player Trained layouts: {name, slots} (max 
 var formation_speed := false # Group moves at the slowest unit's speed (true) or every unit at its own (false).
 var formation := "line" # Shape a right-drag forms (selected-group HUD); a plain click is always the grid.
 var right_from: Variant = null # Screen point where a right press on open ground started: a click moves, a drag forms up and faces.
+var right_ctrl := false # Ctrl+Right-click orders Bounding Advance on release.
 var select_box := ColorRect.new()
 const BOX_PIXELS := 6.0 # A left drag farther than this selects by box instead of clicking.
 const Formations = preload("res://campaign/formations.gd")
@@ -221,11 +222,14 @@ const STOCK_PANEL_WIDTH := 124.0 # The stockpile squares sit between the command
 const MINIMAP_RESERVE := 168.0+8.0+14.0+STOCK_PANEL_WIDTH # Minimap square + window margin + frame and gap, kept clear at the bottom right.
 var pending_order := "" # "move", "attack", "suppress" or "capture": the next left-click on the map carries it out.
 var deposit_labels := {} # deposit id -> Label3D
-const ORDER_KEYS := {KEY_M:"move", KEY_T:"attack", KEY_F:"suppress", KEY_C:"capture", KEY_G:"call_fire", KEY_B:"breach", KEY_P:"search", KEY_V:"fall_back"} # A and S pan the camera.
+const ORDER_KEYS := {KEY_M:"move", KEY_T:"attack", KEY_F:"suppress", KEY_C:"get_cover", KEY_G:"call_fire", KEY_B:"breach", KEY_P:"search", KEY_V:"fall_back"} # A and S pan the camera; Capture is right-click only.
 const ORDER_HINTS := {"move":"Move: left-click ground","fall_back":"Fall Back: left-click a rally point; half the group covers while the other half moves","attack":"Attack: left-click an observed enemy",
 	"attack_move":"Attack Move: left-click ground. Direct-fire units stop to fight, then resume moving.",
+	"bound_advance":"Bounding Advance (or Ctrl+Right-click): alternating bounds from cover to cover while the other half overwatches.",
+	"get_cover":"Get Cover (C): seek best cover within 25 m (Bunker > Trench/Building/Wall > Woods > High Ground > Behind Vehicle > Prone).",
+	"prone":"Prone: toggle prone posture (+15% cover and concealment after 1.5 s; stationary, 1.5 s to stand).",
 	"fire_at_will":"Toggle automatic engagement of visible targets in range.",
-	"suppress":"Suppress: left-click a point to fire on, seen or not","breach":"Breach: left-click a river, trench or minefield · R turns the bridge","capture":"Capture: left-click a capture point or gold deposit (infantry only)",
+	"suppress":"Suppress: left-click a point to fire on, seen or not","breach":"Breach: left-click a river, trench or minefield · R turns the bridge",
 	"call_fire":"Call for Fire: left-click an enemy your infantry can see; artillery must finish Lay Guns; artillery for infantry, jets for armor, both for mixed groups within 100 m",
 	"freight_pickup":"Pick up: left-click a friendly Logistics Center, Rail Station, producer or Embassy",
 	"freight_deliver":"Deliver: left-click a friendly Logistics Center or Rail Station",
@@ -1120,8 +1124,8 @@ func _build_hud() -> void:
 	status.hide()
 	hud.add_child(status)
 	var help := controls_help
-	help.tooltip_text = "Select all at this site:\nCtrl+I Infantry · Ctrl+C Armor · Ctrl+D Drones\nCtrl+R Artillery · Ctrl+H Aviation · Ctrl+B Dozers"
-	help.text = "Click or drag to select · Right-click move/target · M T F C orders · Wheel zoom · WASD/middle-drag pan · Q/E or Ctrl+middle-drag rotate/tilt · U unit view · F6 balance"
+	help.tooltip_text = "Select all at this site (Ctrl+I filters a mixed group first):\nCtrl+I Infantry · Ctrl+C Armor · Ctrl+D Drones\nCtrl+R Artillery · Ctrl+H Aviation · Ctrl+B Dozers\nCtrl+Right-click: Bounding Advance · Right-click deposit/objective: Capture"
+	help.text = "Click or drag to select · Right-click move/target/capture · Ctrl+Right-click bound · M T F C orders · Wheel zoom · WASD/middle-drag pan · Q/E or Ctrl+middle-drag rotate/tilt · U unit view · F6 balance"
 	help.clip_text = true
 	help.visible = false # The control hints are the status line's tooltip.
 	status.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -1266,10 +1270,17 @@ func hover_text(unit: Dictionary) -> String:
 	if Combat.has_level(unit):
 		facts.append("XP: LVL %d" % Combat.unit_level(unit))
 	if Combat.suppressible(unit):
-		facts.append("Suppression: %d%%" % roundi(float(unit.get("suppression",0.0))))
+		var supp_label := "PINNED" if Combat.is_pinned(unit) else "Suppression"
+		facts.append("%s: %d%%" % [supp_label,roundi(float(unit.get("suppression",0.0)))])
 	if unit.kind != "large_drone":
 		var cover: String = forces.cover_of(unit)
-		facts.append("Cover: %s" % ("Open" if cover in ["","Open"] else cover))
+		facts.append("Cover: %s" % ("Open" if cover in ["","Open"] else ("Behind Vehicle" if cover == "Vehicle" else cover)))
+	if forces.is_prone(unit):
+		facts.append("Posture: Prone")
+	elif float(unit.get("prone_down_s",0.0)) > 0.0:
+		facts.append("Going prone: %.1f s" % float(unit.prone_down_s))
+	elif float(unit.get("prone_up_s",0.0)) > 0.0:
+		facts.append("Standing up: %.1f s" % float(unit.prone_up_s))
 	if Combat.has_level(unit): facts.append("C%d combat level" % Combat.unit_level(unit))
 	var trained: int = BattlefieldFeedback.training_level(unit)
 	if trained > 0: facts.append("T%d training level (+%d%%)" % [trained,roundi(float(unit.get("training",0.0))*100.0)])
@@ -1295,12 +1306,16 @@ func hover_text(unit: Dictionary) -> String:
 func unit_status(unit: Dictionary) -> String:
 	if float(unit.get("trench_climb_remaining",0.0)) > 0.0: return "Climbing trench edge: %.1f s (exposed)" % float(unit.trench_climb_remaining)
 	if Forces.descending(unit): return "Under canopy: %.0f s (exposed, on radar)" % ceilf(float(unit.descent_remaining))
-	if unit.get("destination") != null: return "Moving"
-	if not player_units().has(unit.get("id","")): return "Stopped"
-	if unit.get("focus") not in [null,""]: return "Attacking"
+	if float(unit.get("prone_down_s",0.0)) > 0.0: return "Going prone: %.1f s" % float(unit.prone_down_s)
+	if float(unit.get("prone_up_s",0.0)) > 0.0: return "Standing up: %.1f s" % float(unit.prone_up_s)
+	if unit.has("bound_drill"): return "Bounding" if unit.get("destination") != null else "Overwatch"
+	if unit.get("destination") != null: return "Seeking cover" if unit.get("seeking_cover",false) else "Moving"
+	if not player_units().has(unit.get("id","")): return "Prone" if forces.is_prone(unit) else "Stopped"
+	if unit.get("focus") not in [null,""]: return "Attacking (prone)" if forces.is_prone(unit) else "Attacking"
 	if unit.get("suppress_at") != null: return "Suppressing"
 	if unit.has("work_cell"): return "Building"
 	if unit.get("dug_in",false): return "Dug in"
+	if forces.is_prone(unit): return "Prone"
 	return "Stopped"
 
 # "Landed · ready" / "Airborne · 6/8 Hellfire" for an aircraft's status line and hover card.
@@ -1794,18 +1809,24 @@ func _create_view(unit: Dictionary, hostile := false, neutral := false) -> Dicti
 	marker.visible = false
 	var ammo_badge: Label3D = null
 	var high_tag: Label3D = null
+	var tactical_tag: Label3D = null
 	if not hostile and not neutral and not unit.get("structure",false):
 		ammo_badge = _label("",Vector3(0,SUPPRESSION_MARKER_HEIGHT+2.5,0),32,Color("#f2d16b"))
 		ammo_badge.name = "AmmoBadge"
 		remove_child(ammo_badge)
 		group.add_child(ammo_badge)
 		ammo_badge.visible = false
-		high_tag = _label("▲ HIGH GROUND",Vector3(0,SUPPRESSION_MARKER_HEIGHT+5.0,0),30,Color("#ffb35c"))
+		tactical_tag = _label("",Vector3(0,SUPPRESSION_MARKER_HEIGHT+3.8,0),28,Color("#9be0b0"))
+		tactical_tag.name = "TacticalTag"
+		remove_child(tactical_tag)
+		group.add_child(tactical_tag)
+		tactical_tag.visible = false
+		high_tag = _label("▲ HIGH GROUND",Vector3(0,SUPPRESSION_MARKER_HEIGHT+5.2,0),30,Color("#ffb35c"))
 		high_tag.name = "HighGroundTag"
 		remove_child(high_tag)
 		group.add_child(high_tag)
 		high_tag.visible = false
-	var view := {"group":group,"members":members,"symbol":symbol,"ring":ring,"suppression":marker,"ammo_badge":ammo_badge,"high_ground":high_tag}
+	var view := {"group":group,"members":members,"symbol":symbol,"ring":ring,"suppression":marker,"ammo_badge":ammo_badge,"high_ground":high_tag,"tactical_tag":tactical_tag}
 	if unit.has("artillery") and str(unit.get("variant","")).begins_with("mortar_"):
 		var mortar: Node3D = load("res://assets/models/infantry/%smm.glb" % unit.variant).instantiate()
 		mortar.name = "Mortar"
@@ -2069,6 +2090,7 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 	# Far view: a rifle company whose visible state is unchanged needs no pose work at all.
 	if unit.kind == "rifle" and lod_alt >= infantry_lod_altitude and not resuming and delta > 0.0 and not para and rope.is_empty():
 		var signature := [unit.position,unit.get("watch_direction",Vector2.LEFT),alive_members(unit),unit.get("volleys",0),unit.get("dug_in",false),
+			unit.get("prone",false),float(unit.get("prone_down_s",0.0)) > 0.0,float(unit.get("prone_up_s",0.0)) > 0.0,
 			floori(float(unit.get("suppression",0.0))/4.0),moving,unit.get("aim"),unit.reload > 0.000001,unit.get("sa7",false),unit.get("javelin",false),unit.get("equipment",[]).duplicate(),unit.get("grenades_ammo",0)]
 		if view.get("far_signature") == signature:
 			return
@@ -2113,7 +2135,10 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		view["pose_alive"] = alive
 		view["pose_far"] = far
 	# A settled company that is neither moving nor firing only breathes: visit its members at the idle rate.
-	var members_idle: bool = settled and not moving and not motion_changed and not firing and delta > 0.0 and volleys == view.get("pose_volleys",-1)
+	var prone_anim: bool = unit.kind == "rifle" and (unit.get("prone",false) or float(unit.get("prone_down_s",0.0)) > 0.0 or float(unit.get("prone_up_s",0.0)) > 0.0)
+	var prone_changed: bool = prone_anim != bool(view.get("pose_prone",false))
+	view["pose_prone"] = prone_anim
+	var members_idle: bool = settled and not moving and not motion_changed and not prone_anim and not prone_changed and not firing and delta > 0.0 and volleys == view.get("pose_volleys",-1)
 	view["pose_volleys"] = volleys
 	if members_idle:
 		view["idle_wait"] = view.get("idle_wait",0.0)+delta
@@ -2192,8 +2217,9 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 			visual.set_canopy(under_canopy)
 			var walking := moving
 			if not rope.is_empty(): walking = _rope_member(member,visual,rope,i,group_to,yaw) or moving
-			visual.set_prone(visual.role in PRONE_ROLES and not walking and not inside and not para and rope.is_empty(),
-				maxf(1.0,3.0-float(unit.get("training",0.0))*10.0))
+			var squad_prone: bool = unit.get("prone",false) or float(unit.get("prone_down_s",0.0)) > 0.0
+			visual.set_prone((squad_prone or visual.role in PRONE_ROLES) and not walking and not inside and not para and rope.is_empty(),
+				Forces.Combat.PRONE_SECONDS if squad_prone else maxf(1.0,3.0-float(unit.get("training",0.0))*10.0))
 			visual.controlling = not unit.get("drones",{}).is_empty()
 			visual.pace = pace
 			visual.kneeling = kneeling
@@ -2227,8 +2253,11 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 	if marker != null:
 		marker.visible = Forces.Combat.suppressible(unit) and meter >= SUPPRESSION_MARKER_MIN
 		if marker.visible:
-			var next_text := "▼ SUPPRESSED %d%%" % maxi(1,roundi(meter/5.0)*5)
+			var pinned := Forces.Combat.is_pinned(unit)
+			var next_text := ("✖ PINNED %d%%" if pinned else "▼ SUPPRESSED %d%%") % maxi(1,roundi(meter/5.0)*5)
+			var next_tint := Color("#ff5242") if pinned else SUPPRESSION_COLOR
 			if marker.text != next_text: marker.text = next_text
+			if marker.modulate != next_tint: marker.modulate = next_tint
 
 # Active Drone Defense roof turret (planning/tech-tree-art.md #18), fitted once the faction has the research.
 # Towed artillery also shoots drones under the rules but has no roof to carry it.
@@ -2531,10 +2560,18 @@ func combat_status(unit: Dictionary) -> String:
 		parts.append("Lv%d %d XP" % [Combat.unit_level(unit),roundi(float(unit.xp))])
 	var cover: String = forces.cover_of(unit)
 	if cover != "":
-		parts.append("%s cover" % cover)
+		parts.append("%s cover" % ("Behind Vehicle" if cover == "Vehicle" else cover))
+	if forces.is_prone(unit) and cover != "Prone":
+		parts.append("Prone")
+	elif float(unit.get("prone_down_s",0.0)) > 0.0:
+		parts.append("going prone")
+	elif float(unit.get("prone_up_s",0.0)) > 0.0:
+		parts.append("standing up")
+	if unit.has("bound_drill"):
+		parts.append("bounding")
 	if Combat.suppressible(unit):
 		var meter := float(unit.get("suppression",0.0))
-		parts.append("suppressed %d%%" % roundi(meter) if meter >= 0.5 else "not suppressed")
+		parts.append(("PINNED %d%%" if Combat.is_pinned(unit) else "suppressed %d%%") % roundi(meter) if meter >= 0.5 else "not suppressed")
 	return "  ·  ".join(parts)
 
 func alive_members(unit: Dictionary) -> int:
@@ -2575,6 +2612,29 @@ func _sync_units(delta: float) -> void:
 		if high_tag != null:
 			var shown: bool = (chosen or ranges_held) and on_high_ground(unit) # Selected or Shift: no clutter on idle hill squads.
 			if high_tag.visible != shown: high_tag.visible = shown
+		var tac_tag: Label3D = view.get("tactical_tag")
+		if tac_tag != null:
+			var tac_text := ""
+			var tac_tint := Color("#9be0b0")
+			if forces.is_prone(unit):
+				tac_text = "▬ PRONE"
+			elif float(unit.get("prone_down_s",0.0)) > 0.0:
+				tac_text = "▬ PRONE..."
+				tac_tint = Color("#f2d16b")
+			elif float(unit.get("prone_up_s",0.0)) > 0.0:
+				tac_text = "▲ STANDING..."
+				tac_tint = Color("#f2d16b")
+			elif forces.cover_of(unit) == "Vehicle":
+				tac_text = "⬭ VEHICLE COVER"
+				tac_tint = Color("#7fd4e6")
+			elif unit.has("bound_drill"):
+				tac_text = "⇄ BOUNDING"
+				tac_tint = Color("#f2d16b")
+			var show_tac := tac_text != "" and (chosen or ranges_held or unit.has("bound_drill") or forces.is_prone(unit) or forces.cover_of(unit) == "Vehicle")
+			if tac_tag.visible != show_tac: tac_tag.visible = show_tac
+			if show_tac:
+				if tac_tag.text != tac_text: tac_tag.text = tac_text
+				if tac_tag.modulate != tac_tint: tac_tag.modulate = tac_tint
 	for id: String in unit_nodes.keys():
 		if not present.has(id):
 			_free_view(unit_nodes[id])
@@ -2685,15 +2745,27 @@ func unit_in_category(unit: Dictionary, category: String) -> bool:
 func select_category(category: String) -> void:
 	if spectator_mode: return
 	var chosen: Array[String] = []
-	var pool: Array = site_units().values() if registry != null else player_snapshot()
-	for unit: Dictionary in pool:
-		if float(unit.get("hp",0.0)) > 0.0 and unit_in_category(unit,category): chosen.append(unit.id)
+	var filtered_group := false
+	if category == "infantry":
+		var current := selected_units()
+		var in_sel: Array[String] = []
+		for uid: String in current:
+			var u: Dictionary = player_units().get(uid,{})
+			if float(u.get("hp",0.0)) > 0.0 and unit_in_category(u,"infantry"): in_sel.append(uid)
+		if not in_sel.is_empty() and in_sel.size() < current.size():
+			chosen = in_sel
+			filtered_group = true
+	if not filtered_group:
+		var pool: Array = site_units().values() if registry != null else player_snapshot()
+		for unit: Dictionary in pool:
+			if float(unit.get("hp",0.0)) > 0.0 and unit_in_category(unit,category): chosen.append(unit.id)
 	production_view.cancel_placing()
 	cancel_order()
 	targeting_smoke = false
 	box_from = null
 	select_box.visible = false
 	right_from = null
+	right_ctrl = false
 	_update_drag_preview(Vector2.ZERO)
 	production_view.selected = ""
 	# Preserve the lead if it belongs to the new category.
@@ -2701,7 +2773,7 @@ func select_category(category: String) -> void:
 	selected_group.assign(chosen)
 	selected_id = lead
 	_sync_units(0.0)
-	_notify("%d %s selected" % [chosen.size(),category] if not chosen.is_empty() else "No %s available" % category)
+	_notify(("%d infantry filtered from selection" % chosen.size()) if filtered_group else ("%d %s selected" % [chosen.size(),category] if not chosen.is_empty() else "No %s available" % category))
 
 # Shift-click: toggle one unit in or out of the selection. The lead stays unless it is removed.
 func toggle_unit(id: String) -> void:
@@ -3007,6 +3079,9 @@ func _physics_process(delta: float) -> void:
 	forces.pipe_network = production_view.production.oil
 	forces.trade_books = _trade_books()
 	forces.step(delta)
+	if forces.bound_notice != "":
+		_notify(forces.bound_notice)
+		forces.bound_notice = ""
 	if Map.enabled:
 		# Discovery is authoritative state and advances even when no cosmetic frame
 		# is drawn between physics ticks (headless runs or a rendering backlog).
@@ -3930,6 +4005,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					smoke_at_screen(event.position)
 				elif selected_id != "" and build_at_screen(event.position,event.ctrl_pressed):
 					pass
+				elif event.ctrl_pressed and selected_id != "":
+					right_from = event.position
+					right_ctrl = true
 				elif selected_id != "" and pick_enemy(event.position) != "":
 					attack_at_screen(event.position)
 				elif selected_id != "" and board_commander_at_screen(event.position):
@@ -3946,25 +4024,33 @@ func _unhandled_input(event: InputEvent) -> void:
 					pass
 				elif selected_id != "" and board_train_at_screen(event.position):
 					pass
+				elif selected_id != "" and capture_at_screen(event.position,true):
+					pass
 				elif selected_id == "" and production_view.train_selected() and train_at_screen(event.position):
 					pass
 				elif selected_id == "" and production_view.selected != "":
 					production_view.set_rally_at_screen(event.position)
 				else:
 					right_from = event.position # Click or drag: decided on release.
+					right_ctrl = false
 			MOUSE_BUTTON_MIDDLE:
 				dragging = true
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and not event.pressed and right_from != null:
 		var from: Vector2 = right_from
+		var was_ctrl := right_ctrl
 		right_from = null
+		right_ctrl = false
 		_update_drag_preview(from)
-		var facing := Vector2.ZERO
-		if from.distance_to(event.position) > BOX_PIXELS*2.0:
-			var start: Variant = screen_to_theatre(from)
-			var finish: Variant = screen_to_theatre(event.position)
-			if start != null and finish != null and start.distance_to(finish) > 1.0:
-				facing = (finish-start).normalized()
-		order_to_screen(from,facing,event.shift_pressed and facing == Vector2.ZERO)
+		if was_ctrl:
+			bound_advance_at_screen(from)
+		else:
+			var facing := Vector2.ZERO
+			if from.distance_to(event.position) > BOX_PIXELS*2.0:
+				var start: Variant = screen_to_theatre(from)
+				var finish: Variant = screen_to_theatre(event.position)
+				if start != null and finish != null and start.distance_to(finish) > 1.0:
+					facing = (finish-start).normalized()
+			order_to_screen(from,facing,event.shift_pressed and facing == Vector2.ZERO)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE:
 		dragging = false
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode <= KEY_9:
@@ -4091,6 +4177,34 @@ func begin_order(kind: String) -> bool:
 		_notify("Fire at Will %s" % ("on" if enabled else "off"))
 		production_view.refresh()
 		return true
+	if kind == "get_cover":
+		production_view.cancel_placing()
+		targeting_smoke = false
+		cancel_order()
+		var res: Dictionary = forces.seek_cover(units)
+		if res.get("error","") != "":
+			_notify(res.error)
+			return false
+		var kinds := PackedStringArray()
+		for c: String in res.get("covers",[]):
+			var cname := "Behind Vehicle" if c == "Vehicle" else c
+			if not kinds.has(cname): kinds.append(cname)
+		_notify("Get Cover: %s" % ", ".join(kinds))
+		_sync_units(0.0)
+		production_view.refresh()
+		return true
+	if kind == "prone":
+		production_view.cancel_placing()
+		targeting_smoke = false
+		cancel_order()
+		var res: Dictionary = forces.toggle_prone(units)
+		if res.get("error","") != "":
+			_notify(res.error)
+			return false
+		_notify("Going prone (%.1fs)" % Forces.Combat.PRONE_SECONDS if res.get("down",true) else "Standing up (%.1fs)" % Forces.Combat.PRONE_SECONDS)
+		_sync_units(0.0)
+		production_view.refresh()
+		return true
 	if kind in ["lay_guns","recover_guns"]:
 		production_view.cancel_placing()
 		targeting_smoke = false
@@ -4108,6 +4222,9 @@ func begin_order(kind: String) -> bool:
 		return false
 	if kind == "fall_back" and units.filter(func(id): return forces.can_fall_back(player_units().get(id,{}))).size() < 2:
 		_notify("Fall Back needs two or more armed ground units")
+		return false
+	if kind == "bound_advance" and not units.any(func(id): return forces.can_bound_advance(player_units().get(id,{}))):
+		_notify("Bounding Advance needs armed ground combat units")
 		return false
 	if kind == "breach" and (Map.enabled or not player_units().get(selected_id,{}).get("breacher",false)):
 		return false
@@ -4202,6 +4319,8 @@ func carry_out_order(screen: Vector2) -> bool:
 				done = error == ""
 				_notify("Falling back by halves" if done else error)
 				_sync_units(0.0)
+		"bound_advance":
+			done = bound_advance_at_screen(screen)
 		"capture":
 			done = capture_at_screen(screen)
 		"paradrop":
@@ -4351,12 +4470,26 @@ func suppress_at_screen(screen: Vector2) -> bool:
 	_notify("%d unit%s suppressing the area" % [firing,"" if firing == 1 else "s"] if firing > 0 else error)
 	return firing > 0
 
-func capture_at_screen(screen: Vector2) -> bool:
+func bound_advance_at_screen(screen: Vector2) -> bool:
+	var target: Variant = screen_to_theatre(screen)
+	if target == null:
+		_notify("Outside the theatre")
+		return false
+	var error: String = forces.start_bounding_advance(selected_units(),target)
+	var ok := error == ""
+	_notify("Bounding advance ordered" if ok else error)
+	_sync_units(0.0)
+	production_view.refresh()
+	return ok
+
+func capture_at_screen(screen: Vector2, silent_miss := false) -> bool:
 	var point: Variant = screen_to_theatre(screen)
 	if point == null:
 		return false
 	for objective: Dictionary in capture_points.points:
 		if point.distance_to(objective.position) > float(objective.radius): continue
+		if silent_miss and not selected_units().any(func(id): return CapturePoints.is_capturer(player_units().get(id,{}))):
+			return false
 		var sent := 0
 		for id: String in selected_units():
 			if not CapturePoints.is_capturer(player_units()[id]): continue
@@ -4368,8 +4501,14 @@ func capture_at_screen(screen: Vector2) -> bool:
 		return sent > 0
 	var deposit: Dictionary = mining.nearest_deposit(point)
 	if deposit.is_empty() or deposit.position.distance_to(point) > Mining.DEPOSIT_SIZE.length()/World.METRES_PER_UNIT+Mining.CAPTURE_REACH:
-		_notify("Click a gold deposit")
+		if not silent_miss: _notify("Click a gold deposit")
 		return false
+	if silent_miss:
+		if deposit.get("owner","") == player_side(): return false
+		if not selected_units().any(func(id):
+			var u: Dictionary = player_units().get(id,{})
+			return u.get("kind","") == "rifle" and u.get("drone_role","") == "" and not u.get("engineer",false)):
+			return false
 	var sent := 0
 	var error := ""
 	for id in selected_units():

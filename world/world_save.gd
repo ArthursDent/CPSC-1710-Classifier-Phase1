@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 158 # Fire stance and automatic resupply orders. v157 added bunker health and work ownership.
+const VERSION := 161 # Fixed cover facing (cover_facing, cover_at) for frontal cover.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces
@@ -43,6 +43,7 @@ static func snapshot(game) -> Dictionary:
 		"combat_rng": forces.combat_rng.state,
 		"work_sites": forces.work_sites.duplicate(true),
 		"retro_drills": forces.retro_drills.duplicate(true),
+		"bound_drills": forces.bound_drills.duplicate(true),
 		"road_cells": forces.field.road_cells.duplicate(true),
 		"bridge_cells": forces.field.bridge_cells.duplicate(true),
 		"rail": forces.rail.export_state(),
@@ -139,6 +140,7 @@ static func restore(game, data: Variant) -> String:
 	forces.combat_rng.state = data.combat_rng
 	forces.work_sites = data.work_sites.duplicate(true)
 	forces.retro_drills = data.get("retro_drills",[]).duplicate(true)
+	forces.bound_drills = data.get("bound_drills",[]).duplicate(true)
 	forces.wall_axes = data.wall_axes.duplicate(true)
 	forces.piece_poses = data.piece_poses.duplicate(true)
 	forces.field.road_cells.clear()

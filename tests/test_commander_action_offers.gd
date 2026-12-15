@@ -224,7 +224,9 @@ func _check_flank_orders(game) -> void:
 			var plan: Dictionary = script_hosts[0].orphan_script.flank
 			check(plan.flankers.size() == 1 and plan.target_id == target_id and plan.side == (-1 if side == "blue" else 1),
 				side+" stores the target, automatic force split, and requested approach side")
-			forces._step_group_scripts(1.0)
+			for tick in 10: # The flankers wait for fire superiority, at most Forces.SUPERIORITY_WAIT_S of pinning fire.
+				if plan.go: break
+				forces._step_group_scripts(1.0)
 			var pinners: Array = ids.filter(func(unit_id): return not plan.flankers.has(unit_id))
 			check(plan.go and pinners.size() == 1 and own[pinners[0]].get("focus","") == target_id,
 				side+" pins the visible target before sending the selected flank element")
