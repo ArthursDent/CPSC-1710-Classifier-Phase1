@@ -34,14 +34,24 @@ func _run() -> void:
 	var args := _args()
 	var red: String = args.get("red","balanced")
 	var blue: String = args.get("blue","balanced")
+	var template: String = args.get("map","fronts")
+	var match_seed := int(args.get("seed","1"))
+	if template not in ["fronts","ridge_pass"]:
+		printerr("FATAL: Unknown scripted skirmish map: ",template)
+		quit(2)
+		return
+	seed(match_seed)
 	var limit := float(args.get("limit","1800"))
 	var progress := float(args.get("progress","0"))
 	# The world skips the balance workbook under a script so tests keep built-in values; a balance batch wants the
 	# numbers the game plays with. workbook=0 keeps the built-in values.
 	var workbook: bool = args.get("workbook","1") != "0"
-	if workbook: Balance.load_workbook()
+	if workbook and not Balance.load_workbook():
+		printerr("FATAL: Cannot load requested balance workbook")
+		quit(2)
+		return
 	game = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
-	game.map_options = {"site":"blue_north","template":"fronts","red":red,"blue":blue,
+	game.map_options = {"site":"blue_north","template":template,"red":red,"blue":blue,"seed":match_seed,
 		"red_difficulty":args.get("red_difficulty","easy"),"blue_difficulty":args.get("blue_difficulty","easy"),
 		"red_flags":args.get("red_flags",""),"blue_flags":args.get("blue_flags",""),
 		"start":args.get("start","start_1")}
@@ -63,6 +73,10 @@ func _run() -> void:
 	var owners := {}
 	for site: String in game.registry.outposts: owners[site] = game.registry.outposts[site].owner
 	var changes := []
+	var point_changes := []
+	var point_owners := {}
+	for point: Dictionary in game.capture_points.points: point_owners[point.id] = point.owner
+	var point_seconds := {"red":0.0,"blue":0.0}
 	var peak := {"red":0,"blue":0}
 	var lost := {"red":0,"blue":0}
 	var ids := {"red":_ids(game.forces._enemies),"blue":_ids(game.forces._units)}
@@ -84,6 +98,11 @@ func _run() -> void:
 	while t < limit and game.fronts_result() == "":
 		game._physics_process(STEP)
 		t += STEP
+		for point: Dictionary in game.capture_points.points:
+			if point_owners[point.id] != point.owner:
+				point_changes.append({"time":snappedf(t,0.1),"point":point.id,"from":point_owners[point.id],"to":point.owner})
+				point_owners[point.id] = point.owner
+			if point_seconds.has(point.owner): point_seconds[point.owner] += STEP
 		for site: String in owners:
 			var now: String = game.registry.outposts[site].owner
 			if now != owners[site]:
@@ -134,6 +153,11 @@ func _run() -> void:
 		"rejected":commander.rejected,"works":works,"timeline":timeline,"phases":phases,"lost_kinds":lost_kinds,"workbook":Balance.summary() if workbook else "built-in values (workbook=0)"}
 	var text := JSON.stringify(summary,"  ",false)
 	summary["difficulty"] = {"red":args.get("red_difficulty","easy"),"blue":args.get("blue_difficulty","easy")}
+	summary["map"] = template
+	summary["seed"] = commander.match_seed
+	summary["capture_points"] = point_owners
+	summary["capture_changes"] = point_changes
+	summary["capture_seconds"] = point_seconds
 	summary["start_preset"] = args.get("start","start_1")
 	summary["start_audit"] = start_audit
 	summary["outpost_seconds"] = {"red":roundi(outpost_seconds.red),"blue":roundi(outpost_seconds.blue)}

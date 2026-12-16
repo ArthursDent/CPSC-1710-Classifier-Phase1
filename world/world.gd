@@ -586,7 +586,7 @@ func start_fronts_commander(personality: String, blue := "") -> void:
 		push_error("Unknown fronts commander %s (choose %s)" % [personality if blue == "" or blue in FrontsCommander.names() else blue,", ".join(FrontsCommander.names())])
 		return
 	if commander != null: commander.close()
-	commander = FrontsCommander.new({"world":self,"fronts_name":personality,"blue_name":blue})
+	commander = FrontsCommander.new({"world":self,"fronts_name":personality,"blue_name":blue,"seed":int(map_options.get("seed",1))})
 	_notify("Red commander: %s" % personality.replace("_"," + ").capitalize()+("; Blue commander: %s" % blue.replace("_"," + ").capitalize() if blue != "" else ""))
 
 func start_model_duel(settings: Dictionary = {}, record := false) -> void:
