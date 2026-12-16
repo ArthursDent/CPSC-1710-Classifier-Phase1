@@ -989,11 +989,24 @@ func _muster(seen: Dictionary, issued: Array) -> Array:
 	if personality.get("transport",false) and _lift_aim.is_empty() and seen.get("waypoints",{}).has("pickup"):
 		var room: int = int(Orders.Data.PRODUCTS.chinook.capacity)
 		for unit: Dictionary in _ground(seen):
-			if unit.product != "infantry" or unit.position.distance_to(seen.waypoints.pickup) > HOME_RADIUS: continue
+			var walking: bool = unit.order.get("target","") == "pickup" and unit.order.get("status","") == "accepted"
+			if unit.product != "infantry" or (unit.position.distance_to(seen.waypoints.pickup) > HOME_RADIUS and not walking): continue
 			var members := ceili(12.0*unit.hp/unit.max_hp)
 			if members > room: continue
 			room -= members
 			local_guards[unit.id] = true
+		# Once a Chinook exists, idle home companies walk to the pickup: the staging point can be far from the barracks
+		# and the barracks may have stopped spawning infantry there (Red on Fronts, 2026-12-15).
+		if seen.own.units.any(func(u): return u.product == "chinook"):
+			for unit: Dictionary in _ground(seen):
+				if unit.product != "infantry" or unit.role != "combat" or local_guards.has(unit.id) or unit.position.distance_to(seen.home) > HOME_RADIUS: continue
+				if defenders.has(unit.id) or posts.has(unit.id) or lifecycle.garrisons.has(unit.id) or unit.id == expansion_guard or raid_ids.has(unit.id) or wave.has(unit.id) or unit.id == recon_id or _party().has(unit.id): continue
+				if issued.any(func(o): return unit.id in o.get("units",[])): continue
+				var members := ceili(12.0*unit.hp/unit.max_hp)
+				if members > room: continue
+				room -= members
+				local_guards[unit.id] = true
+				out.append({"type":"defend_position","units":[unit.id],"target":"pickup"})
 	for unit: Dictionary in _ground(seen):
 		if local_guards.has(unit.id) or _party().has(unit.id): continue
 		if defenders.has(unit.id) or posts.has(unit.id) or lifecycle.garrisons.has(unit.id) or unit.id == expansion_guard or raid_ids.has(unit.id) or wave.has(unit.id) or unit.id == recon_id or reserved.has(unit.id) or _boarding.has(unit.id): continue
