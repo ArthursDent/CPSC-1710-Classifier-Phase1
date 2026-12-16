@@ -62,6 +62,11 @@ func _simulation() -> void:
 	var blue_rounds := 0
 	var blue_hits := 0
 	var k := 1
+	# Suppression slows fire on purpose (fire and maneuver); these timing checks need the unsuppressed 1.6 s reload.
+	var pinned_rate: float = Forces.Combat.PINNED_FIRE_RATE_SCALE
+	var suppressed_rate: float = Forces.Combat.SUPPRESSION_FIRE_RATE_PENALTY
+	Forces.Combat.PINNED_FIRE_RATE_SCALE = 1.0
+	Forces.Combat.SUPPRESSION_FIRE_RATE_PENALTY = 0.0
 	while f._units.has(rifle) and k <= 24:
 		var due := incoming(f)
 		var guard_before: float = guard.hp
@@ -81,6 +86,8 @@ func _simulation() -> void:
 			if f._units.has(rifle):
 				check(squad.volleys == k and guard.volleys == k,"Volley %d lands exactly on the interval" % k)
 				check(f.rounds.filter(func(r): return r.shooter == rifle).size() == Forces.Combat.alive_members(squad),"Casualties thin the volley: one round per living member")
+	Forces.Combat.PINNED_FIRE_RATE_SCALE = pinned_rate
+	Forces.Combat.SUPPRESSION_FIRE_RATE_PENALTY = suppressed_rate
 	check(not f._units.has(rifle) and k <= 20,"Open infantry squad loses the longer exchange with the bunker (volley %d)" % k)
 	check(f._enemies.has("G") and guard.hp > 180.0,"Garrison survives with %.2f HP" % guard.hp)
 	check(blue_rounds > 20 and float(blue_hits)/blue_rounds < 0.3,"Bunker cover cuts the 50%% hit chance: %d of %d hit" % [blue_hits,blue_rounds])
