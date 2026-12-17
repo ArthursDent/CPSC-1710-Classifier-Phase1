@@ -278,7 +278,6 @@ class OpenRouter:
         self.key = key
         self.model = OPENROUTER_MODEL
         self.limits = {}
-        self.timeout = None  # Set per request by Commander._ask.
 
     def payload(self, system, user):
         # Anthropic models on OpenRouter require explicit cache_control on the static system prompt.
@@ -325,7 +324,7 @@ class OpenRouter:
                 2 * self.limits.get("max_tokens", MAX_TOKENS) * Decimal(prices["completion"]) +
                 Decimal(prices.get("request", "0"))) * Decimal("1.25")
 
-    def ask(self, system, user):
+    def ask(self, system, user, timeout=REQUEST_TIMEOUT):
         request = urllib.request.Request(
             "https://openrouter.ai/api/v1/chat/completions",
             data=self.payload(system, user),
@@ -335,7 +334,7 @@ class OpenRouter:
         # One attempt: decide()/probe() own every retry, so their time limit covers all of them.
         try:
             # shortcut: the timeout is per socket read, so a reply that trickles in can outlast it.
-            with urllib.request.urlopen(request, timeout=self.timeout or REQUEST_TIMEOUT) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
             error_body = error.read().decode("utf-8", "replace")
@@ -378,7 +377,7 @@ class Mock:
     name = "mock"
     model = "mock"
 
-    def ask(self, system, user):
+    def ask(self, system, user, timeout=None):
         if self.delay:
             time.sleep(self.delay)
         state = json.loads(user.split("OBSERVATION:\n", 1)[1].split("\n\nLEGAL ORDERS:", 1)[0])
@@ -984,7 +983,8 @@ class Commander:
     def _ask(self, system, user, deadline=None):
         while True:
             backend = self.backend()
-            backend.timeout = REQUEST_TIMEOUT if deadline is None else max(1.0, min(REQUEST_TIMEOUT, deadline - time.monotonic()))
+            # Per call, not on the shared backend: /probe and /decide can run on different server threads.
+            timeout = REQUEST_TIMEOUT if deadline is None else max(1.0, min(REQUEST_TIMEOUT, deadline - time.monotonic()))
             held = None
             if self.budget:
                 try:
@@ -992,7 +992,7 @@ class Commander:
                 except BudgetLimit as error:
                     raise ProviderError(str(error)) from error
             try:
-                text, usage = backend.ask(system, user)
+                text, usage = backend.ask(system, user, timeout)
                 if self.budget:
                     usage["cost"], usage["cost_is_upper_bound"] = self.budget.settle(held, usage.get("cost"))
                 else:
@@ -1004,7 +1004,9 @@ class Commander:
                 raise
             except CreditsExhausted as error:
                 print("[helper] %s" % error, flush=True)
-                self.backends.pop(0)
+                with self.lock:  # Two threads can both hit the dead key: drop it once, never the backup too.
+                    if self.backends and self.backends[0] is backend:
+                        self.backends.pop(0)
                 if not self.backends:
                     raise ProviderError(str(error) + "; no configured fallback available")
                 print("[helper] switching to the backup %s key (same cumulative budget)" % self.backends[0].name, flush=True)

@@ -1,7 +1,7 @@
-extends "res://campaign/forces_core.gd"
+extends "res://campaign/forces_maneuver.gd"
 
 # Forces, part 2: logistics. Rail orders and damage, oil pipes, Cargo Truck freight, trains, and trade through the
-# Export Hub. The units, combat and step loop it builds on are in forces_core.gd.
+# Export Hub. The units, combat and step loop it builds on are in forces_core.gd and forces_maneuver.gd.
 
 signal freight_waiting(id: String, message: String)
 
