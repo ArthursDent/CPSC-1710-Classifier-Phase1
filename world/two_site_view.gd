@@ -45,66 +45,126 @@ float patches(vec2 p) {
 		dot(i + vec2(0, 1), vec2(127.1, 311.7)), dot(i + vec2(1, 1), vec2(127.1, 311.7)))) * 43758.5453);
 	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
+float fbm3(vec2 p) {
+	return patches(p) * 0.56 + patches(p * 2.13 + vec2(17.3, 9.1)) * 0.29 + patches(p * 4.47 + vec2(5.7, 23.4)) * 0.15;
+}
+// Rotated dual-scale sample: breaks up repeating tile grids at both tactical (200 m) and operational (1150 m) heights.
+vec4 sample_ground(sampler2D map, vec2 pos, float near_scale, float far_scale, float far_mix) {
+	vec2 uv0 = pos * near_scale;
+	vec2 rot_p = vec2(pos.x * 0.7986 - pos.y * 0.6018, pos.x * 0.6018 + pos.y * 0.7986);
+	vec2 uv1 = rot_p * far_scale + vec2(0.37, 0.61);
+	return mix(texture(map, uv0), texture(map, uv1), far_mix);
+}
+// Height-modulated splat weight so material borders break along stones, tufts, and soil cracks instead of airbrush gradients.
+float height_blend(float w, float h_base, float h_over, float depth) {
+	float a = (1.0 - w) + h_base * 0.55;
+	float b = w + h_over * 0.55;
+	float m = max(a, b) - depth;
+	float wa = max(a - m, 0.0);
+	float wb = max(b - m, 0.0);
+	return wb / max(wa + wb, 0.0001);
+}
 // Projected from the three axes by slope, so rock does not smear down steep walls.
-vec3 triplanar(sampler2D map, vec3 p, vec3 n) {
+vec4 triplanar4(sampler2D map, vec3 p, vec3 n) {
 	vec3 w = pow(abs(n), vec3(4.0));
 	w /= w.x + w.y + w.z;
-	return texture(map, p.zy).rgb * w.x + texture(map, p.xz).rgb * w.y + texture(map, p.xy).rgb * w.z;
+	return texture(map, p.zy) * w.x + texture(map, p.xz) * w.y + texture(map, p.xy) * w.z;
 }
 void fragment() {
 	vec3 n = normalize(v_normal);
-	float steep = clamp(length(n.xz) * 2.6, 0.0, 1.0);
-	float woods_w = COLOR.r;
-	float hill_w = COLOR.g;
+	float slope_xz = length(n.xz);
+	float steep = clamp(slope_xz * 2.6, 0.0, 1.0);
+	// Domain-warped organic noise breaks up 10-20 m vertex-grid borders into ragged natural transitions.
+	vec2 pos = v_vertex.xz;
+	float macro_a = fbm3(pos / 240.0);
+	float macro_b = fbm3(pos / 68.0 + vec2(31.4, 14.2));
+	float micro_n = fbm3(pos / 18.0 + vec2(9.2, 41.7));
+	float edge_n = (macro_b - 0.5) * 0.42 + (micro_n - 0.5) * 0.28;
+
+	float woods_w = clamp(COLOR.r + edge_n * 0.9 * COLOR.r * (1.0 - COLOR.r) * 4.0, 0.0, 1.0);
+	float hill_w = clamp(COLOR.g + edge_n * 0.7 * COLOR.g * (1.0 - COLOR.g) * 4.0, 0.0, 1.0);
 	float mtn_w = COLOR.b;
 	float ravine_w = COLOR.a;
-	vec2 uv_near = v_vertex.xz * 0.042;
-	vec2 uv_far = v_vertex.xz * 0.0085;
-	vec3 meadow = mix(texture(tex_meadow, uv_near).rgb, texture(tex_meadow, uv_far).rgb, 0.42) * vec3(0.72, 0.80, 0.56);
-	vec3 forest = mix(texture(tex_forest, uv_near * 0.85).rgb, texture(tex_forest, uv_far).rgb, 0.35) * vec3(0.46, 0.62, 0.38);
-	vec3 hillside = mix(texture(tex_hill, uv_near * 0.65).rgb, texture(tex_hill, uv_far).rgb, 0.38) * vec3(0.84, 0.86, 0.66);
-	// Dual-scale rock + subtle elevation strata bands so steep scarps and arête spines show layered stone.
-	vec2 uv_rock = v_vertex.xz * 0.055 + vec2(v_vertex.y * 0.035, -v_vertex.y * 0.025);
-	vec3 rock = mix(triplanar(tex_rock, v_vertex * 0.055, n), triplanar(tex_rock, v_vertex * 0.012, n), 0.32);
-	// Two scales of broad patches break up the repeating textures when zoomed out.
-	float broad = patches(v_vertex.xz / 340.0) * 0.65 + patches(v_vertex.xz / 95.0) * 0.35;
-	// Faint strata only: stronger bands read as contour lines from RTS height. Weathered, darker stone than the
-	// raw scan, which read chalky under the Compatibility renderer's lighting.
-	float strata = 0.96 + 0.04 * sin(v_vertex.y * 0.62 + v_vertex.x * 0.018 - v_vertex.z * 0.015);
-	rock *= vec3(0.70, 0.66, 0.57) * strata;
-	rock = mix(rock, rock * vec3(0.84, 0.94, 0.70), smoothstep(0.5, 0.8, patches(v_vertex.xz / 28.0)) * (1.0 - steep));
-	vec3 mud = texture(tex_mud, uv_near * 0.8).rgb * vec3(0.78, 0.74, 0.66);
-	float hill_mix = clamp(max(hill_w * 1.15, mtn_w * 0.85), 0.0, 1.0);
+
+	vec4 meadow_t = sample_ground(tex_meadow, pos, 0.048, 0.0115, 0.44);
+	vec4 forest_t = sample_ground(tex_forest, pos, 0.040, 0.0105, 0.38);
+	vec4 hill_t = sample_ground(tex_hill, pos, 0.032, 0.0085, 0.42);
+	vec4 mud_t = sample_ground(tex_mud, pos, 0.038, 0.011, 0.35);
+	vec4 rock_t = mix(triplanar4(tex_rock, v_vertex * 0.058, n), triplanar4(tex_rock, v_vertex * 0.014, n), 0.34);
+
+	// Richer temperate military greens with clear macro meadow/dry-scrub variation (reads cleanly at 200-1150 m).
+	vec3 meadow_lush = meadow_t.rgb * vec3(0.56, 0.78, 0.42);
+	vec3 meadow_dry = meadow_t.rgb * vec3(0.74, 0.80, 0.48);
+	vec3 meadow = mix(meadow_lush, meadow_dry, smoothstep(0.32, 0.74, macro_a * 0.65 + macro_b * 0.35));
+
+	// Darken forest floor with mottled canopy-dapple breakup so tree clusters feel grounded.
+	float dapple = smoothstep(0.28, 0.78, micro_n * 0.65 + macro_b * 0.35);
+	vec3 forest = forest_t.rgb * mix(vec3(0.28, 0.42, 0.21), vec3(0.44, 0.58, 0.30), dapple);
+
+	vec3 hillside = hill_t.rgb * mix(vec3(0.68, 0.78, 0.50), vec3(0.84, 0.82, 0.56), smoothstep(0.35, 0.75, macro_b));
+	vec3 mud = mud_t.rgb * vec3(0.62, 0.58, 0.48);
+
+	// Weathered darker stone with faint strata and lichen/moss patches on flatter ledges.
+	float strata = 0.95 + 0.05 * sin(v_vertex.y * 0.68 + pos.x * 0.022 - pos.y * 0.017 + macro_b * 2.4);
+	vec3 rock = rock_t.rgb * vec3(0.58, 0.56, 0.50) * strata;
+	rock = mix(rock, rock * vec3(0.76, 0.90, 0.60), smoothstep(0.46, 0.78, micro_n) * (1.0 - steep));
+
+	// Height-blended surface transitions.
+	float hill_mix_raw = clamp(max(hill_w * 1.12, mtn_w * 0.85), 0.0, 1.0);
+	float hill_mix = height_blend(hill_mix_raw, meadow_t.a, hill_t.a, 0.22);
 	vec3 base = mix(meadow, hillside, hill_mix);
-	base = mix(base, forest, woods_w);
-	base = mix(base, mud, ravine_w * 0.85);
-	// Expose bedrock on mountains, steep gorge/ridge walls, and along high hill/ridge spines.
-	float crest_rock = smoothstep(0.52, 0.88, hill_w) * (0.48 + 0.62 * steep);
-	// Hill flanks (15-25 deg) stay earth; off mountains, bare stone starts near 21 deg (sin-ish 0.36) and is full by ~37.
-	float slope_rock = mix(smoothstep(0.36, 0.6, length(n.xz)), smoothstep(0.26, 0.68, steep), mtn_w) * (1.0 - woods_w * 0.55);
-	float rock_w = clamp(max(mtn_w, max(crest_rock, slope_rock)), 0.0, 1.0);
-	base *= mix(vec3(0.84, 0.90, 0.82), vec3(1.17, 1.09, 0.90), smoothstep(0.2, 0.8, broad));
-	// Gentle massif tops keep some scrub over the stone.
-	vec3 surface = mix(base, rock, rock_w * (1.0 - 0.35 * (1.0 - steep)));
-	// Hill readability: dry, lighter grass on crests; browner, darker flanks; exaggerated sun-facing shade.
+	float base_h = mix(meadow_t.a, hill_t.a, hill_mix);
+
+	// Expose gritty earth/soil on fold flanks and steeper banks so embankments read as natural earth, not clay.
+	float bank_soil = smoothstep(0.14, 0.34, slope_xz) * (1.0 - mtn_w) * (0.45 + 0.55 * smoothstep(0.32, 0.72, micro_n));
+	float soil_mix = height_blend(bank_soil * 0.68, base_h, mud_t.a, 0.20);
+	base = mix(base, mud, soil_mix);
+	base_h = mix(base_h, mud_t.a, soil_mix);
+
+	float forest_mix = height_blend(woods_w, base_h, forest_t.a, 0.18);
+	base = mix(base, forest, forest_mix);
+	base_h = mix(base_h, forest_t.a, forest_mix);
+
+	float ravine_mix = height_blend(ravine_w * 0.88, base_h, mud_t.a, 0.18);
+	base = mix(base, mud, ravine_mix);
+	base_h = mix(base_h, mud_t.a, ravine_mix);
+
+	// Expose bedrock on mountains, steep gorge/ridge walls, and rugged high hill spines.
+	float crest_rock = smoothstep(0.56, 0.90, hill_w) * (0.36 + 0.64 * steep) * (0.6 + 0.4 * micro_n);
+	float slope_rock = mix(smoothstep(0.34, 0.56, slope_xz), smoothstep(0.24, 0.64, steep), mtn_w) * (1.0 - woods_w * 0.55);
+	float rock_w_raw = clamp(max(mtn_w, max(crest_rock, slope_rock)), 0.0, 1.0);
+	float rock_w = height_blend(rock_w_raw * (1.0 - 0.30 * (1.0 - steep)), base_h, rock_t.a, 0.16);
+
+	// Macro soil/moisture variation across the whole battlefield (prevents flat solid-color patches).
+	float macro_var = macro_a * 0.55 + macro_b * 0.30 + micro_n * 0.15;
+	base *= mix(vec3(0.79, 0.88, 0.76), vec3(1.16, 1.09, 0.88), smoothstep(0.20, 0.82, macro_var));
+	vec3 surface = mix(base, rock, rock_w);
+
+	// Subtle crest warmth and restrained directional relief (replaces the heavy airbrushed dark band on ridge backs).
 	float open_hill = hill_mix * (1.0 - woods_w) * (1.0 - mtn_w);
-	surface *= mix(vec3(1.0), vec3(1.14, 1.07, 0.78), smoothstep(0.55, 0.95, hill_w) * (1.0 - woods_w));
-	surface *= mix(vec3(1.0), vec3(0.84, 0.76, 0.60), smoothstep(0.04, 0.22, length(n.xz)) * open_hill);
-	surface *= 1.0 + clamp(dot(n.xz, shade_dir) * 3.2, -0.42, 0.36) * (1.0 - 0.6 * mtn_w);
-	// Real PBR: the scene's sun lights the mesh normal plus these detail normals, so small ridges shade themselves.
+	surface *= mix(vec3(1.0), vec3(1.08, 1.05, 0.86), smoothstep(0.60, 0.95, hill_w) * (1.0 - woods_w));
+	surface *= mix(vec3(1.0), vec3(0.90, 0.86, 0.76), smoothstep(0.08, 0.28, slope_xz) * open_hill);
+	// Gentle crevice/relief contrast modulated by micro noise so leeward slopes look rugged, not airbrushed.
+	float relief = clamp(dot(n.xz, shade_dir) * 1.15, -0.16, 0.14) * (0.75 + 0.5 * micro_n) * (1.0 - 0.55 * mtn_w);
+	surface *= 1.0 + relief;
+
+	// Multi-scale PBR detail normals so the scene sun carves crisp micro-relief across ridges and plains.
 	vec4 nr = vec4(0.5, 0.5, 1.0, 0.5);
 #ifndef FLAT_NORMALS
-	nr = mix(texture(tex_meadow_nrm, uv_near), texture(tex_meadow_nrm, uv_far), 0.42);
-	nr = mix(nr, mix(texture(tex_hill_nrm, uv_near * 0.65), texture(tex_hill_nrm, uv_far), 0.38), hill_mix);
-	nr = mix(nr, mix(texture(tex_forest_nrm, uv_near * 0.85), texture(tex_forest_nrm, uv_far), 0.35), woods_w);
-	nr = mix(nr, texture(tex_mud_nrm, uv_near * 0.8), ravine_w * 0.85);
-	nr = mix(nr, texture(tex_rock_nrm, uv_rock), rock_w);
+	{
+		nr = sample_ground(tex_meadow_nrm, pos, 0.048, 0.0115, 0.44);
+		nr = mix(nr, sample_ground(tex_hill_nrm, pos, 0.032, 0.0085, 0.42), hill_mix);
+		nr = mix(nr, sample_ground(tex_mud_nrm, pos, 0.038, 0.011, 0.35), max(soil_mix, ravine_mix));
+		nr = mix(nr, sample_ground(tex_forest_nrm, pos, 0.040, 0.0105, 0.38), forest_mix);
+		vec2 uv_rock = pos * 0.058 + vec2(v_vertex.y * 0.035, -v_vertex.y * 0.025);
+		nr = mix(nr, texture(tex_rock_nrm, uv_rock), rock_w);
+	}
 #endif
 	float high = clamp((v_vertex.y - height_low) / height_span, 0.0, 1.0);
-	ALBEDO = surface * (0.90 + 0.28 * high * (1.0 - 0.6 * rock_w)); // High rock is not lit up further.
+	ALBEDO = surface * (0.92 + 0.18 * high * (1.0 - 0.65 * rock_w));
 	NORMAL_MAP = nr.rgb;
-	NORMAL_MAP_DEPTH = 1.0 * normal_detail;
-	ROUGHNESS = mix(0.8, 1.0, mix(0.5, nr.a, normal_detail)); // Grass004 is glossy at 0.26: seen from RTS height, aggregate ground stays matte.
+	NORMAL_MAP_DEPTH = 1.45 * normal_detail;
+	ROUGHNESS = mix(0.76, 0.96, mix(0.5, nr.a, normal_detail));
 }
 """
 var ground_material: ShaderMaterial
@@ -227,6 +287,20 @@ func _build_ground(layout: Dictionary, placement: Dictionary) -> void:
 				weights = _terrain_weights(m/METRES_PER_UNIT,pos.y)
 				cover[key] = weights
 			colors.append(weights)
+	# Smooth woods (r) and hill (g) vertex weights across the grid so 20 m lookup cells don't stair-step.
+	var cols := xs.size()
+	var rows := zs.size()
+	for _pass in 2:
+		var blurred := colors.duplicate()
+		for row in range(1,rows-1):
+			var base_i := row*cols
+			for col in range(1,cols-1):
+				var i := base_i+col
+				var c := colors[i]
+				var r := (c.r*2.0+colors[i-1].r+colors[i+1].r+colors[i-cols].r+colors[i+cols].r)/6.0
+				var g := (c.g*2.0+colors[i-1].g+colors[i+1].g+colors[i-cols].g+colors[i+cols].g)/6.0
+				blurred[i] = Color(r,g,c.b,c.a)
+		colors = blurred
 	for row in range(zs.size()-1):
 		for col in range(xs.size()-1):
 			var a: int = row*xs.size()+col
@@ -548,15 +622,28 @@ func _build_hill_rocks(infos: Array, clear: Array) -> void:
 			if index >= Scenery.ROCKS.size():
 				# Bedded crest rib: jagged bedrock spine along the hilltop without blocking visual drivability.
 				placed = Ridge.transform(m,size*1.40,yaw,infos[index].extent,Map.height_at)
-				placed.origin.y -= size*0.06
+				placed.origin.y -= size*0.12
 			else:
-				var basis := Basis(Vector3.UP,yaw).scaled(Vector3(1.22,0.92,0.88)*(size/infos[index].extent))
-				placed = Transform3D(basis,_position(m,-size*0.09))
+				var basis := Basis(Vector3.UP,yaw).scaled(Vector3(1.25,0.85,0.92)*(size/infos[index].extent))
+				placed = Transform3D(basis,_position(m,-size*0.18))
 			var key := [Vector2i((m/Scenery.COVER_CHUNK).floor()),index]
 			if not chunks.has(key): chunks[key] = []
 			chunks[key].append(placed)
 			Scenery.register_rock(self,infos[index].near,placed)
 			hill_rock_positions.append(m)
+			# Geological talus skirt: 2-3 smaller buried rocks tucked beside each anchor outcrop so rocks read as clusters, not stray pebbles.
+			var talus_count := 2 + (shape % 2)
+			for t_i in talus_count:
+				var t_ang := yaw + float(t_i) * (TAU / float(talus_count)) + rng.randf_range(-0.45, 0.45)
+				var t_dist := size * rng.randf_range(0.42, 0.85)
+				var t_pos := m + Vector2.from_angle(t_ang) * t_dist
+				var t_size := size * rng.randf_range(0.32, 0.58)
+				var t_var := (shape + t_i + 1) % Scenery.ROCKS.size()
+				var t_basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(1.18, 0.72, 0.90) * (t_size / infos[t_var].extent))
+				var t_placed := Transform3D(t_basis, _position(t_pos, -t_size * 0.24))
+				var t_key := [Vector2i((t_pos / Scenery.COVER_CHUNK).floor()), t_var]
+				if not chunks.has(t_key): chunks[t_key] = []
+				chunks[t_key].append(t_placed)
 	for key: Array in chunks:
 		Scenery.layer(self,"HillRocks_%d_%d_%d_near" % [key[0].x,key[0].y,key[1]],infos[key[1]].near,chunks[key],Scenery.ROCK_NEAR_RANGE)
 	_far_layers("HillRocks","far",func(index: int): return infos[index].far,chunks,Scenery.ROCK_RANGE,Scenery.ROCK_NEAR_RANGE)
@@ -632,11 +719,17 @@ func _build_trees(layout: Dictionary) -> void:
 		if not tiles.has(key): tiles[key] = []
 		tiles[key].append(placed)
 	var distant := {}
+	const TREE_NEAR_DIST := 550.0
 	for key: Array in tiles:
 		distant[key] = []
 		for i in range(0,tiles[key].size(),4):
 			distant[key].append(Transform3D(tiles[key][i].basis.scaled(Vector3.ONE*1.8),tiles[key][i].origin))
+		var near := Scenery.layer(self,"WoodlandTreesNear_%d_%d_%d" % [key[0].x,key[0].y,key[1]],Assets.tree(key[1]).near,tiles[key],TREE_NEAR_DIST)
+		near.visibility_range_end_margin = 60.0
+		near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var full := Scenery.layer(self,"ApprovedWoodlandTrees_%d_%d_%d" % [key[0].x,key[0].y,key[1]],Assets.tree(key[1]).far,tiles[key],TREE_FULL_RANGE)
+		full.visibility_range_begin = TREE_NEAR_DIST
+		full.visibility_range_begin_margin = 60.0
 		# No tree shadows: tens of thousands of them, redrawn per shadow cascade, were most of the frame (playtest 2026-11-28).
 		full.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_far_layers("ApprovedWoodlandTrees","distant",func(index: int): return Assets.tree(index).distant,distant,0.0,TREE_FULL_RANGE)

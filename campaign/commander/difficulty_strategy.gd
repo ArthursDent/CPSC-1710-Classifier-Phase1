@@ -501,10 +501,12 @@ func _watch(seen: Dictionary) -> void:
 	posture.secure = _secure(seen)
 	if not posture.secure: counters.insecure_decisions += 1
 
-# Secure: at least both home outposts held, each with its bunker built and its standing force present.
-# On Construction-Center maps (no Fronts outposts), secure means the CC perimeter is not actively threatened.
+func _uses_outpost_victory(seen: Dictionary) -> bool:
+	return seen.get("win_rule","construction_center" if seen.get("outposts",[]).is_empty() else "outposts") == "outposts"
+
+# Secure: both home outposts defended on Fronts, or no active threat on a Construction Center map.
 func _secure(seen: Dictionary) -> bool:
-	if seen.get("outposts",[]).is_empty(): return not posture.threatened if _flag("multi_map_starts") else true
+	if not _uses_outpost_victory(seen): return not posture.threatened if _flag("multi_map_starts") else true
 	if seen.holds.size() < 2: return false
 	return _holds_defended(seen)
 
@@ -517,7 +519,7 @@ func _holds_defended(seen: Dictionary) -> bool:
 
 # Recover a home point without treating the missing point as an unmet garrison requirement.
 func _recovery_target(seen: Dictionary) -> String:
-	if difficulty != "hard" or seen.get("outposts",[]).is_empty() or seen.holds.size() != 1: return ""
+	if difficulty != "hard" or not _uses_outpost_victory(seen) or seen.holds.size() != 1: return ""
 	for objective: Dictionary in seen.objectives:
 		if str(objective.id).begins_with("outpost:"+str(seen.side)+"_"): return str(objective.id)
 	return ""
@@ -1038,7 +1040,7 @@ func _lifecycle(seen: Dictionary) -> Array:
 			if near >= BREAK_MIN and _hold_strength(hold,seen,true) < near*350.0 and near > worst:
 				worst = near
 				danger = hold
-		var lost_outpost: bool = not seen.get("outposts",[]).is_empty() and seen.holds.size() < 2 and _wave_target != _recovery_target(seen)
+		var lost_outpost: bool = _uses_outpost_victory(seen) and seen.holds.size() < 2 and _wave_target != _recovery_target(seen)
 		if not danger.is_empty() or lost_outpost:
 			var aimed: Array = seen.objectives.filter(func(o): return o.id == _wave_target)
 			var target_pos: Vector2 = aimed[0].position if not aimed.is_empty() else (seen.objectives[0].position if not seen.objectives.is_empty() else Vector2.INF)
@@ -1210,7 +1212,7 @@ func _raids(seen: Dictionary, out: Array) -> void:
 	out.append({"type":"attack_objective","units":raid_ids.duplicate(),"target":"enemy_hub","route":"north" if north <= south else "south","priority":"buildings"})
 
 func decide(seen: Dictionary, actions: Dictionary, context: Dictionary) -> Dictionary:
-	_cc_map = seen.get("outposts",[]).is_empty()
+	_cc_map = not _uses_outpost_victory(seen)
 	_two_site_map = seen.has("capture_points")
 	var view := seen.duplicate(true)
 	if difficulty == "hard":
@@ -1245,6 +1247,10 @@ func decide(seen: Dictionary, actions: Dictionary, context: Dictionary) -> Dicti
 		for unit: Dictionary in seen.own.units: units[unit.id] = unit
 		var routed := []
 		for order: Dictionary in result.orders:
+			if Orders.World.Map.ridge_pass and order.type == "attack_objective" and order.get("target") == Orders.RIDGE_OBJECTIVE:
+				order.route = _ridge_approach(order.units,units,seen)
+				routed.append(order)
+				continue
 			if order.type not in ["attack_objective","scout_area","defend_position"] or str(order.get("target","")).begins_with("site:"):
 				routed.append(order)
 				continue
@@ -1264,6 +1270,46 @@ func decide(seen: Dictionary, actions: Dictionary, context: Dictionary) -> Dicti
 				routed.append(order)
 		result.orders = routed
 	return result
+
+# Compare approach length plus exposure to current direct-fire contacts, in map units.
+# A ground contact has an estimated envelope because enemy weapon ranges are private.
+func _ridge_approach(ids: Array, units: Dictionary, seen: Dictionary) -> String:
+	if ids.is_empty() or not ids.all(func(id):
+		var unit: Dictionary = units.get(id,{})
+		return unit.get("kind") == "rifle" and unit.get("role") == "combat" and not unit.get("aircraft",false)):
+		return "centre" # Keep mixed waves together.
+	var start := Vector2.ZERO
+	for id in ids: start += units[id].position/float(ids.size())
+	var goal: Variant = Orders.resolve(Orders.RIDGE_OBJECTIVE,seen)
+	if goal == null: return "centre"
+	var covered := Orders.ridge_cover_points(start,goal)
+	if covered.is_empty(): return "centre"
+	var threats: Array = seen.reports.filter(func(r):
+		return (r.id in seen.contacts and r.get("type") == "unit" and not r.get("aircraft",false)
+			and not r.get("uav",false) and not r.get("artillery",false) and not r.get("miner",false)
+			and not r.get("cargo_truck",false) and r.position.distance_to(goal)*Orders.World.METRES_PER_UNIT < 450.0))
+	if threats.is_empty(): return "centre"
+	var direct := _ridge_cost(start,PackedVector2Array([goal]),threats)
+	return "ridge_cover" if _ridge_cost(start,covered,threats) < direct*0.95 else "centre"
+
+func _ridge_cost(start: Vector2, marks: PackedVector2Array, threats: Array) -> float:
+	var score := 0.0
+	var from := start
+	for mark in marks:
+		var length := from.distance_to(mark)
+		var steps := maxi(1,ceili(length*Orders.World.METRES_PER_UNIT/25.0))
+		var stride := length/steps
+		score += length
+		for i in steps:
+			var point := from.lerp(mark,(i+0.5)/steps)
+			for threat: Dictionary in threats:
+				var envelope := 225.0 if threat.kind == "rifle" else 300.0
+				if (point.distance_to(threat.position)*Orders.World.METRES_PER_UNIT <= envelope
+						and Orders.World.Map.clear_ray(point,threat.position)):
+					# One full-health contact doubles the cost of an exposed stride.
+					score += stride*clampf(float(threat.get("hp_fraction",1.0)),0.0,1.0)
+		from = mark
+	return score
 
 func export_tactics() -> Dictionary:
 	var state := super()

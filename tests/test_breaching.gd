@@ -93,6 +93,17 @@ func _run() -> void:
 	check(detour.size() > 1,"A vehicle goes round the trench (%d legs)" % detour.size())
 	check(f.field.route(north,south,"rifle").size() == 1,"Infantry walk straight across")
 	check(f.field.route(north,Field.key_center(base),"technical").is_empty(),"A vehicle cannot stop in an open trench")
+	place(dozer,north)
+	twin.destination = south
+	twin.route = PackedVector2Array([south]) # A stale straight leg, as after a route is adjusted in motion.
+	var entered := false
+	for tick in 100:
+		f.step(0.05)
+		if f.field.piece_at(twin.position) == "trench":
+			entered = true
+			break
+	check(not entered and twin.position.distance_to(south) < 1.0,"An executing vehicle route detours around a trench")
+	place(dozer,Vector2(60,100))
 
 	# Bridge one piece: 10 s of work.
 	place(id,north)

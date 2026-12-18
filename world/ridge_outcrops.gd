@@ -6,7 +6,7 @@ const World = preload("res://shared/world.gd")
 const DIR := "res://assets/models/terrain/ridge_outcrops/"
 const VARIANTS := 4
 static var _cache := {}
-static var _material: StandardMaterial3D
+static var _material: ShaderMaterial
 
 static func contains(spot: Vector2) -> bool:
 	if World.terrain_at(spot) != "Mountain":
@@ -25,17 +25,14 @@ static func meshes(variant: int) -> Dictionary:
 		var scene: Node = load(DIR+"ridge_%02d.glb" % (variant+1)).instantiate()
 		var found := {}
 		if _material == null:
-			_material = StandardMaterial3D.new()
-			_material.resource_name = "RidgeStone_VertexColour"
-			_material.vertex_color_use_as_albedo = true
+			_material = ShaderMaterial.new()
+			_material.resource_name = "RidgeStone_Grounded"
+			_material.shader = load("res://world/rock.gdshader")
 			# Reuse Terrain3D's resident stone albedo and normal map; zero extra texture assets.
-			_material.albedo_texture = load("res://assets/third_party/ambientcg/rock051_alb_ht.png")
-			_material.normal_enabled = true
-			_material.normal_texture = load("res://assets/third_party/ambientcg/rock051_nrm_rgh.png")
-			_material.normal_scale = 1.15
-			_material.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
-			_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-			_material.roughness = 1.0
+			_material.set_shader_parameter("albedo_map",load("res://assets/third_party/ambientcg/rock051_alb_ht.png"))
+			_material.set_shader_parameter("normal_map",load("res://assets/third_party/ambientcg/rock051_nrm_rgh.png"))
+			_material.set_shader_parameter("triplanar_scale",0.14)
+			_material.set_shader_parameter("use_triplanar",1.0)
 		for node: MeshInstance3D in scene.find_children("*","MeshInstance3D",true,false):
 			var key := "near" if str(node.name).ends_with("Near") else "far"
 			var mesh: Mesh = node.mesh

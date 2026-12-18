@@ -191,6 +191,9 @@ func _apply_fire_and_maneuver(observation: Dictionary, out: Array) -> void:
 			if not by_id.has(id) or out.any(func(o): return id in o.get("units",[])): continue
 			var current: Dictionary = by_id[id].get("order",{})
 			if current.get("type","") == "attack_objective" and current.target == _wave_target and current.status == "accepted":
+				# Keep the authored approach until the wave is close enough for a local bound.
+				if current.get("route") == "ridge_cover" and by_id[id].position.distance_to(current.point)*Orders.World.METRES_PER_UNIT > 160.0:
+					continue
 				marching.append(id)
 			elif current.get("type","") == "bound_advance" and current.target.begins_with("point:") and current.target != _wave_target and current.status != "accepted":
 				resume.append(id)
@@ -593,6 +596,12 @@ func _paradrop_run(unit: Dictionary, observation: Dictionary, garrisoned: Dictio
 # receive attack UAVs; reconnaissance can search the known objective without one.
 func _drones(observation: Dictionary, notes: Array) -> Array:
 	var out := []
+	# New UAV Factories build no Small ISR by default; turn on a modest pool, as the Fronts commander does.
+	for factory: Dictionary in observation.own.economy.get("uav_factories",[]):
+		if not factory.operational: continue
+		if not factory.small_isr_locked and int(factory.allocation.isr.get("small",0)) == 0:
+			out.append({"type":"allocate_uav","role":"isr","allocation":{"small":mini(3,int(factory.capacity.small))}})
+		break # allocate_uav applies to the first operational factory.
 	var stocks: Dictionary = observation.own.economy.get("stockpiles",{}).duplicate()
 	var base: Vector2 = observation.objectives[0].position
 	var front: Vector2 = base+base.direction_to(observation.home)*220.0
@@ -889,13 +898,21 @@ func _garrison(observation: Dictionary, garrisoned: Dictionary, notes: Array) ->
 			garrisoned[unit.id] = true
 	var orders := []
 	for site: Dictionary in observation.own.get("sites",[]):
-		if not plan.has(site.id) or site.state != "built" or site.work != "bunker" or held.has("site:"+site.id):
+		if not plan.has(site.id) or site.work != "bunker" or held.has("site:"+site.id):
 			continue
 		var candidates: Array = observation.own.units.filter(func(u): return u.product == "infantry" and u.role == "combat" \
-			and not garrisoned.has(u.id) and not wave.has(u.id) and u.position.distance_to(observation.home) <= HOME_RADIUS)
+			and not garrisoned.has(u.id) and u.position.distance_to(observation.home) <= HOME_RADIUS)
 		if candidates.is_empty():
 			continue
+		# Prefer a company outside the wave; else pull one still at home (a push can claim them all first: Turtle 2026-12-15).
+		candidates.sort_custom(func(a,b): return not wave.has(a.id) and wave.has(b.id))
 		var unit: Dictionary = candidates[0]
+		if site.state != "built": # Under way: keep its company out of the push until it is built.
+			if not wave.has(unit.id): garrisoned[unit.id] = true
+			continue
+		if wave.has(unit.id):
+			wave.erase(unit.id)
+			_wave_strength -= float(unit.hp) # Leaving the wave is not a loss: keep the withdraw ratio honest.
 		garrisoned[unit.id] = true
 		orders.append({"type":"defend_position","units":[unit.id],"target":"site:"+site.id})
 		notes.append("%s occupies the %s." % [unit.id,site.id])

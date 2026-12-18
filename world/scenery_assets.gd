@@ -34,17 +34,23 @@ static func pair(id: String, flora := false) -> Dictionary:
 			var material: StandardMaterial3D = original.surface_get_material(surface)
 			var role := material.resource_name
 			if not _materials.has(role):
-				var shared: StandardMaterial3D = material.duplicate()
-				shared.vertex_color_use_as_albedo = true
-				if role != "River_Water":
-					shared.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
-					shared.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 				if role.ends_with("Stone"):
-					shared.normal_enabled = true
-					shared.normal_texture = load("res://assets/third_party/ambientcg/rock051_nrm_rgh.png")
-					shared.normal_scale = 1.1
-				shared.roughness = maxf(shared.roughness,0.78) if role != "River_Water" else 0.28
-				_materials[role] = shared
+					var rock_mat := ShaderMaterial.new()
+					rock_mat.resource_name = role
+					rock_mat.shader = load("res://world/rock.gdshader")
+					rock_mat.set_shader_parameter("albedo_map",load("res://assets/third_party/ambientcg/rock051_alb_ht.png"))
+					rock_mat.set_shader_parameter("normal_map",load("res://assets/third_party/ambientcg/rock051_nrm_rgh.png"))
+					rock_mat.set_shader_parameter("triplanar_scale",0.22)
+					rock_mat.set_shader_parameter("use_triplanar",1.0)
+					_materials[role] = rock_mat
+				else:
+					var shared: StandardMaterial3D = material.duplicate()
+					shared.vertex_color_use_as_albedo = true
+					if role != "River_Water":
+						shared.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+						shared.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+					shared.roughness = maxf(shared.roughness,0.78) if role != "River_Water" else 0.28
+					_materials[role] = shared
 			mesh.surface_set_material(surface,_materials[role])
 		result[lod] = mesh
 	var size: Vector3 = result.near.get_aabb().size

@@ -32,7 +32,7 @@ def encode(encoder, rows):
 
 
 class Networks:
-    def __init__(self, bundle=DEFAULT_BUNDLE):
+    def __init__(self, bundle=DEFAULT_BUNDLE, window=None):
         torch.set_num_threads(1)
         meta = json.loads((bundle / 'identity.json').read_text())
         self.encoder = practice.StructuredEncoder()
@@ -41,8 +41,11 @@ class Networks:
         self.scale = np.array(meta['scale'])
         saved = torch.load(bundle / 'identity.pt', map_location='cpu', weights_only=True)
         self.classes = saved['classes']
-        self.window = saved['max_steps']
-        self.identity = experiment.TransferClassifier(saved['input_dim'], len(self.classes), self.window, saved['sc2_dim'])
+        max_steps = int(saved['max_steps'])
+        self.window = max_steps if window is None else int(window)
+        if not 1 <= self.window <= max_steps:
+            raise ValueError(f'Window {self.window} outside 1..{max_steps}')
+        self.identity = experiment.TransferClassifier(saved['input_dim'], len(self.classes), max_steps, saved['sc2_dim'])
         self.identity.load_state_dict(saved['state_dict'])
         self.identity.eval()
         self.policy = None
@@ -75,7 +78,7 @@ class Networks:
             return {'error': 'Decision predictor checkpoint unavailable'}
         if identity not in self.commanders:
             return {'error': 'Identity is outside predictor classes'}
-        steps = self.policy.position_embedding.shape[1]
+        steps = min(self.window, self.policy.position_embedding.shape[1])
         rows = [safe_sample(r) for r in history[-(steps - 1):]] + [safe_sample(current, orders=False)]
         full, mask = encode(self.policy_encoder, rows)
         observed, _ = encode(self.policy_encoder, [{**r, 'orders': []} for r in rows])
@@ -102,9 +105,9 @@ def atomic_json(path, value):
     os.replace(temporary, path)
 
 
-def serve(directory, bundle):
+def serve(directory, bundle, window=None):
     try:
-        networks = Networks(bundle)
+        networks = Networks(bundle, window)
         atomic_json(directory / 'ready.json', {'window': networks.window, 'predictor': networks.policy is not None})
     except Exception as exc:
         atomic_json(directory / 'ready.json', {'error': str(exc)})
@@ -132,5 +135,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--bundle', type=Path, default=DEFAULT_BUNDLE)
+    parser.add_argument('--window', type=int, default=None)
     args = parser.parse_args()
-    serve(args.directory, args.bundle)
+    serve(args.directory, args.bundle, args.window)

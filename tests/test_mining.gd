@@ -71,8 +71,10 @@ func _rules() -> void:
 	var site: Dictionary = mining.free_deposit("gold",Production.OUTPOST,200.0)
 	if not site.is_empty():
 		economy.gold = 1000.0
-		var on_site: String = production.place("gold_mine",site.position+Vector2(12,8),economy,mining)
-		check(on_site != "" and production.buildings[on_site].position == site.position and site.owner == "blue","A Gold Mine placed beside a free deposit stands on it and claims it")
+		check(production.placement_error("gold_mine",site.position,mining) == "Keep the ore deposit clear","Gold Mine cannot cover its deposit")
+		var adjacent: Vector2 = site.position+Vector2(12,8)
+		var on_site: String = production.place("gold_mine",adjacent,economy,mining)
+		check(on_site != "" and production.buildings[on_site].position == adjacent and site.owner == "blue","Gold Mine keeps its adjacent placement and claims the deposit")
 	var far := Production.OUTPOST+Vector2(-150,-50)
 	check(production.placement_error("gold_mine",far) == "" and production.placement_error("gold_mine",Production.OUTPOST+Vector2(100,0)) == "","No deposit is needed nearby to place one")
 

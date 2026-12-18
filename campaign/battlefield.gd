@@ -145,7 +145,7 @@ func _vehicle_obstacle_at(key: Vector2i) -> bool:
 	return _trench_at(key) or _pipe_at(key)
 
 # True when the leg enters an unbridged trench or unroaded pipe piece. The piece it starts on does not count, so a vehicle can drive out.
-func _vehicle_obstacle_blocks(start: Vector2, end: Vector2) -> bool:
+func vehicle_obstacle_blocks(start: Vector2, end: Vector2) -> bool:
 	var own := fine_key(start)
 	var last := own
 	var steps := maxi(1,ceili(start.distance_to(end)/(FINE*0.25)))
@@ -606,7 +606,7 @@ func _detour_walls(start: Vector2, path: PackedVector2Array, vehicle: bool) -> P
 		if i < path.size()-1 and (wall_at(point) or rock_at(point) or (obstacles and _vehicle_obstacle_at(fine_key(point)))):
 			continue # A coarse cell centre can fall on a wall, trench or pipe piece; route past it instead.
 		var escaping := vehicle and not passable(from,"technical") and point.is_equal_approx(_nearest_passable(from,"technical"))
-		if _travel_clear(from,point,vehicle) or (escaping and clear_segment(from,point) and _rocks_clear(from,point) and not _vehicle_obstacle_blocks(from,point)):
+		if _travel_clear(from,point,vehicle) or (escaping and clear_segment(from,point) and _rocks_clear(from,point) and not vehicle_obstacle_blocks(from,point)):
 			result.append(point)
 		else:
 			var detour := _narrow_detour(from,point,vehicle)
@@ -750,7 +750,7 @@ func _fine_route(a: Vector2, b: Vector2, vehicle: bool) -> PackedVector2Array:
 
 # The pipe or trench test first: it is the one that fails across a pipe (hub trucks, ~70 tests a route).
 func _taut_clear(a: Vector2, b: Vector2, vehicle: bool, obstacles: bool) -> bool:
-	return (not obstacles or not _vehicle_obstacle_blocks(a,b)) and clear_segment(a,b) and _rocks_clear(a,b) and (not vehicle or road_drivable(a,b))
+	return (not obstacles or not vehicle_obstacle_blocks(a,b)) and clear_segment(a,b) and _rocks_clear(a,b) and (not vehicle or road_drivable(a,b))
 
 # A conservative footprint raster can cover the cell containing an otherwise
 # legal exact endpoint. Connect it to a nearby free centre instead of rejecting
@@ -831,7 +831,7 @@ static func _cell_touches_polygon(rect: Rect2, polygon: Array) -> bool:
 
 func _travel_clear(start: Vector2, end: Vector2, vehicle: bool) -> bool:
 	return _rocks_clear(start,end) and clear_segment(start, end) and _terrain_clear(start, end, vehicle) and (not vehicle or not _has_crossings() or road_drivable(start, end)) \
-		and (not vehicle or not _vehicle_obstacle_blocks(start, end))
+		and (not vehicle or not vehicle_obstacle_blocks(start, end))
 
 
 # Hills and, for vehicles, rivers and mountains only (no engineer works).

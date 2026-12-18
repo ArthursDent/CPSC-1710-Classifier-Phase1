@@ -46,7 +46,8 @@ func _run() -> void:
 		f._fire(f._enemies[enemy],target,"red",1.0)
 		f._fire_area(f._enemies[enemy],target.position)
 	var felt: Array = f.rounds.filter(func(r): return r.target == target.id and r.suppress > 0.0)
-	check(not felt.is_empty() and felt.all(func(r): return is_equal_approx(r.suppress_rate,0.7)),"Settled woods cover applies to every round")
+	var settled_rate := 1.0-Combat.cover_strength(target,"Woods",f._enemies[enemy].position) # Woods from the front gets the frontal bonus (Concept 3).
+	check(not felt.is_empty() and felt.all(func(r): return is_equal_approx(r.suppress_rate,settled_rate)),"Settled woods cover applies to every round: %s" % [felt.map(func(r): return r.suppress_rate)])
 	f.rounds.clear()
 	f._enemies.clear()
 

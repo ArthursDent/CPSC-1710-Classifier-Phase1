@@ -98,11 +98,11 @@ func flank_case() -> void:
 	var forces = game.forces
 	var ids: Array = forces._units.keys()
 	check(ids.size() == 4 and forces._enemies.size() == 4,"flank: four squads a side")
-	check(game.formation_level() == 3 and game.formation == "right_flank","flank: Level 3 formations unlocked, Right Flank chosen")
+	check(game.formation_level() == 3 and not game.available_formations().has("right_flank"),"flank: player directs the maneuver at Level 3")
 	game.selected_group.assign(ids)
 	game.selected_id = ids[0]
 	check(game.order_to_point(playtest.at(-200,0),Vector2.RIGHT),"flank: the group takes the order")
-	check(ids.any(func(id): return forces._units[id].get("commander",{}).get("script","") == "right_flank"),"flank: the Right Flank script runs")
+	check(not ids.any(func(id): return forces._units[id].get("commander",{}).get("script","") == "right_flank"),"flank: no automatic split")
 	playtest.free()
 	await process_frame
 

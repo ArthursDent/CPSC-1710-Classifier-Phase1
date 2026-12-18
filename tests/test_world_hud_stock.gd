@@ -25,11 +25,13 @@ func _run() -> void:
 	var production = view.production
 	var forces = game.forces
 
-	# Named stockpile squares.
+	# Stockpile names live in hover tooltips.
 	var names: Array = []
 	for key in ["steel","chips","munitions","drones"]:
-		names.append(game.stock_labels[key].get_parent().get_node("Name").text)
-	check(names == ["Steel","Chips","Munitions","UAV stock"],"Stock squares are named: %s" % [names])
+		var cell: Control = game.stock_labels[key].get_parent()
+		names.append(cell.tooltip_text)
+		check(not cell.has_node("Name") and cell.get_children().any(func(child): return child is TextureRect),"Stock square shows an icon and count")
+	check(names == ["Steel","Semiconductor Chips","Advanced Munitions","UAVs in stock (all six size/role stocks)"],"Hover identifies the stock squares: %s" % [names])
 	game.economy.stockpiles.uas_small_isr = 3
 	game.economy.stockpiles.uas_large_attack = 2
 	game._refresh()
@@ -122,8 +124,8 @@ func _run() -> void:
 	# Basic ammo StockPanel labels and seeded starting quantities.
 	var ammo_names: Array = []
 	for key in ["ammo_bullets","ammo_shells","ammo_rockets"]:
-		ammo_names.append(game.stock_labels[key].get_parent().get_node("Name").text)
-	check(ammo_names == ["Bullets","Shells","Rockets"],"Basic ammo stock squares are named: %s" % [ammo_names])
+		ammo_names.append(game.stock_labels[key].get_parent().tooltip_text.split(" (")[0])
+	check(ammo_names == ["Bullets","Shells","Rockets"],"Basic ammo icons identify themselves on hover: %s" % [ammo_names])
 	game._refresh()
 	check(game.stock_labels.ammo_bullets.text == "9000" and game.stock_labels.ammo_shells.text == "300" and game.stock_labels.ammo_rockets.text == "1200",
 		"Basic ammo stock squares show seeded starting ammo: %s / %s / %s" % [game.stock_labels.ammo_bullets.text,game.stock_labels.ammo_shells.text,game.stock_labels.ammo_rockets.text])
@@ -154,7 +156,27 @@ func _run() -> void:
 	check(not game.diplomacy.agreements.get("basic_ammo",false),"Basic ammo supplier starts unmet")
 	view.diplomacy_controls.basic_ammo.button.pressed.emit()
 	check(game.diplomacy.agreements.get("basic_ammo",false),"Pressing Meet opens basic_ammo agreement")
+	var truck: String = forces.add_product("cargo_truck",squad.position+Vector2(12,0))
+	view.selected = ""
+	game.select_unit(truck)
+	game._sync_units(0.0)
+	view.refresh()
+	var truck_symbol: Label3D = game.unit_nodes[truck].symbol
+	check(truck_symbol.text == "" and truck_symbol.has_node("CargoTruckIcon"),"Cargo truck map marker uses its truck icon")
+	check(view.portrait.visible and view.portrait.tooltip_text.begins_with("Cargo Truck"),"Cargo truck portrait retains its name on hover")
+	game.selected_group.assign([truck,squad.id])
+	view.refresh()
+	var formation_picker = view.selection_roster
+	check(formation_picker.visible and formation_picker.expand.icon.get_size() == Vector2(24,18)
+		and formation_picker.formation_name.text == "Line","Formation picker displays a dot grid above the name")
+	if "playtest-render" in OS.get_cmdline_user_args():
+		game.set_fog(false)
+		game.altitude = 2750.0
+		game._update_camera()
+		for i in 8: await process_frame
+		await RenderingServer.frame_post_draw
+		check(root.get_texture().get_image().save_png("res://outputs/playtest-20261217/hud.png") == OK,"Rendered playtest HUD")
 
 	if failures == 0:
-		print("PASS: named stock squares, Embassy after construction, UAV Factory stock cards, Bulldozer cycle, hover card")
+		print("PASS: stock icons, Embassy, UAV Factory stock, Bulldozer cycle, hover card, truck icon and formation picker")
 	quit(failures)

@@ -26,7 +26,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	var roster = game.production_view.selection_roster
-	check(roster.visible and roster.formation_buttons.size() == 11 and roster.formation_buttons.wedge.disabled and roster.formation_buttons.armor_front.disabled and roster.formation_buttons.early_balanced.disabled and not roster.formation_buttons.column.disabled,"Selected-group HUD lists eleven formations; the three Level 1 shapes start locked")
+	check(roster.visible and roster.formation_buttons.size() == 9 and roster.formation_buttons.wedge.disabled and roster.formation_buttons.armor_front.disabled and roster.formation_buttons.early_balanced.disabled and not roster.formation_buttons.column.disabled,"Selected-group HUD lists nine formations; the three Level 1 shapes start locked")
 	check(roster.formation_buttons["line"].button_pressed and game.formation == "line","Line is the default")
 	roster.formation_buttons["column"].pressed.emit()
 	check(game.formation == "column","Column button sets the formation")

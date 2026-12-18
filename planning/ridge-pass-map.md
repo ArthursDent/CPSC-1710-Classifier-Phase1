@@ -1,5 +1,35 @@
 # Single-player map: Ridge Pass
 
+## Central approaches, revision 5
+
+The main road is the shortest route to the central objective and stays visible from the capture area. A mirrored 19 m fold runs along the north shoulder. It screens the route beside the scalloped woodland edge and tapers before the objective. The southern bypass has a graded exit to the capture area. The terrain grid gave both sides the same results in the route comparison.
+
+In a controlled movement trial, one unit followed fixed waypoints to within 60 m of the objective. The defender was a stationary Technical with a 300 m weapon range and 375 m sight. The moving unit held fire to isolate route timing. These times are for the final approach from the same starting point, 465 m west or east of the objective.
+
+| Route | Infantry clear travel | Infantry first contact | Technical clear travel | Technical first contact | Technical HP lost on arrival |
+|---|---:|---:|---:|---:|---:|
+| Central | 31.2 s | 7.0 s | 13.9 s | 3.1 s | 43% |
+| Northern fold | 66.8 s | 45.4 s | 31.4 s | 21.8 s | 55% |
+| Southern bypass | 90.6 s | 66.2 s | 64.5 s | 53.6 s | 43% |
+
+All unopposed units arrived, as did all six Technicals facing the defender. The defender destroyed each lone infantry unit before it reached the objective. The alternatives delay detection and change where the unit emerges. This fixture leaves the final approach exposed and measures movement under fire without support. Test coordinated group movement separately.
+
+### Group playtest
+
+Ran 80 headless simulations with live workbook values, eight seeds and both mirrored approaches. Three infantry squads followed manual waypoints, then used Attack Move on the final leg. Two infantry squads and one Technical held the objective. Supported runs added one infantry squad and one Technical on the central lane. They got an eight-second head start once the assault reached the selected waypoint. The standard launch used the last waypoint before the objective. The early launch used the covered waypoint before the fold's exit. Stopped once two assault squads were within 60 m of the objective or the trial reached 125 seconds.
+
+| Approach | First assault contact | Arrival | Assault HP remaining | HP within 60 m on arrival |
+|---|---:|---:|---:|---:|
+| Direct, unsupported | 14.2 s | 71.0 s | 75.2% | 442 |
+| North, unsupported | 48.6 s | 105.2 s | 87.9% | 523 |
+| Direct, supported | 14.2 s | 65.9 s | 92.8% | 541 |
+| North, supported | 49.0 s | 98.1 s | 99.1% | 598 |
+| North, support launched behind the fold | 57.1 s | 97.7 s | 98.5% | 594 |
+
+All 80 groups arrived without rejected orders. In paired comparisons, the north approach took longer in all 32 standard cases. It preserved more assault HP in 14 of 16 unsupported pairs and 16 of 16 supported pairs. Starting support behind the fold delayed detection of the assault group by another 8.1 s. The difference in arrival time and HP was small. HP remaining counts all three assault squads. HP within 60 m counts only squads at the objective when the trial stops. The scenario measures arrival under fixed opposition, without capture scoring or commander route selection. Supported versus unsupported includes the advantage of two extra units.
+
+[Trial data and replay scripts](../outputs/ridge-pass-groups/)
+
 ## User brief — 2026-12-12
 
 A new map with a layout similar to Fronts: an economic hub in the rear, an

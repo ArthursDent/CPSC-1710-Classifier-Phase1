@@ -225,6 +225,8 @@ func _ready() -> void:
 	subsidize_button.pressed.connect(subsidize_birthrate)
 	info.add_child(subsidize_button)
 	find_trucks_button.name = "FindCargoTrucks"
+	find_trucks_button.icon = Icons.icon("cargo_truck")
+	find_trucks_button.add_theme_constant_override("icon_max_width",24)
 	find_trucks_button.focus_mode = Control.FOCUS_NONE
 	find_trucks_button.add_theme_font_size_override("font_size",12)
 	find_trucks_button.visible = false
@@ -589,7 +591,7 @@ func begin_placing(kind: String) -> void:
 			world.notify("Select a Bulldozer to build roads")
 			return
 		if kind != "road" and not world.forces.builds_works(_lead()):
-			world.notify("Select Engineer Infantry, an Engineer Technical or a Bulldozer to build works")
+			world.notify("Select Engineers, an Engineer Technical or a Bulldozer to build works")
 			return
 		var work: Dictionary = Data.WORKS[kind]
 		placing = kind
@@ -2766,7 +2768,8 @@ func _sync_portrait(active_mode: String) -> void:
 	if not portrait.visible: return
 	var key: String = subject.kind if building else preload("res://world/selection_roster.gd").icon_key(subject)
 	portrait.texture = Icons.cutout(Icons.icon(key))
-	portrait.tooltip_text = title.text+"\n"+detail.text+"\nHealth %d / %d" % [subject.hp,subject.max_hp]
+	var caption := "Cargo Truck (%s)" % subject.id if active_mode == "cargo_truck" else title.text
+	portrait.tooltip_text = caption+"\n"+detail.text+"\nHealth %d / %d" % [subject.hp,subject.max_hp]
 	condition.value = 100.0*float(subject.hp)/maxf(float(subject.max_hp),1.0)
 	condition.modulate = Color("#65db9a") if condition.value > 50 else (Color("#edbd50") if condition.value > 25 else Color("#ff7261"))
 
@@ -3196,7 +3199,7 @@ func _update_ammo_actions() -> void:
 			btn.text = "Build Ammo Cache (%dg)" % roundi(cost)
 			btn.disabled = req != "" or world.economy.gold < cost
 			btn.modulate = SELECT if placing == "ammo_cache" else Color.WHITE
-			btn.tooltip_text = req if req != "" else ("Needs %dg" % ceili(cost) if world.economy.gold < cost else "Place an Ammo Cache (%dg, %ds) anywhere; the unit walks over and builds it." % [roundi(cost),roundi(Data.BUILDINGS.get("ammo_cache",{}).get("seconds",30.0))])
+			btn.tooltip_text = req if req != "" else ("Needs %dg" % ceili(cost) if world.economy.gold < cost else "Place an Ammo Cache (%dg, %ds) anywhere. The unit walks over and builds it." % [roundi(cost),roundi(Data.BUILDINGS.ammo_cache.seconds)])
 	if drone_buttons.has("auto_resupply"):
 		var btn: Button = drone_buttons["auto_resupply"]
 		btn.visible = has_ammo
@@ -3245,7 +3248,7 @@ func set_build_category(category: String) -> void:
 const BUILD_CAPTIONS := {"training_complex":"Training\nComplex","basic_munitions_facility":"Basic\nMunitions",
 	"rare_earth_mine":"Rare Earth\nMine","helo_factory":"Helicopter\nFactory","construction_center":"Construction\nCenter"}
 
-const PRODUCT_CAPTIONS := {"apc":"APC","bradley":"Bradley","ew_vehicle":"EW Vehicle","anti_armor":"Anti-Armor\nTechnical","cargo_truck":"Cargo\nTruck",
+const PRODUCT_CAPTIONS := {"apc":"APC","bradley":"Bradley","ew_vehicle":"EW Vehicle","anti_armor":"Anti-Armor\nTechnical","cargo_truck":"",
 	"infantry_javelin":"Infantry\n+ Javelin","infantry_sa7":"Infantry\n+ SA-7","infantry_jammer":"Infantry\n+ Jammer","uas_team_medium":"Medium\nUAS Team","uas_team_large":"Long Range\nUAS Team"}
 
 func _build_recruitment() -> void:
@@ -4438,7 +4441,7 @@ func _cargo_toggle_haul() -> void:
 func _update_cargo_truck() -> void:
 	var lead := _lead()
 	_update_transport(lead)
-	title.text = "Cargo Truck  (%s)" % lead.id
+	title.text = ""
 	var freight: Dictionary = Rail.clean_freight(lead.get("freight",{}))
 	var cars: float = Rail.freight_boxcars(freight,true)
 	var cap: float = Rail.cargo_truck_boxcars()
@@ -4954,7 +4957,7 @@ func _update_building_staff_actions(building: Dictionary) -> void:
 	if find_trucks_button.visible:
 		var trucks := _site_trucks(String(building.get("home_site_id","")))
 		var working := trucks.filter(func(u): return u.get("haul",true)).size()
-		find_trucks_button.text = "Find Cargo Trucks · %d (%d hauling)" % [trucks.size(),working]
+		find_trucks_button.text = "%d (%d hauling)" % [trucks.size(),working]
 		find_trucks_button.disabled = trucks.is_empty()
 		find_trucks_button.tooltip_text = "Select this site's Cargo Trucks and look at them. A truck you order by hand stops hauling on its own until its Haul button is on again."
 	subsidize_button.visible = operational_now and building.kind == "construction_center"

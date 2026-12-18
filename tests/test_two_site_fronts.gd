@@ -165,7 +165,142 @@ func ridge_pass_case() -> void:
 	for unit: Dictionary in game.forces._enemies.values():
 		if unit.get("structure",false) and unit.kind == "construction_center": unit.hp = 0.0
 	check(game.fronts_result() == "victory","Destroying enemy Construction Center wins Ridge Pass")
+	ridge_pass_fold_case()
+	ridge_pass_hard_launch_case()
+	ridge_pass_commander_approach_case()
 	await close_game()
+
+func ridge_pass_hard_launch_case() -> void:
+	var forces: Forces = game.forces
+	game.capture_points.points[0].owner = ""
+	forces._units.clear()
+	forces._enemies.clear()
+	var home: Vector2 = game.commander.staging()
+	for i in 6:
+		forces.add_enemy_product("infantry",home+Vector2(15.0,24.0-8.0*i))
+	var brain = game.FrontsCommander.provider_for("infantry_rush","hard")
+	var seen: Dictionary = game.commander.observation("red")
+	seen.time = 200.0
+	var context := {"events":[]}
+	var actions := {"orders":[],"unavailable":[]}
+	var first: Dictionary = brain.decide(seen,actions,context)
+	var attacks: Array = first.orders.filter(func(o): return o.type == "attack_objective" and o.target == "capture:ridge_center")
+	check(seen.holds.size() == 1 and brain.posture.secure,"Hard treats Ridge Pass's intact start as secure with one outpost")
+	check(attacks.size() == 1 and brain.phase == "attacking","Hard can launch an ordinary wave toward Ridge Pass center")
+	if attacks.size() != 1: return
+	var accepted: Dictionary = game.commander.orders.execute(attacks[0],seen,forces,seen.time)
+	check(accepted.status == "accepted","Ridge Pass order book accepts Hard's opening attack (%s)" % accepted.reason)
+	var wave: Array = brain.wave.duplicate()
+	seen = game.commander.observation("red")
+	seen.time = 203.0
+	brain.decide(seen,actions,context)
+	check(brain.phase == "attacking" and brain.wave == wave and brain.counters.home_recalls == 0,
+		"Hard keeps its distant Ridge Pass attack after the next decision")
+
+func ridge_pass_commander_approach_case() -> void:
+	var forces: Forces = game.forces
+	game.capture_points.points[0].owner = ""
+	forces._units.clear()
+	forces._enemies.clear()
+	var ids := []
+	for y: float in [1735,1765]:
+		var id := forces.add_enemy_product("infantry",Map.point([1880,y]))
+		ids.append(id)
+		forces._enemies[id].sight = 95.0
+	var lone_screen := forces.add_product("infantry",Map.point([1670,1750]))
+	forces._update_observations()
+	game.commander.knowledge.update(forces,game.commander.time())
+	var weak: Dictionary = game.commander.observation("red")
+	check(lone_screen in weak.contacts,"The lone squad is visible when Hard chooses a route")
+	var direct := ridge_pass_attack(weak,ids)
+	check(direct.size() == 1 and direct[0].get("route") == "centre","A lone screening squad does not justify a covered detour")
+	for y: float in [1730,1770]:
+		forces.add_product("infantry",Map.point([1670,y]))
+	forces._update_observations()
+	game.commander.knowledge.update(forces,game.commander.time())
+	var seen: Dictionary = game.commander.observation("red")
+	var brain = game.FrontsCommander.provider_for("balanced","hard")
+	var units := {}
+	for unit: Dictionary in seen.own.units: units[unit.id] = unit
+	check(seen.contacts.size() >= 3,"The commander sees the defended central lane through normal observation")
+	var clear := seen.duplicate(true)
+	clear.contacts.clear()
+	check(brain._ridge_approach(ids,units,clear) == "centre","Unknown or remembered enemies do not justify a detour")
+	var mixed := units.duplicate(true)
+	mixed[ids[0]].kind = "technical"
+	check(brain._ridge_approach(ids,mixed,seen) == "centre","A mixed wave stays together on the direct approach")
+	var attacks := ridge_pass_attack(seen,ids)
+	check(attacks.size() == 1 and attacks[0].get("route") == "ridge_cover","A defended direct lane justifies the covered infantry approach")
+	if attacks.is_empty(): return
+	var order: Dictionary = attacks[0]
+	var accepted: Dictionary = game.commander.orders.execute(order,seen,forces,game.commander.time())
+	check(accepted.status == "accepted","The normal commander order book accepts the route (%s)" % accepted.reason)
+	if accepted.status != "accepted": return
+	for id: String in ids:
+		var unit: Dictionary = forces._enemies[id]
+		check(unit.attack_move and unit.route.size() > 1 and unit.route[0].y < Map.point([1415,1600]).y
+			and unit.destination == Map.point([1415,1750]),"The accepted order walks north before attacking the real objective")
+	var before: float = forces._enemies[ids[0]].position.y
+	for i in 20: forces.step(0.05)
+	check(forces._enemies[ids[0]].position.y < before,"The first infantry formation moves toward the fold")
+
+func ridge_pass_attack(seen: Dictionary, ids: Array) -> Array:
+	# Retarget a wave whose previous objective is gone, through the normal provider.
+	var brain = game.FrontsCommander.provider_for("balanced","hard")
+	brain.phase = "attacking"
+	brain.wave.assign(ids)
+	brain._wave_target = "outpost:former"
+	brain._wave_strength = 600.0
+	var decision: Dictionary = brain.decide(seen,{"orders":[],"unavailable":[]},{"events":[]})
+	return decision.orders.filter(func(o): return o.type == "attack_objective" and o.target == "capture:ridge_center")
+
+func ridge_pass_fold_case() -> void:
+	var forces: Forces = game.forces
+	forces._units.clear()
+	forces._enemies.clear()
+	forces._neutrals.clear()
+	var sheltered := Vector2(975,690)
+	var opponent := Vector2(1005,690)
+	var exposed := Vector2(975,715)
+	var blue := forces.add_product("infantry",sheltered)
+	var red := forces.add_enemy_product("infantry",opponent)
+	check(blue != "" and red != "","Both open positions in the Ridge Pass hills arena are deployable")
+	if blue == "" or red == "": return
+	var squad: Dictionary = forces._units[blue]
+	var enemy: Dictionary = forces._enemies[red]
+	# Isolate terrain from workbook changes to infantry sensor and weapon range.
+	for unit: Dictionary in [squad,enemy]:
+		unit.sight = 65.0
+		unit.fire_range = 50.0
+	game.focus = World.to_metres(sheltered.lerp(opponent,0.5))
+	game.altitude = 300.0
+	game._update_camera()
+	check(Map.terrain_at(sheltered) == "Open" and Map.terrain_at(opponent) == "Open"
+		and Map.terrain_at(exposed) == "Open","The two lanes have open endpoints")
+	check(is_equal_approx(game.height_at(World.to_metres(sheltered)),Map.height_at(World.to_metres(sheltered))),
+		"Ridge Pass world and sight ray use the same terrain height")
+	check(not forces.field.clear_sight(sheltered,opponent) and not forces.field.clear_sight(opponent,sheltered),
+		"The intervening fold blocks sight in both directions")
+	forces._update_observations()
+	game._sync_units(0.0)
+	check(not forces._visible.has(red) and not forces.red_sees(squad) and not game.enemy_nodes[red].group.visible,
+		"Both sides lack contact and the opposing model stays hidden behind the fold")
+	check(not forces._can_engage(squad,enemy,forces.direct_reach(squad))
+		and not forces._can_engage(enemy,squad,forces.direct_reach(enemy)),
+		"Neither squad can fire through the fold")
+	game.select_unit(blue)
+	check(game.order_to_point(exposed),"The world accepts a move along the fold")
+	for i in 240:
+		forces.step(0.05)
+		if squad.destination == null: break
+	forces._update_observations()
+	game._sync_units(0.0)
+	check(squad.position.distance_to(exposed) < 1.5 and forces.field.clear_sight(squad.position,opponent)
+		and forces.field.clear_sight(opponent,squad.position),"The offset route reaches mutually visible open ground")
+	check(forces._visible.has(red) and forces.red_sees(squad) and game.enemy_nodes[red].group.visible,
+		"Exiting the fold restores contact and shows the opponent")
+	check(forces._can_engage(squad,enemy,forces.direct_reach(squad)) or int(squad.get("volleys",0)) > 0,
+		"Exiting the fold lets the player squad engage")
 
 func metres(a: Vector2, b: Vector2) -> float:
 	return a.distance_to(b)*World.METRES_PER_UNIT
@@ -294,6 +429,11 @@ func rear_base_case() -> void:
 	# The hub's Miner works the hub's deposit.
 	var deposit: Dictionary = game.mining.deposit_by_id("blue_hub:GOLD")
 	check(not deposit.is_empty() and deposit.owner == "blue","The hub has its own Blue gold deposit")
+	for side: String in ["blue","red"]:
+		var hub_deposit: Dictionary = game.mining.deposit_by_id(side+"_hub:GOLD")
+		var mine: Vector2 = Map.hub_anchor(side)+Vector2(50.0 if side == "blue" else -50.0,0.0)
+		check(not game.production_view.Production.footprint_rect("gold_mine",mine).has_point(hub_deposit.position),
+			"The starting %s Gold Mine leaves its deposit clear" % side)
 	var full := Mining.remaining(deposit)
 	for i in 1800:
 		game._physics_process(0.05)

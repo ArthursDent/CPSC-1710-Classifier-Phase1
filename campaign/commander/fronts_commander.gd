@@ -181,7 +181,7 @@ func staging(side := "red") -> Vector2:
 	var hub := Map.hub_anchor(side)
 	var held := (ORDER if side == "red" else BLUE_ORDER).filter(func(s): return all.has(s) and all[s].owner == side)
 	if held.is_empty(): return hub
-	if start_preset == "combined_arms" and all.get(side+"_north",{}).get("owner","") == side:
+	if start_preset in ["combined_arms","air_armor_clash"] and all.get(side+"_north",{}).get("owner","") == side:
 		return Map.point([940.0 if side == "blue" else 1890.0,0.0])
 	var aim: Vector2 = all[list[0]].position if not list.is_empty() else hub
 	held.sort_custom(func(a,b): return all[a].position.distance_to(aim) < all[b].position.distance_to(aim))
@@ -209,6 +209,7 @@ func _observe(part: String, view: Dictionary, side: String, faction_knowledge = 
 # Outposts, waypoints, breaches and defensive sites: read after the units and economy parts.
 func _observe_fronts(view: Dictionary, side: String) -> void:
 	var all := outposts()
+	view["win_rule"] = "construction_center" if Map.ridge_pass else "outposts"
 	if Map.ridge_pass:
 		view.objectives = []
 		for point: Dictionary in game.capture_points.points:
@@ -344,7 +345,7 @@ func _decide(trigger: String) -> void:
 	super(trigger)
 
 func _configure_combined_arms(scripted) -> void:
-	if start_preset != "combined_arms" or not (scripted is Scripted): return
+	if start_preset not in ["combined_arms","air_armor_clash"] or not (scripted is Scripted): return
 	scripted.personality["push_after"] = 0.0
 	scripted.personality["hold_works"] = false
 

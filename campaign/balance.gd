@@ -26,7 +26,7 @@ const PATH := "res://balance/RTS Buildout.xlsx"
 const UNIT_TITLES := {
 	"mobileradar":"mobile_radar",
 	"sniperteam":"sniper_team",
-	"infantry":"infantry", "commander":"commander", "droneinfantry":"drone_infantry", "engineerinfantry":"engineer",
+	"infantry":"infantry", "commander":"commander", "droneinfantry":"drone_infantry", "engineerinfantry":"engineer", "engineers":"engineer",
 	"technical":"technical", "technicalvehicle":"technical", "unarmoredtechnical":"technical",
 	"engineertechnical":"engineer_technical", "engineertechnicalvehicle":"engineer_technical",
 	"antiarmortechnical":"anti_armor", "antiarmortechnicals":"anti_armor",
@@ -178,6 +178,8 @@ const SETTING_LABELS := {
 	"movinginfantrysuppressionmultiplier":"moving_suppression_mult", "flankcrossfiresuppressionmultiplier":"flank_suppression_mult",
 	"boundingadvancelegm":"bound_advance_m", "boundingadvancemaxlegtimes":"bound_leg_max_seconds", "unitspacingm":"unit_spacing_m",
 	"boundingadvancefinalcoverm":"bound_final_cover_m",
+	"frontalcovermultiplier":"frontal_cover_mult", "pinnedturnscale":"pinned_turn_scale", "boundingadvanceassaultshare":"bound_assault_share",
+	"firesuperioritywaits":"superiority_wait_s", "aiflanksharevsdefender":"ai_flank_defender_share",
 }
 const WORK_NAMES := {"wall":"wall", "walls":"wall", "bunker":"bunker", "bunkers":"bunker", "duginbunker":"bunker",
 	"duginbunkers":"bunker", "minefield":"minefield", "minefields":"minefield"}
@@ -321,7 +323,8 @@ static func _read_diplomacy(tab: String, rows: Dictionary) -> void:
 
 # ---------------------------------------------------------------- parsing helpers
 
-static var _number_pattern := RegEx.create_from_string("\\d*\\.?\\d+")
+# Optional exponent: Excel saves small values as "8.3333333333333329E-2" (120 mm rate, 2026-12-15).
+static var _number_pattern := RegEx.create_from_string("\\d*\\.?\\d+(?:[eE][-+]?\\d+)?")
 
 # First number in the text ("60s" -> 60, ".15 per second" -> 0.15, "1,200" -> 1200), or null.
 static func number(text: String) -> Variant:

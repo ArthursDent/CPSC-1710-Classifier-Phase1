@@ -55,7 +55,10 @@ func start_ai_flank(ids: Array, target_id: String, side: String, faction: String
 	if not (red_sees(target) if faction == "red" else _visible.has(target_id)): return "Flank target is no longer visible"
 	var members: Array = ids.map(func(id): return roster[id])
 	var roles: Array = members.map(func(unit): return Formations.role_of(unit))
-	var halves: Array = Formations.flank_halves(roles)
+	# A defender is stopped, or still walking to its cover (seek_cover), and not attack-moving.
+	# Groups under 5 (e.g. a flank restarted by survivors) keep the quarter: 2 of 4 lost woods seed 6 (trace 2026-12-15).
+	var defending: bool = ids.size() >= 5 and (target.destination == null or target.get("seeking_cover",false)) and not target.get("attack_move",false)
+	var halves: Array = Formations.flank_halves(roles,Combat.AI_FLANK_DEFENDER_SHARE if defending else Formations.FLANK_SHARE)
 	if halves.count(true) == 0: return "Flank group has no eligible flankers"
 	var flankers: Array[String] = []
 	for i in ids.size():
@@ -458,10 +461,6 @@ func start_bounding_advance(ids: Array, point: Vector2, side := controlled_side)
 		bound_drills.append(drill)
 	return ""
 
-# Fire and maneuver rules from the Ridge Pass trials (approved 2026-12-14).
-# shortcut: these two are code constants, not balance-workbook rows; move them to the workbook when tuning starts.
-const BOUND_ASSAULT_SHARE := 0.25 # Inside this share of a squad's reach (Combat.FULL_ACCURACY_RANGE) a bound ends and all fire.
-const SUPERIORITY_WAIT_S := 8.0 # Longest a half, or a flanking element, waits for fire superiority before going anyway.
 
 # Armed, visible ground enemies within 1.2x the reach of any member: the ones a bound or a flank must beat first.
 func _armed_threats(side: String, members: Array) -> Array:
@@ -475,16 +474,24 @@ func _armed_threats(side: String, members: Array) -> Array:
 			out.append(enemy)
 	return out
 
-# Fire superiority: none of `movers` is pinned, and our fire has landed so that the threats are on average at least as
-# suppressed (as a share of their cap) as the movers. With no armed threat there is nothing to win first.
-func fire_superiority(movers: Array, threats: Array) -> bool:
+# Compare actual weighted fire in both halves of the rolling suppression window.
+# A single volley or a marginal difference in suppression cannot release a drill.
+func _recent_fire(group: Array) -> Vector2:
+	var totals := Vector2.ZERO
+	for unit: Dictionary in group:
+		for event: Array in unit.get("outgoing_fire",[]):
+			var age := combat_clock-float(event[0])
+			if age < 0.0 or age > Combat.EFFECTIVE_WINDOW: continue
+			totals[int(age < Combat.EFFECTIVE_WINDOW*0.5)] += float(event[1])
+	return totals
+
+func fire_superiority(movers: Array, threats: Array, support: Array = []) -> bool:
 	if movers.any(func(u): return Combat.is_pinned(u)): return false
 	if threats.is_empty(): return true
-	var theirs := 0.0
-	for enemy: Dictionary in threats: theirs += Combat.suppression_ratio(enemy)/threats.size()
-	var ours := 0.0
-	for unit: Dictionary in movers: ours += Combat.suppression_ratio(unit)/maxf(1.0,movers.size())
-	return theirs > 0.0 and theirs >= ours
+	if threats.all(func(u): return Combat.is_pinned(u)): return true
+	var ours := _recent_fire(support if not support.is_empty() else movers)
+	var theirs := _recent_fire(threats)*maxf(1.0,Combat.MOMENTUM_RATIO)
+	return ours.x > 0 and ours.y > 0 and ours.x >= theirs.x and ours.y >= theirs.y
 
 func _finish_bound_drill(drill: Dictionary, roster: Dictionary, members: Array, blocked := false, result := "arrived") -> void:
 	if blocked and drill.side == controlled_side:
@@ -578,7 +585,7 @@ func _step_bound_drill(drill: Dictionary, elapsed: float) -> bool:
 	var foe := _retro_pursuer(drill,members)
 	var threats := _armed_threats(drill.side,members)
 	# At assault range (full accuracy) alternating only halves the fire: everyone stops and fights from where it stands.
-	if threats.any(func(e): return members.any(func(id): return roster[id].position.distance_to(e.position) <= direct_reach(roster[id])*BOUND_ASSAULT_SHARE)):
+	if threats.any(func(e): return members.any(func(id): return roster[id].position.distance_to(e.position) <= direct_reach(roster[id])*Combat.BOUND_ASSAULT_SHARE)):
 		for id: String in members:
 			roster[id].destination = null
 			roster[id].route = PackedVector2Array()
@@ -623,13 +630,19 @@ func _step_bound_drill(drill: Dictionary, elapsed: float) -> bool:
 			drill.overwatch_left = float(drill.overwatch_left)-elapsed
 			_bound_overwatch(drill,members,foe)
 			if float(drill.overwatch_left) > 0.0: return true
-	# Win the firefight before the next half moves: everyone holds and fires until the half that would go is not
-	# pinned and the enemy is at least as suppressed, or SUPERIORITY_WAIT_S passes (then it goes anyway).
+	# A timeout releases a contested leg, never a pinned half.
 	var next_movers: Array = (drill.halves[0] if drill.get("solo",false) else drill.halves[1-int(drill.mover)]).map(func(id): return roster[id])
-	if not fire_superiority(next_movers,threats) and float(drill.get("superiority_wait",0.0)) < SUPERIORITY_WAIT_S:
-		drill["superiority_wait"] = float(drill.get("superiority_wait",0.0))+elapsed
-		_bound_overwatch(drill,members,foe)
-		return true
+	var support := members.map(func(id): return roster[id])
+	if not fire_superiority(next_movers,threats,support):
+		if float(drill.get("superiority_wait",0.0)) >= Combat.SUPERIORITY_WAIT_S:
+			if next_movers.any(func(u): return Combat.is_pinned(u)) or fire_superiority(threats,support):
+				_finish_bound_drill(drill,roster,members,false,"held")
+				if drill.side == controlled_side: bound_notice = "Bound halted under fire."
+				return false
+		else:
+			drill["superiority_wait"] = float(drill.get("superiority_wait",0.0))+elapsed
+			_bound_overwatch(drill,members,foe)
+			return true
 	drill["superiority_wait"] = 0.0
 	drill.leg += 1
 	drill["leg_time"] = 0.0
@@ -703,6 +716,8 @@ const FLANK_END := 1.05 # radians past the engaging line's bearing: a shallow ho
 # defender's fire. It moves in only from beyond FLANK_CLOSE of its range, to FLANK_HOLD of it.
 const FLANK_CLOSE := 0.95
 const FLANK_HOLD := 0.9
+const FLANK_REROUTE := 10.0 # A flank move is re-ordered once its foe has moved this far since the order.
+const FLANK_LOST_S := 6.0 # An AI flank whose live target nobody on its side has seen for this long ends (trace 2026-12-15).
 func _script_flank(host: Dictionary, record: Dictionary, side := "blue") -> void:
 	var plan: Dictionary = record.get("flank",{})
 	if plan.is_empty(): return
@@ -724,11 +739,18 @@ func _script_flank(host: Dictionary, record: Dictionary, side := "blue") -> void
 	if target_id != "" and float(opponents.get(target_id,{}).get("hp",0.0)) <= 0.0:
 		end_flank([host.id],side)
 		return
+	# A live target lost from sight ends the flank too: left active, the script holds the group idle (woods trace 2026-12-15).
+	if target_id != "" and foes.is_empty():
+		plan["unseen"] = float(plan.get("unseen",0.0))+SCRIPT_PERIOD
+		if plan.unseen >= FLANK_LOST_S: end_flank([host.id],side)
+		return
+	plan.erase("unseen")
 	if foes.is_empty(): return
 	var anchor: Vector2 = plan.point
 	var foe: Dictionary = foes[0]
 	for enemy: Dictionary in foes:
 		if enemy.position.distance_squared_to(anchor) < foe.position.distance_squared_to(anchor): foe = enemy
+	plan.point = foe.position # Follow the foe as it moves: a meeting enemy keeps advancing (trace 2026-12-14).
 	var armed := 0
 	var pinning := 0
 	for unit: Dictionary in engagers:
@@ -739,8 +761,12 @@ func _script_flank(host: Dictionary, record: Dictionary, side := "blue") -> void
 			if unit.position.distance_squared_to(enemy.position) < unit.position.distance_squared_to(mark.position): mark = enemy
 		var own := direct_reach(unit)
 		if unit.position.distance_to(mark.position) > own:
-			if unit.destination == null: _flank_move(unit,mark.position+(unit.position-mark.position).normalized()*own*0.85,side) # Close to firing range.
+			# Close to firing range; re-ordered only once the mark has moved, so routes that snap to passable ground stick.
+			var moved: bool = unit.has("flank_close") and Vector2(unit.flank_close).distance_to(mark.position) > FLANK_REROUTE
+			if (unit.destination == null or moved) and _flank_move(unit,mark.position+(unit.position-mark.position).normalized()*own*0.85,side):
+				unit["flank_close"] = mark.position
 			continue
+		unit.erase("flank_close")
 		if unit.destination != null and not unit.has("flank_cover"): _flank_stop(unit) # Stop to fire.
 		if not unit.has("flank_cover"): _flank_take_cover(unit,mark,side)
 		if _flank_focus(unit,mark,side): pinning += 1
@@ -750,12 +776,18 @@ func _script_flank(host: Dictionary, record: Dictionary, side := "blue") -> void
 			reach = maxf(reach,maxf(direct_reach(enemy),enemy.get("secondary",{}).get("range",0.0)))
 	var radius := reach*1.2+15.0
 	var waypoints: Dictionary = plan.waypoints
-	# The flankers go once the base of fire is winning (or after SUPERIORITY_WAIT_S of pinning fire).
+	# The flankers go once the base of fire is winning (or after Combat.SUPERIORITY_WAIT_S of pinning fire).
 	var winning := false
 	if not plan.go and pinning > 0:
 		plan["wait"] = float(plan.get("wait",0.0))+SCRIPT_PERIOD
 		var base: Array = engagers.filter(func(u): return not u.get("unarmed",false) and FIRE_RANGE.has(u.kind))
-		winning = fire_superiority(base,foes.filter(func(e): return e.position.distance_to(foe.position) < 150.0)) or float(plan.wait) >= SUPERIORITY_WAIT_S
+		var nearby := _armed_threats(side,base.map(func(u): return u.id))
+		winning = fire_superiority(base,nearby)
+		if not winning and float(plan.wait) >= Combat.SUPERIORITY_WAIT_S:
+			if base.any(func(u): return Combat.is_pinned(u)) or fire_superiority(nearby,base):
+				end_flank([host.id],side)
+				return
+			winning = true
 	if not plan.go and (winning or armed == 0 or plan.get("early",false)):
 		plan.go = true
 		var bearing: float = float(plan.get("approach_angle",(anchor-foe.position).angle()))
@@ -767,23 +799,28 @@ func _script_flank(host: Dictionary, record: Dictionary, side := "blue") -> void
 			var angle: float = from.angle()
 			var goal: float = bearing+turn*FLANK_END
 			# Starting farther out, first close straight in to just outside the enemy's reach, then circle there.
-			if from.length() > radius and _in_bounds(foe.position+Vector2.from_angle(angle)*radius): path.append(foe.position+Vector2.from_angle(angle)*radius)
+			# Waypoints are offsets from the foe, so the arc moves with it.
+			if from.length() > radius: path.append(Vector2.from_angle(angle)*radius)
 			while absf(wrapf(goal-angle,-PI,PI)) > FLANK_ARC_STEP:
 				angle += turn*FLANK_ARC_STEP
-				var point: Vector2 = foe.position+Vector2.from_angle(angle)*radius/cos(FLANK_ARC_STEP*0.5)
-				if _in_bounds(point): path.append(point)
+				path.append(Vector2.from_angle(angle)*radius/cos(FLANK_ARC_STEP*0.5))
 			waypoints[unit.id] = path
 	if not plan.go: return # The flankers wait until the engaging part is firing.
 	for unit: Dictionary in flankers:
 		var path: Array = waypoints.get(unit.id,[])
 		if not path.is_empty():
-			var arrived: bool = unit.destination == null or unit.position.distance_to(path[0]) < 14.0
-			if unit.has("flank_leg") and not arrived: continue
+			var leg: Vector2 = foe.position+path[0]
+			var arrived: bool = unit.destination == null or unit.position.distance_to(leg) < 14.0
+			if unit.has("flank_leg") and not arrived:
+				if Vector2(unit.flank_leg).distance_to(foe.position) > FLANK_REROUTE: # The foe moved: follow it.
+					if _flank_move(unit,leg,side): unit["flank_leg"] = foe.position
+					else: path.pop_front()
+				continue
 			if arrived and unit.has("flank_leg"): path.pop_front()
 			if path.is_empty(): unit.erase("flank_leg")
 			else:
-				unit["flank_leg"] = true
-				if not _flank_move(unit,path[0],side): path.pop_front()
+				unit["flank_leg"] = foe.position # Where the foe stood when this leg was ordered.
+				if not _flank_move(unit,foe.position+path[0],side): path.pop_front()
 				continue
 		unit.erase("flank_leg")
 		var focused: Dictionary = opponents.get(String(unit.get("focus","")),{})

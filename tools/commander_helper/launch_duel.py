@@ -34,6 +34,15 @@ def main():
     parser.add_argument("--budget", type=float, help="total local USD guard, split equally across both helpers")
     parser.add_argument("--prepare-only", action="store_true", help="verify helper identities and limits without starting the game or making model calls")
     parser.add_argument("--fronts", action="store_true", help="run on the Fronts map instead of the single-site duel map")
+    parser.add_argument("--template", choices=["fronts", "ridge_pass"], default="", help="map template (implies fronts duel mode)")
+    parser.add_argument("--use-backup-key", action="store_true", help="use OPENROUTER_API_KEY_BACKUP instead of OPENROUTER_API_KEY")
+    parser.add_argument("--capture-dir", default="", help="directory to save sim-synced JPG frames and summary.json")
+    parser.add_argument("--capture-interval", type=float, default=0.2, help="simulated seconds between captured frames")
+    parser.add_argument("--movie", default="", help="capture silky-smooth fixed-FPS AVI via Godot MovieWriter (disables per-frame JPG stall)")
+    parser.add_argument("--movie-fps", type=int, default=30, help="fixed FPS for --movie capture (default 30)")
+    parser.add_argument("--auto-quit", action="store_true", help="exit automatically when the match ends")
+    parser.add_argument("--speed", type=float, default=1.0, help="spectator simulation speed multiplier")
+    parser.add_argument("--resolution", default="", help="window resolution WxH (defaults to 1280x720 when capturing)")
     parser.add_argument("--record-match", action="store_true", help="record the single-site duel and its checkpoints")
     parser.add_argument("--start", default="", help="Fronts starting preset (e.g. combined_arms, start_4)")
     parser.add_argument("--brief", default="", help="custom mission brief passed to both model commanders on Fronts")
@@ -50,8 +59,16 @@ def main():
         parser.error("--real requires a positive finite --budget")
     if args.real and args.smoke_test:
         parser.error("Use --prepare-only for a free real-provider configuration check")
+    if args.template:
+        args.fronts = True
+    template = args.template or "fronts"
     if args.fronts and args.record_match:
         parser.error("--record-match is available for single-site duels")
+    if args.use_backup_key:
+        backup = os.environ.get("OPENROUTER_API_KEY_BACKUP", "").strip()
+        if not backup:
+            raise RuntimeError("OPENROUTER_API_KEY_BACKUP is not set")
+        os.environ["OPENROUTER_API_KEY"] = backup
     godot = find_godot()
     ports = {"blue": args.blue_port, "red": args.red_port}
     # Fail before launching anything if another helper owns either port.
@@ -124,23 +141,46 @@ def main():
             ("Local total budget guard $%.2f ($%.2f per side)." % (args.budget, args.budget / 2)) if args.real else "No model calls or charges."), flush=True)
         print("Space pauses; WASD / middle drag / wheel move the camera. Close the game to stop helpers.")
         command = [godot, "--path", str(ROOT)]
+        res = args.resolution or ("1280x720" if (args.capture_dir or args.movie) else "")
+        if res:
+            command += ["--windowed", "--resolution", res]
+        if args.movie:
+            movie_path = Path(args.movie).resolve()
+            movie_path.parent.mkdir(parents=True, exist_ok=True)
+            command += ["--write-movie", str(movie_path), "--fixed-fps", str(args.movie_fps)]
         game_log = run_dir / "duel-launcher.log"
         command += ["--log-file", str(game_log)]
         if args.smoke_test:
             command += ["--quit-after", "240"]
         command += ["--"]
         if args.fronts:
-            command += ["--two-site-map-dev", "--site=blue_north", "--template=fronts"]
+            command += ["--two-site-map-dev", "--site=blue_north", "--template=" + template]
             if args.start:
                 command += ["--start=" + args.start]
             if args.brief:
                 command += ["--brief=" + args.brief]
             if args.time_limit > 0:
                 command += ["--time-limit=%g" % args.time_limit]
+            if args.capture_dir:
+                cap_path = Path(args.capture_dir).resolve()
+                cap_path.mkdir(parents=True, exist_ok=True)
+                command += ["--capture-dir=" + str(cap_path), "--capture-interval=%g" % args.capture_interval]
+                if args.movie:
+                    command.append("--no-jpg-frames")
+            if args.auto_quit:
+                command.append("--auto-quit")
+            if args.speed != 1.0:
+                command += ["--speed=%g" % args.speed]
         command += ["--model-duel", "--blue-port=%d" % ports["blue"], "--red-port=%d" % ports["red"]]
         if args.record_match:
             command.append("--record-match")
         result = subprocess.call(command, cwd=ROOT)
+        if args.capture_dir and args.real:
+            cap_path = Path(args.capture_dir).resolve()
+            for side in ("blue", "red"):
+                ledger = run_dir / (side + "-budget.json")
+                if ledger.exists():
+                    shutil.copy2(ledger, cap_path / (side + "-budget.json"))
         if args.smoke_test and result == 0:
             text = game_log.read_text(encoding="utf-8")
             if "SCRIPT ERROR:" in text or "ERROR:" in text:

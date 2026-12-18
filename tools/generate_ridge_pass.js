@@ -6,7 +6,7 @@ const root = path.resolve(__dirname, '..');
 const read = name => JSON.parse(fs.readFileSync(path.join(root, 'shared', name), 'utf8'));
 const write = (name, value) => fs.writeFileSync(path.join(root, 'shared', name), JSON.stringify(value, null, 1) + '\n');
 const map = read('two_site_map.json');
-map.revision = 'ridge_pass_v4'; // V2 terrain markup: mirrored cover hills and reshaped woods.
+map.revision = 'ridge_pass_v5'; // Distinct central approaches on both sides.
 map.provenance = {
  generator: 'tools/generate_ridge_pass.js',
  design: 'planning/ridge-pass-map.md',
@@ -94,6 +94,12 @@ const southWest = [[300,1850],[300,2185],[545,2270],[650,2250]];
 const formerSouthWest = [southWest[0],southWest.at(-1)];
 const formerSouthGrades = [formerSouthWest,formerSouthWest.map(mirrorPoint)];
 const segments = line => line.slice(1).map((end,i) => [line[i],end]);
+// A continuous crest separates the northern infantry approach from the central lane.
+// It tapers toward the objective so the moving squad has to cross open ground at the end.
+const westFold = [[690,1560],[850,1550],[1040,1550],[1210,1525]];
+const westBypassExit = [[1080,2250],[1270,2030],[1415,1750]];
+const centerFolds = [...segments(westFold), ...segments(westFold.map(mirrorPoint))];
+const bypassExits = [...segments(westBypassExit), ...segments(westBypassExit.map(mirrorPoint))];
 const roads = [...hubs.roads_m.map(r=>r.line_m), [[0,1750],[1415,1750]], [[1415,1750],[2830,1750]],
  ...segments(southWest), [[650,2250],[2180,2250]], ...segments(southWest.map(mirrorPoint))];
 const pads = [...hubs.hubs.map(h=>[...h.center,300]), ...map.layout.sites.map(s=>[...s.center,300])];
@@ -134,8 +140,9 @@ extra.forEach(([cx,cy,rx,ry,twin],i) => {
 // Existing grove IDs from the SVG are 1-based; each edited western grove's partner follows it.
 const groveEdits = {
  13:[[617,3290],[557,3710],[-6,3867],[-427,3535],[-327,3168],[175,3028]],
- 33:[[1237,1219],[1396,1322],[1253,1439],[1007,1481],[812,1381],[888,1257],[1018,1108]],
- 35:[[1515,1992],[1489,2082],[1170,2113],[927,2047],[876,1952],[1153,1913],[1515,1880]],
+ 33:[[1237,1219],[1340,1322],[1230,1390],[1135,1410],[1060,1370],[988,1435],[900,1420],[812,1381],[888,1257],[1018,1108]],
+ // Keep trees behind the rounded shoulder of the southern bypass exit.
+ 35:[[1270,1960],[1205,2050],[1090,2110],[927,2047],[876,1952],[1080,1915],[1210,1895]],
  37:[[1238,2562],[1067,2649],[835,2583],[875,2423],[979,2284],[1200,2338],[1420,2434]],
  39:[[-385,2975],[-484,2767],[-272,2667],[-63,2576],[33,2772],[52,2988],[-181,3016]],
  41:[[-1146,-761],[-511,-669],[-765,-327],[-1218,-108],[-1740,-267],[-1981,-554],[-1744,-904]],
@@ -177,6 +184,7 @@ for(let iy=0;iy<height;iy++) for(let ix=0;ix<width;ix++) {
  for(const [px,py,r] of pads) preserve=Math.min(preserve,smooth(r,r+70,Math.max(Math.abs(x-px),Math.abs(y-py))));
  preserve=Math.min(preserve,smooth(115,230,Math.hypot(x-1415,y-1750)));
  for(const road of roads) preserve=Math.min(preserve,smooth(55,110,segment(x,y,...road)[0]));
+ for(const lane of bypassExits) preserve=Math.min(preserve,smooth(28,65,segment(x,y,...lane)[0]));
  let resourcePad=1, coverPad=1;
  for(const resource of hubs.resources) {
   const d=Math.hypot(x-resource.position_m[0],y-resource.position_m[1]);
@@ -196,6 +204,11 @@ for(let iy=0;iy<height;iy++) for(let ix=0;ix<width;ix++) {
   const inside=(1-r)*Math.min(rx,ry);
   relief+=hill.height_m*smooth(0,hill.flank_m,inside)*Math.min(preserve,coverPad);
  }
+ let foldDistance=Infinity;
+ for(const fold of centerFolds) foldDistance=Math.min(foldDistance,segment(x,y,...fold)[0]);
+ // Use the higher crest where authored relief already exists to avoid adding steep steps.
+ const foldHeight=6+19*(1-smooth(12,78,foldDistance));
+ relief=Math.max(relief,6+(foldHeight-6)*Math.min(preserve,coverPad));
  const index=iy*width+ix;
  bytes.writeFloatLE(relief,index*4);
  bytes[cells*4+index]=Math.round(clamp((relief-6)/65)*254);
@@ -205,6 +218,6 @@ write('ridge_pass_terrain.json',{
  option:'ridge_pass',cell_m:cell,size:[width,height],capture_pad_height_m:6,
  mountain_peak_m:[1415,100],ridges_m:branches,outpost_hills:hills.slice(0,2),
  hills_m:[...hills,...coverHills],micro_blue_m:[],woods_m:woods,
- notes:'Height, rendered relief, movement and LOS use this one grid. Central mountain footprint is impassable; connected ridges and outpost hills have legal foot approaches. Open central and southern vehicle lanes are baked flat.'
+ notes:'A continuous northern fold screens the infantry approach. The central lane stays flat and exposed. The southern vehicle bypass has a graded exit to the objective.'
 });
 console.log('Wrote independent Ridge Pass definition, height/kind grid and terrain metadata.');

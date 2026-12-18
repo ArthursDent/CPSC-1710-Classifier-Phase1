@@ -157,6 +157,8 @@ var drag_preview: MeshInstance3D = null # Right-drag formation preview, built on
 var trained_formations: Array = [] # Player Trained layouts: {name, slots} (max 3, saved)
 var formation_speed := false # Group moves at the slowest unit's speed (true) or every unit at its own (false).
 var formation := "line" # Shape a right-drag forms (selected-group HUD); a plain click is always the grid.
+var occupy_marker: Label3D
+var occupy_marker_tween: Tween
 var right_from: Variant = null # Screen point where a right press on open ground started: a click moves, a drag forms up and faces.
 var right_ctrl := false # Ctrl+Right-click orders Bounding Advance on release.
 var select_box := ColorRect.new()
@@ -263,6 +265,17 @@ var commander_button := Button.new()
 var commander_label := Label.new()
 const CommanderCards = preload("res://world/commander_cards.gd")
 var commander_cards: CommanderCards
+var capture_dir := ""
+var capture_interval := 0.2
+var capture_frames := true
+var auto_quit := false
+var _capture_accum := 0.0
+var _capture_frame := 0
+var _capture_end_frames := 0
+var _capture_done := false
+var _capture_ended_reason := ""
+var _cam_focus_lock := Vector2.ZERO
+var _cam_lock_time := 0.0
 
 func player_side() -> String:
 	return "red" if map_site_id.begins_with("red") else "blue"
@@ -358,6 +371,11 @@ func _map_launch() -> Dictionary:
 		if arg.begins_with("--red-port="): options["red_port"] = int(arg.get_slice("=",1))
 		if arg.begins_with("--brief="): options["brief"] = arg.get_slice("=",1)
 		if arg.begins_with("--time-limit="): options["time_limit"] = float(arg.get_slice("=",1))
+		if arg.begins_with("--capture-dir="): options["capture_dir"] = arg.get_slice("=",1)
+		if arg.begins_with("--capture-interval="): options["capture_interval"] = float(arg.get_slice("=",1))
+		if arg == "--no-jpg-frames": options["capture_frames"] = false
+		if arg.begins_with("--speed="): options["speed"] = float(arg.get_slice("=",1))
+		if arg == "--auto-quit": options["auto_quit"] = true
 	return options
 
 func _ready() -> void:
@@ -595,22 +613,51 @@ func start_model_duel(settings: Dictionary = {}, record := false) -> void:
 
 func start_fronts_duel(options: Dictionary = {}) -> void:
 	if OS.has_feature("commercial"): return
-	if map_template != "fronts" or registry == null: return
+	if map_template not in ["fronts","ridge_pass"] or registry == null: return
 	if commander != null: commander.close()
 	var brief := str(options.get("brief",""))
-	if brief == "" and str(options.get("start","")) == "combined_arms": brief = "Fight in the neutral area to destroy the enemy army using combined arms"
+	var preset := str(options.get("start",""))
+	if brief == "" and preset == "air_armor_clash":
+		brief = "Close-quarters air, armor, infantry, and drone clash: seize air and fire superiority immediately using Apaches, F-18s, Abrams, infantry, and drone teams."
+	elif brief == "" and preset == "combined_arms" and map_template == "ridge_pass":
+		brief = "Fight for the central Ridge Pass objective and high ground using combined arms, then push through to destroy the enemy base."
+	elif brief == "" and preset == "combined_arms":
+		brief = "Fight in the neutral area to destroy the enemy army using combined arms"
 	var mission := "Attack aggressively and use combined arms warfare (drones for ISR and strikes, artillery/mortars, armor, infantry, breachers, attack helicopters, and C-130 paradrops) to capture both enemy outposts and defeat the enemy." if brief == "" else brief
-	var rules := "Fronts late-stage duel: take and hold both enemy outposts to win. Live match: time continues while models think."
+	var rules := "Ridge Pass duel: hold the central objective for income and destroy the enemy Construction Center to win. Live match: time continues while models think." if map_template == "ridge_pass" \
+		else "Fronts late-stage duel: take and hold both enemy outposts to win. Live match: time continues while models think."
 	var red_ext = LiveCommander.External.new({"non_blocking":true,"port":int(options.get("red_port",8765)),"mission":mission,"rules":rules,"personality":"free"})
 	var blue_ext = LiveCommander.External.new({"non_blocking":true,"port":int(options.get("blue_port",8766)),"mission":mission,"rules":rules,"personality":"free"})
 	commander = FrontsCommander.new({"world":self,"fronts_name":"balanced","provider":red_ext,"blue_provider":blue_ext,"record":false,
 		"time_limit":float(options.get("time_limit",86400.0))})
 	spectator_mode = true
 	duel_paused = false
-	duel_speed = 1.0
+	duel_speed = float(options.get("speed",1.0))
+	capture_dir = str(options.get("capture_dir",""))
+	capture_interval = maxf(0.05,float(options.get("capture_interval",0.2)))
+	capture_frames = bool(options.get("capture_frames",true))
+	auto_quit = bool(options.get("auto_quit",false))
+	_capture_accum = 0.0
+	_capture_frame = 0
+	_capture_end_frames = 0
+	_capture_done = false
+	_capture_ended_reason = ""
+	_cam_focus_lock = Vector2.ZERO
+	_cam_lock_time = 0.0
+	if capture_dir != "": DirAccess.make_dir_recursive_absolute(capture_dir)
 	forces.hauling = auto_haul # Keep logistics and exports running on Fronts.
-	focus = World.to_metres((Map.hub_anchor("blue")+Map.hub_anchor("red"))*0.5)
-	altitude = 3800.0
+	if map_template == "ridge_pass":
+		focus = World.to_metres(Map.point([1415.0,1750.0]))
+		altitude = 280.0
+	elif preset == "air_armor_clash":
+		focus = World.to_metres(Map.point([1415.0,0.0]))
+		altitude = 240.0
+	elif preset == "combined_arms":
+		focus = World.to_metres(Map.point([1415.0,0.0]))
+		altitude = 280.0
+	else:
+		focus = World.to_metres((Map.hub_anchor("blue")+Map.hub_anchor("red"))*0.5)
+		altitude = 3800.0
 	set_fog(false)
 	duel_pause.visible = true
 	duel_rate.visible = true
@@ -1156,16 +1203,16 @@ func _build_stock_panel(Minimap) -> void:
 	panel.offset_bottom = -Minimap.MARGIN+6.0
 	panel.offset_top = -Minimap.MARGIN-Minimap.SIZE-6.0 # Same height as the minimap frame.
 	hud.add_child(panel)
-	var items := [["steel","Steel","Steel"],["chips","Chips","Semiconductor Chips"],["munitions","Munitions","Advanced Munitions"],
-		["drones","UAV stock","UAVs in stock (all six size/role stocks)"],
-		["ammo_bullets","Bullets","Bullets (basic small-arms & gun ammunition)"],
-		["ammo_shells","Shells","Shells (mortar & artillery ammunition)"],
-		["ammo_rockets","Rockets","Rockets (anti-armor & vehicle rocket ammunition)"]]
+	var items := [["steel","Steel"],["chips","Semiconductor Chips"],["munitions","Advanced Munitions"],
+		["drones","UAVs in stock (all six size/role stocks)"],
+		["ammo_bullets","Bullets (basic small-arms & gun ammunition)"],
+		["ammo_shells","Shells (mortar & artillery ammunition)"],
+		["ammo_rockets","Rockets (anti-armor & vehicle rocket ammunition)"]]
 	for i in items.size():
 		var cell := Control.new()
 		cell.position = Vector2(8,3+i*25)
 		cell.size = Vector2(STOCK_PANEL_WIDTH-24.0,23)
-		cell.tooltip_text = items[i][2]
+		cell.tooltip_text = items[i][1]
 		panel.add_child(cell)
 		var row := Panel.new()
 		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1176,17 +1223,6 @@ func _build_stock_panel(Minimap) -> void:
 		row_style.border_color = Color("#626c68")
 		row.add_theme_stylebox_override("panel",row_style)
 		cell.add_child(row)
-		var name_label := Label.new()
-		name_label.name = "Name"
-		name_label.add_theme_font_size_override("font_size",10)
-		name_label.text = items[i][1]
-		name_label.position = Vector2(24,2)
-		name_label.size = Vector2(cell.size.x-26,19)
-		name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		name_label.modulate = Color("#b9c6b8")
-		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.add_child(name_label)
-		name_label.size = Vector2(cell.size.x-26,19) # Refit after the inherited theme resolves.
 		var icon := TextureRect.new()
 		icon.texture = ProductIcons.resource_icon(items[i][0])
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE # Before the size, or the 40 px texture keeps its own size.
@@ -1579,7 +1615,7 @@ func _apply_detail() -> void:
 	var show_models := altitude < MODEL_CUTOFF
 	# Fronts spectator: plain models below GLYPH_MIN, a role glyph over each model up to the cutoff, and a compact
 	# side-coloured marker above it.
-	var compact: bool = spectator_mode and map_template == "fronts"
+	var compact: bool = spectator_mode and map_template in ["fronts","ridge_pass"]
 	var glyphs: bool = compact and show_models and altitude >= GLYPH_MIN
 	var hide_unit_labels: bool = show_models and (not spectator_mode or (compact and not glyphs))
 	var mine := player_units()
@@ -1610,6 +1646,7 @@ func _apply_detail() -> void:
 		if view.group.visible != (unit_show and seen): view.group.visible = unit_show and seen
 		if view.symbol.visible != (seen and (not hide_unit_labels or not unit_show)): view.symbol.visible = seen and (not hide_unit_labels or not unit_show)
 		var tag := (_role_glyph(forces._enemies.get(id,{})) if glyphs else "▮") if compact else ("✕ "+id if spectator_mode else "✕")
+		if forces._enemies.get(id,{}).get("cargo_truck",false): tag = ""
 		if view.symbol.text != tag: view.symbol.text = tag
 		var size := 44 if glyphs else (30 if unit_show else 22)
 		if view.symbol.font_size != size: view.symbol.font_size = size
@@ -1671,6 +1708,7 @@ static func _symbol_id(id: String) -> String:
 	return s
 
 func _player_symbol_text(unit: Dictionary, chosen: bool, show_models: bool) -> String:
+	if unit.get("cargo_truck",false): return ""
 	if not spectator_mode and not show_models: return _role_glyph(unit)
 	if spectator_mode and map_template == "fronts": return _role_glyph(unit) if show_models and altitude >= GLYPH_MIN else "▮"
 	var led: bool = unit.has("commander") # A Commander rides inside: gold-shifted symbol and a CDR tag.
@@ -1806,6 +1844,18 @@ func _create_view(unit: Dictionary, hostile := false, neutral := false) -> Dicti
 	group.add_child(ring)
 	var symbol := _label(("◇ " if neutral else ("✕ " if hostile else "▮ "))+unit.id,Vector3.ZERO,30,
 		Color("#d8aa55") if neutral else (RED if hostile else BLUE))
+	if unit.get("cargo_truck",false):
+		symbol.text = ""
+		var icon := Sprite3D.new()
+		icon.name = "CargoTruckIcon"
+		icon.texture = ProductIcons.cutout(ProductIcons.icon("cargo_truck"))
+		icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		icon.fixed_size = true
+		icon.no_depth_test = true
+		icon.render_priority = symbol.render_priority
+		icon.pixel_size = 0.00056
+		icon.modulate = (RED if hostile else BLUE).lightened(0.45)
+		symbol.add_child(icon)
 	# Suppression marker: an orange tag over a suppressed infantry formation (hidden when not suppressed).
 	var marker := _label("",Vector3(0,SUPPRESSION_MARKER_HEIGHT,0),34,SUPPRESSION_COLOR)
 	marker.name = "SuppressionMarker"
@@ -2091,12 +2141,13 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		view["post"] = post
 		view.erase("pose_at")
 		view.erase("far_signature")
+	_sync_cover_edge(view,unit)
 	var lod_alt := _effective_lod_altitude(view.group.position)
 	# Far view: a rifle company whose visible state is unchanged needs no pose work at all.
 	if unit.kind == "rifle" and lod_alt >= infantry_lod_altitude and not resuming and delta > 0.0 and not para and rope.is_empty():
 		var signature := [unit.position,unit.get("watch_direction",Vector2.LEFT),alive_members(unit),unit.get("volleys",0),unit.get("dug_in",false),
 			unit.get("prone",false),float(unit.get("prone_down_s",0.0)) > 0.0,float(unit.get("prone_up_s",0.0)) > 0.0,
-			floori(float(unit.get("suppression",0.0))/4.0),moving,unit.get("aim"),unit.reload > 0.000001,unit.get("sa7",false),unit.get("javelin",false),unit.get("equipment",[]).duplicate(),unit.get("grenades_ammo",0)]
+			floori(float(unit.get("suppression",0.0))/4.0),Forces.Combat.is_pinned(unit),moving,unit.get("aim"),unit.reload > 0.000001,unit.get("sa7",false),unit.get("javelin",false),unit.get("equipment",[]).duplicate(),unit.get("grenades_ammo",0)]
 		if view.get("far_signature") == signature:
 			return
 		view["far_signature"] = signature
@@ -2259,10 +2310,33 @@ func _pose(view: Dictionary, unit: Dictionary, delta: float) -> void:
 		marker.visible = Forces.Combat.suppressible(unit) and meter >= SUPPRESSION_MARKER_MIN
 		if marker.visible:
 			var pinned := Forces.Combat.is_pinned(unit)
-			var next_text := ("✖ PINNED %d%%" if pinned else "▼ SUPPRESSED %d%%") % maxi(1,roundi(meter/5.0)*5)
+			var next_text := "✖ PINNED" if pinned else "▼ SUPPRESSED %d%%" % maxi(1,roundi(meter/5.0)*5)
+			marker.font_size = 40 if pinned else 34
 			var next_tint := Color("#ff5242") if pinned else SUPPRESSION_COLOR
 			if marker.text != next_text: marker.text = next_text
 			if marker.modulate != next_tint: marker.modulate = next_tint
+
+# A stationary unit's settled protection stays fixed when its model turns.
+func _sync_cover_edge(view: Dictionary, unit: Dictionary) -> void:
+	var edge: MeshInstance3D = view.get("cover_edge")
+	var normal: Vector2 = unit.get("cover_facing",Vector2.ZERO)
+	if normal == Vector2.ZERO or unit.get("destination") != null or unit.position.distance_to(unit.get("cover_at",unit.position)) > Forces.Combat.SETTLE_DRIFT or forces.cover_of(unit) not in Forces.Combat.FRONTAL_COVER:
+		if edge != null: edge.visible = false
+		return
+	var radius := _unit_visual_radius(unit)
+	if edge == null:
+		edge = MeshInstance3D.new()
+		edge.name = "CoverEdge"
+		var bar := BoxMesh.new()
+		bar.size = Vector3(radius*0.85,0.18,0.55)
+		edge.mesh = bar
+		edge.material_override = _flat(Color.BLACK)
+		edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		view.group.add_child(edge)
+		view["cover_edge"] = edge
+	edge.visible = true
+	edge.position = Vector3(normal.x*radius,0.48,normal.y*radius)
+	edge.rotation.y = atan2(normal.x,normal.y)
 
 # Active Drone Defense roof turret (planning/tech-tree-art.md #18), fitted once the faction has the research.
 # Towed artillery also shoots drones under the rules but has no roof to carry it.
@@ -3117,6 +3191,8 @@ func _physics_process(delta: float) -> void:
 	# A direct call (tests, scripted drivers) updates at once.
 	if Engine.is_in_physics_frame():
 		view_delta += delta
+		if capture_dir != "" and spectator_mode and not _capture_done:
+			_capture_accum += delta
 	elif not sim_only:
 		view_snap = true # Scripted drivers expect views exactly in place after the call.
 		_sync_units(delta)
@@ -3168,6 +3244,179 @@ func _process(delta: float) -> void:
 		tail_from_usec = 0 # A syncing frame's render is heavier: keep it out of the no-sync tail.
 	_interpolate_views()
 	_sync_unit_view()
+	if capture_dir != "" and spectator_mode:
+		_step_duel_capture(delta)
+
+func _is_combat_unit(u: Dictionary) -> bool:
+	return not u.get("structure",false) and not u.get("builder",false) and not u.get("miner",false) and not u.get("cargo_truck",false) and u.kind != "delivery_truck"
+
+func _update_capture_camera(delta: float) -> void:
+	var blue_pos: Array[Vector2] = []
+	var red_pos: Array[Vector2] = []
+	var firing: Array[Vector2] = []
+	for u: Dictionary in forces._units.values():
+		if not _is_combat_unit(u): continue
+		blue_pos.append(u.position)
+		if float(u.get("cooldown",0.0)) > 0.0 or float(u.get("suppression",0.0)) > 0.05: firing.append(u.position)
+	for u: Dictionary in forces._enemies.values():
+		if not _is_combat_unit(u): continue
+		red_pos.append(u.position)
+		if float(u.get("cooldown",0.0)) > 0.0 or float(u.get("suppression",0.0)) > 0.05: firing.append(u.position)
+	# Pick a tight active-firefight anchor and hold it smoothly so we see 3D units shooting up close.
+	_cam_lock_time = maxf(0.0,_cam_lock_time-delta)
+	var cur_u := focus/World.METRES_PER_UNIT
+	var anchor := Vector2.ZERO
+	var has_anchor := false
+	if not firing.is_empty():
+		# Prefer the hottest cluster near the current lock to avoid jarring cuts across the map.
+		var best_score := -INF
+		for p: Vector2 in firing:
+			var nearby := 0.0
+			for q: Vector2 in firing:
+				if p.distance_to(q) <= 80.0: nearby += 1.0
+			var dist_pen := (p.distance_to(_cam_focus_lock) if _cam_lock_time > 0.0 else p.distance_to(cur_u))*0.015
+			var score := nearby-dist_pen
+			if score > best_score:
+				best_score = score
+				anchor = p
+				has_anchor = true
+	if not has_anchor and not blue_pos.is_empty() and not red_pos.is_empty():
+		var best_d := INF
+		for bp: Vector2 in blue_pos:
+			for rp: Vector2 in red_pos:
+				var d := bp.distance_to(rp)
+				if d < best_d:
+					best_d = d
+					anchor = (bp+rp)*0.5
+					has_anchor = true
+	if not has_anchor: return
+	if _cam_lock_time <= 0.0 or anchor.distance_to(_cam_focus_lock) < 90.0:
+		_cam_focus_lock = anchor if _cam_focus_lock == Vector2.ZERO else _cam_focus_lock.lerp(anchor,1.0-exp(-delta*1.8))
+		_cam_lock_time = 3.5
+	# Frame the local engagement cluster within ~75 map units (~310 m) of the firefight anchor.
+	var cluster: Array[Vector2] = []
+	for p: Vector2 in (firing if not firing.is_empty() else blue_pos+red_pos):
+		if p.distance_to(_cam_focus_lock) <= 75.0: cluster.append(p)
+	if cluster.is_empty(): cluster.append(_cam_focus_lock)
+	var sum := Vector2.ZERO
+	var lo := cluster[0]
+	var hi := cluster[0]
+	for p: Vector2 in cluster:
+		sum += p
+		lo = Vector2(minf(lo.x,p.x),minf(lo.y,p.y))
+		hi = Vector2(maxf(hi.x,p.x),maxf(hi.y,p.y))
+	var target_focus := World.to_metres(sum/float(cluster.size()))
+	var span_m := World.to_metres(hi-lo).length()
+	var target_alt := clampf(span_m*0.55+190.0,210.0,340.0)
+	var k := 1.0-exp(-delta*1.6)
+	focus = focus.lerp(target_focus,k)
+	altitude = lerpf(altitude,target_alt,k)
+	_update_camera()
+
+func _duel_breakdown(roster: Dictionary) -> Dictionary:
+	var counts := {}
+	var total := 0
+	var hp := 0.0
+	for u: Dictionary in roster.values():
+		if not _is_combat_unit(u): continue
+		total += 1
+		hp += float(u.get("hp",0.0))
+		var key := str(u.get("variant","")) if str(u.get("variant","")) != "" else str(u.get("kind","unit"))
+		counts[key] = int(counts.get(key,0))+1
+	return {"count":total,"hp":snappedf(hp,0.1),"by_kind":counts}
+
+func _write_duel_summary(ended_reason: String) -> void:
+	if capture_dir == "" or commander == null: return
+	var blue_live := _duel_breakdown(forces._units)
+	var red_live := _duel_breakdown(forces._enemies)
+	var outposts_out := {}
+	if registry != null:
+		for site: String in registry.outposts: outposts_out[site] = registry.outposts[site].owner
+	var caps_out := {}
+	for pt: Dictionary in capture_points.points: caps_out[str(pt.id)] = str(pt.owner)
+	var clf_out := {}
+	if commander.live_classifier != null:
+		clf_out["window"] = commander.live_classifier.WINDOW
+		clf_out["startup_error"] = commander.live_classifier.startup_error
+		for side: String in ["blue","red"]:
+			var st: Dictionary = commander.live_classifier.sides[side]
+			clf_out[side] = {"identity":st.identity,"confidence":snappedf(float(st.confidence),0.001),
+				"classified_decision":st.classified,"scored":st.scored,"correct_count":int(st.get("correct_count",0)),
+				"history_len":st.history.size(),"message":st.message,"error":st.error}
+	var res := fronts_result()
+	if res == "": res = commander.result
+	if res == "": res = ended_reason
+	var summary := {
+		"template":map_template,
+		"start":str(map_options.get("start","start_1")),
+		"sim_time_s":snappedf(commander.time(),0.1),
+		"result":res,
+		"ended_reason":ended_reason,
+		"frames":_capture_frame,
+		"capture_interval_s":capture_interval,
+		"blue":{
+			"model":str(commander.blue_provider.helper.get("model","")) if commander.blue_provider is LiveCommander.External else "",
+			"decisions":commander.blue_decision,
+			"spent_usd":snappedf(float(commander.blue_provider.spent),0.0001) if commander.blue_provider is LiveCommander.External else 0.0,
+			"errors":commander.blue_provider.errors if commander.blue_provider is LiveCommander.External else 0,
+			"last_error":commander.blue_provider.last_error if commander.blue_provider is LiveCommander.External else "",
+			"annotation":commander.blue_annotation,
+			"start_units":int(commander._start_counts.get("blue",0)),
+			"start_hp":snappedf(float(commander._start_counts.get("blue_hp",0.0)),0.1),
+			"end":blue_live,
+		},
+		"red":{
+			"model":str(commander.provider.helper.get("model","")) if commander.provider is LiveCommander.External else "",
+			"decisions":commander.decision,
+			"spent_usd":snappedf(float(commander.provider.spent),0.0001) if commander.provider is LiveCommander.External else 0.0,
+			"errors":commander.provider.errors if commander.provider is LiveCommander.External else 0,
+			"last_error":commander.provider.last_error if commander.provider is LiveCommander.External else "",
+			"annotation":commander.annotation,
+			"start_units":int(commander._start_counts.get("red",0)),
+			"start_hp":snappedf(float(commander._start_counts.get("red_hp",0.0)),0.1),
+			"end":red_live,
+		},
+		"outposts":outposts_out,
+		"capture_points":caps_out,
+		"classifier":clf_out,
+	}
+	var f := FileAccess.open(capture_dir.path_join("summary.json"),FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(summary,"\t"))
+		f.close()
+
+func _step_duel_capture(delta: float) -> void:
+	if not _capture_done:
+		_update_capture_camera(delta)
+		var budget_hit := duel_paused and commander != null and commander.blue_provider is LiveCommander.External and ("budget limit:" in str(commander.provider.last_error) or "budget limit:" in str(commander.blue_provider.last_error))
+		var fr := fronts_result()
+		var ended := ""
+		if fr != "": ended = fr
+		elif commander != null and commander.result != "": ended = commander.result
+		elif budget_hit: ended = "budget_limit"
+		if ended != "":
+			_capture_done = true
+			_capture_ended_reason = ended
+			_capture_end_frames = 15
+			_write_duel_summary(ended)
+	var take := (capture_frames and (_capture_frame == 0 or _capture_end_frames > 0 or (not _capture_done and _capture_accum >= capture_interval))) \
+		or (not capture_frames and (_capture_frame == 0 or (not _capture_done and _capture_accum >= 10.0)))
+	if take:
+		var img := get_viewport().get_texture().get_image()
+		if img != null:
+			img.save_jpg(capture_dir.path_join("frame_%06d.jpg" % _capture_frame),0.88)
+			_capture_frame += 1
+		if capture_frames and _capture_accum >= capture_interval:
+			_capture_accum = fmod(_capture_accum,capture_interval)
+		elif not capture_frames and _capture_accum >= 10.0:
+			_capture_accum = fmod(_capture_accum,10.0)
+	if _capture_end_frames > 0:
+		_capture_end_frames -= 1
+		if _capture_end_frames == 0:
+			_write_duel_summary(_capture_ended_reason)
+			if auto_quit:
+				if commander != null: commander.close()
+				get_tree().quit(0)
 
 # A free spot at a rally point: rings of RALLY_SPACING around it, clear of other units'
 # positions and destinations, so units gathering there do not stack.
@@ -3526,6 +3775,7 @@ func restore_scenario(value: Dictionary) -> void:
 		registry = null
 	Map.configure(value.id == "two_site_map_dev",map_template in ["fronts","ridge_pass"],"ridge_pass" if map_template == "ridge_pass" else "")
 	Field.terrain_at(Vector2.ZERO) # Reset definition-dependent road caches before restoring saved roads.
+	forces.field.warm_vehicle_solids()
 	forces.controlled_side = player_side()
 	forces.home_site_id = map_site_id
 	diplomacy.side = player_side()
@@ -3628,7 +3878,7 @@ func _refresh() -> void:
 			if bp is LiveCommander.External:
 				cmd_text = "SPECTATOR | %s | %s | %s\nBLUE: %s %s | decisions %d | $%.4f | %s\nRED: %s %s | decisions %d | $%.4f | %s" % [
 					clock if fronts else clock+" / 20:00","PAUSED" if duel_paused else str(duel_speed)+"x",
-					commander.result if commander.result != "" else ("Take both enemy outposts" if fronts else "Destroy opposing Construction Center"),
+					commander.result if commander.result != "" else ("Hold ridge center · destroy enemy base" if map_template == "ridge_pass" else ("Take both enemy outposts" if fronts else "Destroy opposing Construction Center")),
 					"LOCAL CLASSIFIER", "",commander.blue_decision,bp.spent,
 					bp.last_error.get_slice(": {",0) if bp.last_error != "" else ("thinking" if not commander.blue_request.is_empty() else "ready"),
 					"LOCAL CLASSIFIER", "",commander.decision,commander.provider.spent,
@@ -3778,7 +4028,6 @@ func _input(event: InputEvent) -> void:
 		box_from = null
 		select_box.visible = false
 		if rect.size.length() > BOX_PIXELS:
-	forces.field.warm_vehicle_solids()
 			var chosen := box_select(rect,event.shift_pressed)
 			if chosen.size() > 1:
 				_notify("%d units selected" % chosen.size())
@@ -3970,7 +4219,7 @@ func _update_population(rates := {}) -> void:
 	for i in counters.size():
 		counters[i].visible = not spectator_mode
 		counters[i].text = amounts[i]
-		counters[i].tooltip_text = population_label.text if i == 3 else treasury.get_parsed_text()
+		counters[i].tooltip_text = population_label.text if i == 3 else ["Gold","Steel","Fuel"][i]+"\n"+treasury.get_parsed_text()
 		var change: float = snappedf(changes[i],0.1)
 		rate_labels[i].text = ("+" if change > 0 else "")+String.num(change,1)+"/min"
 		rate_labels[i].modulate = Color("#89e6be") if change > 0 else (Color("#ff9485") if change < 0 else Color("#b7c3c9"))
@@ -4860,6 +5109,7 @@ func form_up(units: Array) -> void:
 
 # The formation a right-drag really forms: Level 2-3 shapes need a Commander riding in the group, else a Line.
 func active_formation(units: Array, announce := true) -> String:
+	if Formations.is_flank(formation): return "line"
 	if Formations.is_trained(formation) and Formations.TRAINED.find(formation) >= trained_formations.size(): return "line"
 	if Formations.needs_commander(formation) and not units.any(func(id): return player_units().get(id,{}).has("commander")):
 		if announce: _notify("%s needs a Commander in the group: forming a Line" % formation_name(formation))
@@ -4908,8 +5158,12 @@ func order_to_screen(screen: Vector2, facing := Vector2.ZERO, queue := false) ->
 	var target: Variant = screen_to_theatre(screen)
 	if facing == Vector2.ZERO and production_view != null:
 		var work_cell: Variant = production_view.pick_work(screen)
-		if work_cell != null and forces.field.structures.get(work_cell,"") == "bunker":
-			target = forces.field.structure_position(work_cell)
+		if work_cell != null:
+			match forces.field.structures.get(work_cell,""):
+				"bunker": target = forces.field.structure_position(work_cell)
+				"trench":
+					if selected_units().any(func(id): return player_units().get(id,{}).get("kind","") == "rifle"):
+						target = Field.key_center(work_cell)
 	if target == null:
 		_notify("No route to that point")
 		return false
@@ -4920,11 +5174,11 @@ func order_to_point(target: Vector2, facing := Vector2.ZERO, queue := false, att
 	var units := selected_units()
 	if units.is_empty():
 		return false
-	# Right-click on a bunker: the first combat infantry company (else first rifle) moves into it
-	# (one company per bunker); the rest of the group forms up around it as usual.
+	# One infantry company takes the clicked position. The rest form up around it.
 	var cell: Vector2i = Field.cell_at(target)
+	var work_kind: String = "bunker" if forces.field.structures.get(cell,"") == "bunker" else forces.field.piece_at(target)
 	var occupant := ""
-	if forces.field.structures.get(cell,"") == "bunker":
+	if work_kind == "bunker" or (work_kind == "trench" and not attack_move):
 		for id in units:
 			if player_units().has(id) and player_units()[id].kind == "rifle" and not player_units()[id].get("engineer",false):
 				occupant = id
@@ -4939,11 +5193,7 @@ func order_to_point(target: Vector2, facing := Vector2.ZERO, queue := false, att
 	var shape := "line"
 	if facing != Vector2.ZERO:
 		shape = active_formation(units)
-		var plan := {}
-		if Formations.is_flank(shape):
-			var halves := Formations.flank_halves(units.map(func(id): return Formations.role_of(player_units().get(id,{}))))
-			plan = {"side":Formations.flank_side(shape),"flankers":units.filter(func(id): return halves[units.find(id)]),"point":target,"waypoints":{},"go":false}
-		forces.set_group_script(units,Formations.SCRIPTS.get(shape,""),plan)
+		forces.set_group_script(units,Formations.SCRIPTS.get(shape,""))
 		if Formations.SCRIPTS.has(shape): _notify("%s script active" % Formations.NAMES[shape])
 	var moved := _place_group(units,target,facing,shape,occupant,cell,queue,attack_move)
 	if moved == 0:
@@ -4952,6 +5202,19 @@ func order_to_point(target: Vector2, facing := Vector2.ZERO, queue := false, att
 	_notify("Attack move ordered" if attack_move else "%s moving" % (units[0] if units.size() == 1 else "%d units" % moved))
 	_sync_units(0.0)
 	return true
+
+func _show_occupy_marker(at: Vector2, kind: String) -> void:
+	if not is_instance_valid(occupy_marker):
+		occupy_marker = _label("",Vector3.ZERO,36,SELECTED)
+		occupy_marker.name = "OccupyMarker"
+	if occupy_marker_tween != null: occupy_marker_tween.kill()
+	occupy_marker.text = "↓ " + kind.capitalize()
+	occupy_marker.position = ground(at,8.0)
+	_set_label_alpha(occupy_marker,1.0)
+	occupy_marker.show()
+	occupy_marker_tween = create_tween()
+	occupy_marker_tween.tween_interval(1.5)
+	occupy_marker_tween.tween_callback(occupy_marker.hide)
 
 # Sends each unit to its slot around `target` (a grid when `facing` is zero, else the formation `shape` turned to
 # `facing`). Returns how many accepted the order.
@@ -4983,15 +5246,19 @@ func _place_group(units: Array, target: Vector2, facing: Vector2, shape: String,
 		if facing != Vector2.ZERO: slot = offsets[order.find(i)] # order[slot] = unit index
 		if player_units().has(units[i]):
 			player_units()[units[i]].erase("capture") # A move order ends a capture order (a Bulldozer keeps its build queue).
-		if units[i] == occupant:
-			slot = forces.field.structure_position(cell)-target
+		var takes_cover: bool = units[i] == occupant
+		var bunker: bool = takes_cover and forces.field.structures.get(cell,"") == "bunker"
+		if takes_cover:
+			slot = forces.field.structure_position(cell)-target if bunker else Field.key_center(Field.fine_key(target))-target
 		var mover: Dictionary = player_units().get(units[i],{})
 		if forces.in_trench(mover) and forces.field.piece_at(target) == "trench" and forces.field.piece_at(target+slot) != "trench":
 			slot = Vector2.ZERO # A click on a trench keeps its company in the trench.
 		if queue and facing == Vector2.ZERO:
 			if forces.submit_waypoint(units[i],target+slot) or forces.submit_waypoint(units[i],target):
 				moved += 1
+				if takes_cover and not attack_move: _show_occupy_marker(target+slot,"bunker" if bunker else "trench")
 		elif forces.submit_move_facing(units[i],target+slot,facing) or forces.submit_move_facing(units[i],target,facing):
+			if takes_cover and not attack_move: _show_occupy_marker(target+slot,"bunker" if bunker else "trench")
 			if attack_move and forces.can_attack_move(mover): mover["attack_move"] = true
 			if cohort_id > 0 and units[i] != occupant:
 				var early := Vector2.INF

@@ -12,7 +12,7 @@ const Forces = preload("res://campaign/forces.gd")
 const Map = preload("res://shared/two_site_map.gd")
 const MapStart = preload("res://world/two_site_start.gd")
 
-const NAMES := ["start_1","start_2","start_3","start_4","combined_arms"]
+const NAMES := ["start_1","start_2","start_3","start_4","combined_arms","air_armor_clash"]
 
 const TIER_GOLD := {2:500.0, 3:500.0, 4:1000.0}
 const TIER_BUILDINGS := {
@@ -39,13 +39,13 @@ static func valid(name: String) -> bool:
 
 static func tier(name: String) -> int:
 	if name == "" or name == "start_1": return 1
-	if name == "combined_arms": return 5
+	if name in ["combined_arms","air_armor_clash"]: return 5
 	assert(name in NAMES,"Unknown starting point: "+name)
 	return int(name.trim_prefix("start_"))
 
 static func apply(controller, start_name: String, game = null) -> void:
-	if start_name == "combined_arms":
-		_apply_combined_arms(controller,game)
+	if start_name in ["combined_arms","air_armor_clash"]:
+		_apply_combined_arms(controller,game,start_name == "air_armor_clash")
 		return
 	var level := tier(start_name)
 	if level <= 1: return
@@ -281,7 +281,7 @@ const COMBINED_ARMS_STOCK := {
 	"uas_large_isr":10,"uas_large_attack":10,
 }
 
-static func _apply_combined_arms(controller, game) -> void:
+static func _apply_combined_arms(controller, game, clash := false) -> void:
 	var forces = controller.forces
 	for faction: String in ["blue","red"]:
 		var tree = forces.research[faction]
@@ -290,7 +290,7 @@ static func _apply_combined_arms(controller, game) -> void:
 			tree.completed[tech_id] = true
 		tree.active = ""
 	for side: String in ["blue","red"]:
-		_apply_combined_arms_side(controller,side,game)
+		_apply_combined_arms_side(controller,side,game,clash)
 	if game != null and game.get("registry") != null:
 		game.registry.refresh_buildings()
 		forces.set_world_buildings(game.registry.buildings)
@@ -307,7 +307,7 @@ static func _apply_combined_arms(controller, game) -> void:
 			"blue_hp":controller._hp(forces._units),
 		}
 
-static func _apply_combined_arms_side(controller, side: String, game) -> void:
+static func _apply_combined_arms_side(controller, side: String, game, clash := false) -> void:
 	var red := side == "red"
 	var producer = controller.red_production if red else controller.production
 	var bank = controller.red_economy if red else controller.blue_economy
@@ -364,7 +364,7 @@ static func _apply_combined_arms_side(controller, side: String, game) -> void:
 	diplo.order_export("steel",10,bank,forces)
 
 	# Fortify each of this side's outposts with extra bunkers and a minefield layer owned by this side.
-	var sites: Array[String] = [side+"_north",side+"_south"]
+	var sites: Array = [side+"_north"] if Map.ridge_pass else [side+"_north",side+"_south"]
 	var toward := -1.0 if red else 1.0
 	for site_id: String in sites:
 		var front := MapStart.outpost_zone(site_id)
@@ -386,12 +386,38 @@ static func _apply_combined_arms_side(controller, side: String, game) -> void:
 				forces.field.structures[cell] = "minefield"
 				forces.field.structure_sides[cell] = side
 
-	# Stage ground combat & support forces in 1 main lane (North lane, y ~ 0 m):
-	# - Armor/IFVs/Breachers in the 100 m open lane and in front of the forward woods
+	var y_center := 1750.0 if Map.ridge_pass else 0.0
+	var north_at := func(xm: float, ym: float) -> Vector2:
+		return Map.point([2830.0-xm if red else xm,y_center+ym])
+	if clash:
+		# Close-quarters air/armor/drone clash: 3 Apaches, 3 F-18s, 6 drone infantry, 4 infantry, 3 Abrams, 3 medium UAS teams.
+		var clash_inf := [[1280.0,-70.0],[1280.0,70.0],[1260.0,-25.0],[1260.0,25.0]]
+		var clash_kits := [["machine_gun","body_armour"],["javelin","body_armour"],["stinger","body_armour"],["javelin","body_armour"]]
+		for i in clash_inf.size():
+			var uid := _spawn_unit(forces,producer,side,"infantry",north_at.call(clash_inf[i][0],clash_inf[i][1]),used)
+			if uid != "": _pre_equip_infantry(forces,roster[uid],clash_kits[i])
+		var clash_ground := {
+			"abrams": [[1310.0,0.0],[1295.0,-35.0],[1295.0,35.0]],
+			"drone_infantry": [[1245.0,-90.0],[1245.0,-45.0],[1245.0,0.0],[1245.0,45.0],[1245.0,90.0],[1220.0,0.0]],
+			"uas_team_medium": [[1200.0,-60.0],[1200.0,0.0],[1200.0,60.0]],
+		}
+		for product: String in clash_ground:
+			for spot: Array in clash_ground[product]:
+				_spawn_unit(forces,producer,side,product,north_at.call(spot[0],spot[1]),used)
+		for y_off: float in [-75.0,0.0,75.0]:
+			_spawn_unit(forces,producer,side,"apache",north_at.call(1150.0,y_off),used)
+		var clash_air := _find_building(producer,"air_factory")
+		for _i in 3:
+			var at: Vector2 = producer.buildings[clash_air].position if clash_air != "" else _unit_spot(forces,controller,home,enemy_home,used)
+			var uid := _spawn_unit(forces,producer,side,"f18",at,used)
+			if uid != "" and clash_air != "" and forces.needs_slot(roster[uid]):
+				forces.assign_home(uid,clash_air)
+		return
+
+	# Stage ground combat & support forces in 1 main lane (North lane, y ~ 0 m; Ridge Pass center, y ~ 1750 m):
+	# - Armor/IFVs/Breachers in the open lane and in front of the forward woods
 	# - Infantry/Mortars/Drone teams in the flanking forward woods
 	# - 155 mm Artillery deployed behind the woodline in range of the neutral fight
-	var north_at := func(xm: float, ym: float) -> Vector2:
-		return Map.point([2830.0-xm if red else xm,ym])
 	var inf_spots := [
 		[945.0,-80.0],[805.0,80.0],[890.0,-95.0],
 		[760.0,90.0],[835.0,-105.0],[725.0,105.0],

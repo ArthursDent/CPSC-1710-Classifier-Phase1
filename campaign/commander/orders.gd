@@ -57,7 +57,8 @@ const RED_WORKS := ["wall","bunker","trench"]
 const BUILDER_ROLES := ["engineer","builder"] # Engineers and Bulldozers build works.
 const ARRIVED := 8.0 # Map units: a unit this close to its order's point has arrived.
 const ARTILLERY_STANDOFF := 0.8 # Artillery sent at a target stops this share of its range short.
-const ROUTES := ["north","centre","south","woods"]
+const ROUTES := ["north","centre","south","woods","ridge_cover"]
+const RIDGE_OBJECTIVE := "capture:ridge_center"
 const STANCES := ["assault","cautious"]
 const PRIORITIES := ["nearest","weakest","armor","infantry","buildings","artillery"] # Forces.TARGET_PRIORITIES
 const LANE_OFFSET := 110.0 # Map units a flank route's waypoint sits beside the straight line.
@@ -719,7 +720,9 @@ static func validate(order: Dictionary, observation: Dictionary) -> String:
 		if not own.has(id):
 			return "Unit %s is not available" % id
 	if order.get("route") != null and order.route not in ROUTES:
-		return "route is north, centre or south"
+		return "Unknown route"
+	if order.get("route") == "ridge_cover" and (not World.Map.ridge_pass or type != "attack_objective" or order.get("target") != RIDGE_OBJECTIVE):
+		return "Ridge cover route requires the Ridge Pass capture objective"
 	if order.get("priority") != null and order.priority not in PRIORITIES:
 		return "priority is one of %s" % ", ".join(PRIORITIES)
 	if order.get("stance") != null and order.stance not in STANCES:
@@ -995,6 +998,20 @@ func _beside(forces, unit: Dictionary, goal: Vector2, lane):
 
 # Route a unit to `goal`, by a flank waypoint when `lane` is north or south and the move is long enough.
 func _route_to(forces, unit: Dictionary, goal: Vector2, lane) -> bool:
+	if lane == "ridge_cover" and unit.kind == "rifle":
+		var from: Vector2 = unit.position
+		var covered := PackedVector2Array()
+		var marks := ridge_cover_points(from,goal)
+		if not marks.is_empty():
+			for mark in marks:
+				var leg := World.route(from,mark,unit.get("move_kind",unit.kind),forces.field)
+				if leg.is_empty():
+					return forces._assign_route(unit,goal)
+				covered.append_array(forces.avoid_buildings(from,leg))
+				from = mark
+			unit.route = covered
+			unit.destination = goal
+			return true
 	if lane == "woods" and unit.kind == "rifle":
 		var concealed: PackedVector2Array = ConcealedRoute.route(unit.position,goal,forces.field)
 		if not concealed.is_empty():
@@ -1017,6 +1034,19 @@ func _route_to(forces, unit: Dictionary, goal: Vector2, lane) -> bool:
 	unit.route = first+forces.avoid_buildings(via,second)
 	unit.destination = goal
 	return true
+
+# Authored corridor from the v5 group trials. Both flanks use the same approach.
+static func ridge_cover_points(start: Vector2, goal: Vector2) -> PackedVector2Array:
+	var west := start.x < goal.x
+	var entry := World.Map.point([950 if west else 1880,1480])
+	var shoulder := World.Map.point([1225 if west else 1605,1480])
+	var exit := World.Map.point([1310 if west else 1520,1510])
+	var remaining := absf(start.x-goal.x)
+	if remaining < absf(shoulder.x-goal.x) or absf(start.y-goal.y)*World.METRES_PER_UNIT > 340.0:
+		return PackedVector2Array()
+	if remaining < absf(entry.x-goal.x):
+		entry.x = start.x
+	return PackedVector2Array([entry,shoulder,exit,goal])
 
 static func _open_point(at: Vector2, unit: Dictionary) -> Vector2:
 	for ring in 30:
@@ -1076,6 +1106,8 @@ func track(forces, time: float) -> void:
 			var roster := _roster(forces)
 			if alive.any(func(u): return roster[u].get("bound_result","") == "blocked"):
 				_end(id,"interrupted","destination blocked",time)
+			elif alive.any(func(u): return roster[u].get("bound_result","") == "held"):
+				_end(id,"interrupted","held under fire",time)
 			elif alive.any(func(u): return not roster[u].has("bound_drill") and not roster[u].has("bound_result")):
 				_end(id,"interrupted","order replaced",time)
 			elif alive.all(func(u): return roster[u].get("bound_result","") in ["arrived","assault"]): # Assault: stopped to fight at close range.

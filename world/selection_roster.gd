@@ -7,6 +7,7 @@ const Data = preload("res://campaign/production_data.gd")
 const SteelTheme = preload("res://world/steel_theme.gd")
 const CARD_SIZE := Vector2(44,44)
 var expand := Button.new()
+var formation_name := Label.new()
 
 var world
 var commands: Control
@@ -45,7 +46,15 @@ func _init(theatre, command_panel: Control) -> void:
 	expand.toggle_mode = true
 	expand.focus_mode = Control.FOCUS_NONE
 	expand.add_theme_font_size_override("font_size",11)
-	strip.add_child(expand)
+	var formation_picker := VBoxContainer.new()
+	formation_picker.add_theme_constant_override("separation",0)
+	strip.add_child(formation_picker)
+	expand.icon = _formation_grid_icon()
+	expand.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	formation_picker.add_child(expand)
+	formation_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	formation_name.add_theme_font_size_override("font_size",11)
+	formation_picker.add_child(formation_name)
 	heading.tooltip_text = "Click to select one · Shift-click to remove · Scroll for more"
 	heading.mouse_filter = Control.MOUSE_FILTER_PASS
 	var shapes := Label.new()
@@ -135,6 +144,15 @@ func _init(theatre, command_panel: Control) -> void:
 	row.add_theme_constant_override("separation",0)
 	scroll.add_child(row)
 
+static func _formation_grid_icon() -> ImageTexture:
+	var grid := Image.create_empty(24,18,false,Image.FORMAT_RGBA8)
+	for y in 3:
+		for x in 4:
+			var dot := Vector2i(x*6+2,y*6+2)
+			grid.fill_rect(Rect2i(dot+Vector2i(-1,0),Vector2i(3,1)),Color.WHITE)
+			grid.fill_rect(Rect2i(dot+Vector2i(0,-1),Vector2i(1,3)),Color.WHITE)
+	return ImageTexture.create_from_image(grid)
+
 func _process(_delta: float) -> void:
 	if visible: _layout()
 
@@ -186,7 +204,7 @@ func sync() -> void:
 	var chosen_needs: bool = (world.Formations.needs_commander(world.formation) or world.Formations.is_trained(world.formation)) and not has_commander
 	formation_label.text = "No Commander · Line" if chosen_needs else "Formation"
 	formation_label.visible = chosen_needs
-	expand.text = str(world.Formations.SHORT.get(world.formation,"Custom"))+(" ▾" if expand.button_pressed else " ▴")
+	formation_name.text = world.formation_name(world.formation)
 	expand.tooltip_text = "Formations and saved layouts"
 	formation_label.modulate = warn if chosen_needs else Color("#aeb8b0")
 	formation_label.tooltip_text = "This formation needs a Commander riding in the group (select a Commander and press Ctrl+G); until then the group forms a plain Line." if chosen_needs else ""

@@ -221,6 +221,16 @@ func test_unit_spacing_and_bypass() -> void:
 		check(f._units[id].destination == null and f._units[id].position.distance_to(same_goal) <= f.unit_spacing_units()+0.01,"Each squad finishes within one spacing of the shared goal")
 	var settled_gap: float = f._units[a].position.distance_to(f._units[b].position)
 	check(settled_gap >= f.unit_spacing_units()*0.8,"Units ordered to same point de-stack instead of occupying same space (gap %.2f)" % settled_gap)
+	# A crowd stacked on a route-grid point (its first waypoint) still leaves (Turtle's push sat at home, 2026-12-15).
+	var f3 := Forces.new()
+	f3.theatre = true
+	var stack := []
+	for i in 6: stack.append(f3.add_product("infantry",Vector2(290,270)+Vector2(0.03*(i%2),0.02*i)))
+	for id in stack:
+		f3.submit_move(id,Vector2(170,270))
+		f3._units[id].route = PackedVector2Array([Vector2(290,270),Vector2(170,270)]) # Pathfinder routes start on the grid point under the crowd.
+	for i in 900: f3.step(TICK)
+	check(stack.all(func(id): return f3._units[id].position.x < 250.0),"A stacked crowd walks off its shared first waypoint: %s" % [stack.map(func(id): return roundi(f3._units[id].position.x))])
 	# Bypass check: a moving squad steers laterally around a stationary unit standing directly on its line of march.
 	var f2 := Forces.new()
 	f2.theatre = true

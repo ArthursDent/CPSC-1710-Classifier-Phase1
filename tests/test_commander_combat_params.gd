@@ -40,7 +40,7 @@ func _run() -> void:
 	check(order(m,{"type":"attack_objective","units":[unit.id],"target":"enemy_base","route":"west"}).status == "rejected","bad route rejected")
 	check(order(m,{"type":"attack_objective","units":[unit.id],"target":"enemy_base","withdraw_at":120}).status == "rejected","withdraw_at above 100 rejected")
 	var counts := Orders.option_count(Orders.available(m.observation("blue",m.blue_knowledge,m.blue_orders)))
-	check(int(counts.by_type.get("combat_parameters",0)) == 19,"19 combat parameter choices (%s)" % counts.by_type.get("combat_parameters"))
+	check(int(counts.by_type.get("combat_parameters",0)) == 20,"20 combat parameter choices (%s)" % counts.by_type.get("combat_parameters"))
 
 	# Route: a north flank swings well north of the direct path.
 	var direct := order(m,{"type":"attack_objective","units":[unit.id],"target":"enemy_base"})

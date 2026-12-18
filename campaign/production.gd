@@ -18,7 +18,6 @@ const SPACING := 14.0 # Minimum distance between buildings, in map units.
 const OUTPOST := Vector2(240,285) # Centre of the build area.
 const BUILD_RADIUS := 220.0
 const BUILD_REACH := 30.0 # A builder this close (map units) to a site advances its construction.
-const UAV_ISR_START := 5 # Small ISR per minute from a new UAV Factory (user, 2026-11-26; no longer waits for imports, 2026-12-09).
 const DEFAULT_AMMO_ALLOCATION := {"ammo_bullets": 50, "ammo_shells": 25, "ammo_rockets": 25}
 const BAY_GAP_M := 5.0 # Metres between a building's front and its production bay (the bay pad's centre is 4 m further).
 const RALLY_DISTANCE := 16.0 # Map units from the bay to the automatic rally point.
@@ -214,7 +213,7 @@ func add_building(kind: String, at: Vector2, built := false, axis := Vector2i.DO
 		buildings[id]["uav_allocation"] = {}
 		for role: String in Data.UAV_ROLES:
 			var small := floori(uav_capacity("small"))
-			buildings[id].uav_allocation[role] = {"small":mini(UAV_ISR_START,small) if role == "isr" else small,"medium":0,"large":0}
+			buildings[id].uav_allocation[role] = {"small":small if role == "attack" else 0,"medium":0,"large":0}
 	return id
 
 # Where a finished unit appears: the production bay in front of the door (fronts face +y).
@@ -268,10 +267,6 @@ func placement_error(kind: String, at: Vector2, mining = null, working_age: floa
 		if kind != "iron_mine": at = mining.free_deposit(resource,at).position
 	elif not Map.enabled and not Data.BUILDINGS[kind].get("anywhere",false) and at.distance_to(OUTPOST) > BUILD_RADIUS:
 		return "Too far from the outpost"
-	var gold_site := {} # A Gold Mine near a free gold deposit stands on it (user, 2026-12-13).
-	if kind == "gold_mine" and mining != null:
-		gold_site = mining.free_deposit("gold",at,30.0)
-		if not gold_site.is_empty(): at = gold_site.position
 	if Map.enabled and kind not in ["ammo_cache","antiair_battery","airstrip"]:
 		for site in neighbours:
 			if site.outpost and Map.in_territory(site.home_site_id,at) and not (outpost and Map.in_territory(home_site_id,at)):
@@ -279,7 +274,7 @@ func placement_error(kind: String, at: Vector2, mining = null, working_age: floa
 	var rect := footprint_rect(kind,at,axis)
 	if kind in ["gold_mine","iron_mine"] and mining != null:
 		for deposit: Dictionary in mining.deposits:
-			if deposit.get("id","") != gold_site.get("id","-") and deposit.get("resource","gold") in ["gold","iron"] and rect.intersects(Rect2(deposit.position-Vector2(14,11)/World.METRES_PER_UNIT,Vector2(28,22)/World.METRES_PER_UNIT)):
+			if deposit.get("resource","gold") in ["gold","iron"] and rect.intersects(Rect2(deposit.position-Vector2(14,11)/World.METRES_PER_UNIT,Vector2(28,22)/World.METRES_PER_UNIT)):
 				return "Keep the ore deposit clear"
 	if Map.enabled:
 		if Map.excluded_rect(rect):
@@ -351,7 +346,6 @@ func place(kind: String, at: Vector2, economy, mining = null, side := "blue", ax
 	elif kind == "gold_mine" and mining != null:
 		var gold: Dictionary = mining.free_deposit("gold",at,30.0)
 		if not gold.is_empty():
-			at = gold.position
 			gold.owner = side
 			claimed = gold.id
 			if Map.enabled: gold["credited_site_id"] = home_site_id

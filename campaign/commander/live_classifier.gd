@@ -2,7 +2,7 @@ extends RefCounted
 
 # A separate local process receives behaviour only. Helper identities never cross this boundary.
 const Recorder = preload("res://campaign/commander/recorder.gd")
-const WINDOW := 12
+const WINDOW := 6
 var sides := {"red":fresh_side(),"blue":fresh_side()}
 var directory := ""
 var pid := -1
@@ -15,18 +15,23 @@ var startup_error := ""
 static func fresh_side() -> Dictionary:
 	return {"history":[],"identity":"","confidence":0.0,"classified":-1,"active":-1,
 		"prediction":[],"predicted":-1,"displayed":false,"message":"Waiting for identification",
-		"correct":false,"scored":0,"error":""}
+		"correct":false,"scored":0,"correct_count":0,"error":""}
 
 func start() -> void:
 	if directory != "" or startup_error != "": return
 	var python := OS.get_environment("DRONE_CLASSIFIER_PYTHON")
-	if python == "": python = ProjectSettings.globalize_path("res://outputs/neural-practice-adaptation-20261205/venv/Scripts/python.exe")
-	if not FileAccess.file_exists(python) or not FileAccess.file_exists("res://assets/commander_networks/identity.json"):
+	if python == "":
+		for candidate: String in ["res://.venv/Scripts/python.exe","res://outputs/neural-practice-adaptation-20261205/venv/Scripts/python.exe"]:
+			var full := ProjectSettings.globalize_path(candidate)
+			if FileAccess.file_exists(full):
+				python = full
+				break
+	if python == "" or not FileAccess.file_exists(python) or not FileAccess.file_exists("res://assets/commander_networks/identity.json"):
 		startup_error = "Local classifier runtime unavailable"
 		return
 	directory = ProjectSettings.globalize_path("res://outputs/live-classifier/%d-%d" % [OS.get_process_id(),Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)
-	pid = OS.create_process(python,[ProjectSettings.globalize_path("res://tools/classifier_data/live_inference.py"),"--directory",directory],false)
+	pid = OS.create_process(python,[ProjectSettings.globalize_path("res://tools/classifier_data/live_inference.py"),"--directory",directory,"--window",str(WINDOW)],false)
 	started_at = Time.get_ticks_msec()
 	if pid <= 0: startup_error = "Could not start local classifier"
 
@@ -67,6 +72,7 @@ func complete(side: String, request: Dictionary, orders: Array, failed: bool) ->
 			predicted.sort()
 			state.correct = actual == predicted
 			state.scored += 1
+			if state.correct: state.correct_count = int(state.get("correct_count",0))+1
 			state.message = ("Correct: " if state.correct else "Miss: ")+order_text(predicted)
 		elif state.identity != "":
 			state.correct = false

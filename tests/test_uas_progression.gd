@@ -25,6 +25,7 @@ func _run() -> void:
 	economy.gold = 10000.0
 	var production := Production.new()
 	var factory := production.add_building("uav_factory",Vector2(300,300),true)
+	check(production.set_uav_allocation(factory,"isr",{"small":5}) == "","Small ISR pool can be turned on (new factories build none)")
 	production.step(60.0,null,economy)
 	check(economy.stockpiles.uas_small_isr == 2 and economy.stockpiles.uas_small_attack == 5,
 		"Half-rate pools complete 2 Small ISR and 5 Small Attack UAVs in the first minute")

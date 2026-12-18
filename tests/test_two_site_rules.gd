@@ -97,6 +97,7 @@ func ridge_pass_case() -> void:
 	check(info.outpost_hills.size() == 2,"Both outposts have a northern hill")
 	check(info.hills_m.size() >= 17 and info.woods_m.size() >= 14,"Ridge Pass has additional rolling hills and woodland patches")
 	ridge_pass_cover_case(info,pad_height)
+	ridge_pass_approaches_case(neutral,pad_height,field)
 	var west_yard: Dictionary = definition.placement.map_edit_20261126.export_hubs[0]
 	check(Map.point([west_yard.extent_m[0],1750]).x < 15.0,"Blue Export Hub clearing is at the far west map edge")
 	for hill: Dictionary in info.outpost_hills:
@@ -112,6 +113,30 @@ func ridge_pass_case() -> void:
 	Map.configure(false)
 	check(not Map.enabled and not Map.ridge_pass and World.BOUNDS == Rect2(0,-540,960,1620) and Field.BOUNDS.size == Vector2(960,540),"Disabling Ridge Pass restores legacy map bounds and identity")
 	check(Landforms.hill_strength(Vector2(210,170)) > 0.9,"Disabling Ridge Pass restores legacy hills")
+
+func ridge_pass_approaches_case(neutral: Vector2, pad_height: float, field: Field) -> void:
+	for side in ["west","east"]:
+		var point := func(x: float, y: float) -> Vector2:
+			return Map.point([x if side == "west" else 2830.0-x,y])
+		for x in range(900,1201,50):
+			var sheltered: Vector2 = point.call(x,1480)
+			var exposed: Vector2 = point.call(x,1750)
+			check(World.passable(sheltered,"rifle") and not field.clear_sight(neutral,sheltered)
+				and not field.clear_sight(sheltered,neutral),"The north fold screens infantry at %s %d m" % [side,x])
+			check(World.terrain_at(exposed) == "Open" and field.clear_sight(neutral,exposed)
+				and field.clear_sight(exposed,neutral),"The central lane stays exposed at %s %d m" % [side,x])
+		var exit: Vector2 = point.call(1310,1510)
+		check(field.clear_sight(exit,neutral),"Infantry emerges from the fold before reaching the objective on "+side)
+		var bypass: Array[Vector2] = [point.call(1080,2250),point.call(1270,2030),neutral]
+		for index in 2:
+			var start := bypass[index]
+			var end := bypass[index+1]
+			check(ridge_route_legal(start,end,World.route(start,end,"technical",field),"technical"),
+				"The southern bypass has a legal vehicle exit on "+side)
+			for sample in 11:
+				var at := start.lerp(end,sample/10.0)
+				check(absf(Map.height_at(World.to_metres(at))-pad_height) < 0.05 and World.passable(at,"technical"),
+					"The bypass exit is graded for vehicles on "+side)
 
 func ridge_pass_cover_case(info: Dictionary, pad_height: float) -> void:
 	var forces := Forces.new()

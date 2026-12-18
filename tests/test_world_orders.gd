@@ -152,9 +152,17 @@ func _run() -> void:
 	step(1.6)
 	game._sync_units(0.0)
 	check(forces.is_prone(squad) and game.unit_nodes[rifle].tactical_tag.text == "▬ PRONE","Prone posture finishes with PRONE tag")
-	squad.suppression = 45.0
+	squad.cover_facing = Vector2.RIGHT
+	squad.cover_at = squad.position
+	squad.suppression = float(forces.Combat.profile(squad).cap)*forces.Combat.PINNED_RATIO
 	game._sync_units(0.0)
 	check(game.unit_nodes[rifle].suppression.visible and game.unit_nodes[rifle].suppression.text.contains("PINNED"),"High suppression shows PINNED tag: "+game.unit_nodes[rifle].suppression.text)
+	var edge: MeshInstance3D = game.unit_nodes[rifle].get("cover_edge")
+	check(edge != null and edge.visible and edge.position.x > 0 and is_zero_approx(edge.position.z),"Cover bar sits on the protected edge")
+	squad.suppression -= 0.1
+	squad.cover_at = squad.position+Vector2(100,0)
+	game._sync_units(0.0)
+	check(game.unit_nodes[rifle].suppression.text.contains("SUPPRESSED") and edge != null and not edge.visible,"Recovery restores suppression and leaving cover clears the bar")
 	# Behind-vehicle tag (its cover lookup is cached at HUD rate; an explicit sync refreshes it).
 	for posture: String in ["prone","prone_down_s","prone_up_s"]: squad.erase(posture)
 	var hull_id: String = forces.add_product("abrams",squad.position+Vector2(1.8,0))
@@ -319,6 +327,27 @@ func _run() -> void:
 	check(mortar.get("ammo_resupply_target","") == cache_id,"Right-clicking a friendly Ammo Cache orders a mortar to resupply")
 	step(6.0)
 	check(mortar.basic_ammo.ammo_shells == 5 and cache.stores.ammo_shells == 0,"The world order transfers the cache's shells to the mortar")
+	var trench := open_point(hunter.position+Vector2(10,20))
+	var trench_cell: Vector2i = forces.field.fine_key(trench)
+	forces.field.structures[trench_cell] = "trench"
+	forces.works_revision += 1
+	view._sync_works()
+	var trench_center: Vector2 = forces.field.key_center(trench_cell)
+	game.shortage_tab.button_pressed = false
+	var occupier: String = forces.add_product("infantry",open_point(trench_center+Vector2(-15,-10)))
+	game.select_unit(occupier)
+	look_at(trench_center)
+	mouse(game.screen_position(trench_center),MOUSE_BUTTON_RIGHT)
+	check(is_instance_valid(game.occupy_marker) and game.occupy_marker.visible and game.occupy_marker.text.ends_with("Trench"),
+		"Right-clicking a trench with infantry confirms the occupy order on the map")
+	var bunker := open_point(trench_center+Vector2(0,55))
+	check(forces.construct("bunker",bunker),"Place a bunker for the occupy check")
+	view._sync_works()
+	var bunker_center: Vector2 = forces.field.structure_position(forces.field.cell_at(bunker))
+	look_at(bunker_center)
+	mouse(game.screen_position(bunker_center),MOUSE_BUTTON_RIGHT)
+	check(is_instance_valid(game.occupy_marker) and game.occupy_marker.visible and game.occupy_marker.text.ends_with("Bunker"),
+		"Right-clicking a bunker with infantry refreshes the occupy indicator")
 
 	game.free()
 	current_scene = null

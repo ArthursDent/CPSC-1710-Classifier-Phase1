@@ -73,11 +73,17 @@ static var MOVING_SUPPRESSION_MULT := 1.35
 static var FLANK_SUPPRESSION_MULT := 1.5
 # Soft cover is stronger against fire from its front (within FRONTAL_HALF_ANGLE of `cover_facing`, the bearing of the
 # first threat to fire on the stopped squad); fire from elsewhere gets only the base COVER value (Concept 3, 2026-12-14).
-# shortcut: frontal_cover_mult is read from settings but has no workbook row yet; add it with the other F&M rows.
-static var FRONTAL_COVER_MULT := 1.5
+static var FRONTAL_COVER_MULT := 1.75 # Lowest of 1.25/1.5/1.75 where cover beats a 1:1 frontal attack (8 seeds, 2026-12-14).
 const FRONTAL_COVER := ["Prone", "Vehicle", "Hills", "Woods", "Wall"]
 const FRONTAL_HALF_ANGLE := PI*0.25
+# Concept 1 (2026-12-14): a suppressed unit engages only inside its narrowed vision cone measured from its actual
+# facing, and turns slower as suppression builds (flank_turn_rate at first, x PINNED_TURN_SCALE at the cap).
+static var PINNED_TURN_SCALE := 0.33
 static var UNIT_SPACING_M := 8.0
+# Fire and maneuver drill settings (Ridge Pass trials, 2026-12-14/15; Global Settings rows).
+static var BOUND_ASSAULT_SHARE := 0.25 # Inside this share of a squad's reach (FULL_ACCURACY_RANGE) a bound ends and all fire.
+static var SUPERIORITY_WAIT_S := 8.0 # Longest a half, or a flanking element, waits for fire superiority before going anyway.
+static var AI_FLANK_DEFENDER_SHARE := 0.4 # AI flank share vs a stationary defender, groups of 5+ (2 of 5); else Formations.FLANK_SHARE.
 
 const XP_LEVELS := [0.0, 100.0, 300.0] # Total XP to reach Level 1, 2, 3.
 const ACCURACY_BY_LEVEL := [1.0, 1.15, 1.3]
@@ -150,8 +156,12 @@ static func apply_settings(settings: Dictionary) -> void:
 	MOMENTUM_RECOVER = clampf(settings.get("suppression_momentum_recover",0.25),0.0,1.0)
 	MOVING_SUPPRESSION_MULT = maxf(1.0,settings.get("moving_suppression_mult",1.35))
 	FLANK_SUPPRESSION_MULT = maxf(1.0,settings.get("flank_suppression_mult",1.5))
-	FRONTAL_COVER_MULT = maxf(1.0,settings.get("frontal_cover_mult",1.5))
+	FRONTAL_COVER_MULT = maxf(1.0,settings.get("frontal_cover_mult",1.75))
+	PINNED_TURN_SCALE = clampf(settings.get("pinned_turn_scale",0.33),0.05,1.0)
 	UNIT_SPACING_M = maxf(0.0,settings.get("unit_spacing_m",8.0))
+	BOUND_ASSAULT_SHARE = clampf(settings.get("bound_assault_share",0.25),0.0,1.0)
+	SUPERIORITY_WAIT_S = maxf(0.0,settings.get("superiority_wait_s",8.0))
+	AI_FLANK_DEFENDER_SHARE = clampf(settings.get("ai_flank_defender_share",0.4),0.0,1.0)
 
 
 static func level(xp: float) -> int:
@@ -210,6 +220,16 @@ static func vision_degrees(unit: Dictionary) -> float:
 static func within_vision(unit: Dictionary, point: Vector2) -> bool:
 	var direction: Vector2 = unit.get("suppression_direction",unit.get("watch_direction",Vector2.LEFT))
 	return absf(direction.angle_to(unit.position.direction_to(point))) <= deg_to_rad(vision_degrees(unit)*0.5)+0.000001
+
+
+# Whether a suppressed unit faces `point` closely enough to engage it (an unsuppressed unit engages all round).
+static func facing_within(unit: Dictionary, point: Vector2) -> bool:
+	if not tunnel_vision(unit) or not unit.has("watch_direction") or unit.position.is_equal_approx(point): return true
+	return absf(Vector2(unit.watch_direction).angle_to(point-unit.position)) <= deg_to_rad(vision_degrees(unit)*0.5)+0.000001
+
+
+static func turn_scale(unit: Dictionary) -> float:
+	return lerpf(1.0,PINNED_TURN_SCALE,suppression_ratio(unit))
 
 
 # Keep the last source direction during recovery; ties retain the existing source.

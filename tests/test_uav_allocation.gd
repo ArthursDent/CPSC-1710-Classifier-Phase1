@@ -28,7 +28,9 @@ func allocation_rules() -> void:
 	p.step(60.0,null,e)
 	check(e.stockpiles.uas_medium_isr == 2 and e.stockpiles.uas_small_isr == 7,"Resuming completes retained partial progress without transferring Small progress")
 	var second := p.add_building("uav_factory",Vector2(340,300),true)
-	check(p.uav_allocation(second,"isr").small == 5,"Second factory has an independent default allocation")
+	check(p.uav_allocation(second,"isr") == {"small":0,"medium":0,"large":0}
+		and is_equal_approx(p.uav_capacity_used(p.uav_allocation(second,"attack")),1.0),
+		"Second factory starts with all Attack capacity on FPVs and no ISR output")
 	p.set_uav_allocation(second,"isr",{"small":10}) # Full, so the capacity cut below leaves it over.
 	p.buildings[second].build_remaining = 30
 	var stock: Dictionary = e.stockpiles.duplicate()

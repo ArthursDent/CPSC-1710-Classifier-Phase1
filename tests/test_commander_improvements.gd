@@ -66,11 +66,12 @@ func _recovery_obs(side := "red") -> Dictionary:
 	var enemy := "blue" if side == "red" else "red"
 	var units := [_unit("G1","infantry",Vector2(1500,300)),_unit("G2","infantry",Vector2(1500,300))]
 	for i in range(6): units.append(_unit("I%d" % i,"infantry",Vector2(1500,300)))
-	var obs := _base_obs(units,{"side":side,"time":1000.0,"home":Vector2(1500,300),
+	var obs := _base_obs(units,{"side":side,"time":1000.0,"home":Vector2(1500,300),"win_rule":"outposts",
 		"holds":[{"id":held,"position":Vector2(1500,300)}],
 		"objectives":[{"id":"outpost:"+enemy+"_north","position":Vector2(900,300),"works":[]},
 			{"id":"outpost:"+side+"_south","position":Vector2(1500,1140),"works":[]}],
-		"outposts":[{"id":"outpost:"+side+"_north","owner":side},{"id":"outpost:"+side+"_south","owner":enemy}],
+		# Live observations give outposts a position; Orders.resolve reads it (contact bounding, 2026-12-14).
+		"outposts":[{"id":"outpost:"+side+"_north","owner":side,"position":Vector2(1500,300)},{"id":"outpost:"+side+"_south","owner":enemy,"position":Vector2(1500,1140)}],
 	})
 	obs.own.sites = [{"id":held+":0","position":Vector2(1500,300),"state":"built","eligible":true,"works":["bunker"]}]
 	return obs

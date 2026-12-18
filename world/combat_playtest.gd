@@ -121,16 +121,18 @@ func _deploy_flank() -> void:
 	var complex: String = production.add_building("training_complex",at(-900,-120),true)
 	production.buildings[complex]["complex_level"] = 2
 	production.add_building("barracks",at(-800,60),true)
-	game.formation = "right_flank"
 	_show(at(-350,0),500.0)
 
-# Use the player's formation order so the automatic demo exercises the real flank script.
+# The automatic demo owns its script. The player formation menu stays manual.
 func _start_maneuver() -> void:
 	var forces = game.forces
 	game.set_fog(false)
 	game.selected_group.assign(forces._units.keys())
 	game.selected_id = game.selected_group[0]
 	game.order_to_point(at(-200,0),Vector2.RIGHT)
+	# This is a choreographed demonstration against a stationary group. Start
+	# on contact so the demo shows the arc even when the opening exchange goes badly.
+	forces.set_group_script(game.selected_group,"right_flank",{"side":1,"flankers":[game.selected_group.back()],"point":at(-200,0),"waypoints":{},"go":false,"early":true})
 	for unit: Dictionary in forces._units.values():
 		var record: Dictionary = unit.get("commander",{})
 		if record.get("script","") == "right_flank":

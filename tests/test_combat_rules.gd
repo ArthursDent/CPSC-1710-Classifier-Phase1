@@ -328,7 +328,7 @@ func _v2_world(game) -> void:
 	check(not f._can_engage(squad,flanker,100.0),"Attached drone spotting cannot bypass personal acquisition")
 	squad.erase("drone_active")
 	f._fire(flanker,squad,"red",0.0)
-	check(f._can_see(squad,flanker,true) and f._can_engage(squad,flanker,100.0),"Firing reveals a flanker through normal world weapon path")
+	check(f._can_see(squad,flanker,true) and not f._can_engage(squad,flanker,100.0),"Firing reveals a flanker at once, but the pinned squad engages it only once it faces it (Concept 1)")
 	check(is_equal_approx(float(flanker.active_fire_until)-f.combat_clock,2.0),"Active-shooter reveal lasts exactly two seconds")
 	f.shell_effects.append({"type":"smoke","position":at-Vector2(10,0),"radius":5.0,"remaining":5.0})
 	check(not f._can_see(squad,flanker,true) and not f._can_engage(squad,flanker,100.0),"Active-shooter exception respects physical sight obstruction")
@@ -575,7 +575,33 @@ func _frontal_cover() -> void:
 	check(is_equal_approx(Combat.cover_strength(unit,"Hills",Vector2(20,60)),Combat.COVER.Hills),"A moving unit gets no frontal bonus")
 	check("Hills" in Combat.ALWAYS_USED,"Hills cover is used at every rank")
 
+# Concept 1: a suppressed unit engages only what it faces, and turns slower the more suppressed it is.
+func _off_axis_engage() -> void:
+	Combat.apply_settings(Forces.ProductionData.DEFAULT_SETTINGS)
+	var f := fresh()
+	var open := find_open_strip()
+	var defender: Dictionary = f._enemies[f.add_enemy_product("infantry",open)]
+	var front: Dictionary = f._units[f.add_product("infantry",open+Vector2(18,0))]
+	var flanker: Dictionary = f._units[f.add_product("infantry",open+Vector2(0,18))]
+	defender.watch_direction = Vector2.RIGHT
+	flanker["active_fire_until"] = INF # Firing: seen at once.
+	var reach: float = f.direct_reach(defender)
+	check(f._can_engage(defender,flanker,reach),"An unsuppressed unit engages a flanker")
+	defender.suppression = Combat.profile(defender).cap
+	defender["suppression_direction"] = Vector2.RIGHT
+	check(f._can_engage(defender,front,reach) and not f._can_engage(defender,flanker,reach),"A pinned unit engages what it faces, not a firing flanker 90 degrees off")
+	check(is_equal_approx(Combat.turn_scale(defender),Combat.PINNED_TURN_SCALE),"A pinned unit turns at the pinned scale")
+	defender["focus"] = flanker.id # Ordered onto the flanker: it turns toward it, slowly.
+	var turns := 0
+	while not f._can_engage(defender,flanker,reach) and turns < 200:
+		f._turn_formations(0.1)
+		defender.suppression = Combat.profile(defender).cap
+		turns += 1
+	var expected: float = (90.0-Combat.vision_degrees(defender)*0.5)/(float(Forces.ProductionData.SETTINGS.get("flank_turn_rate",45.0))*Combat.PINNED_TURN_SCALE)
+	check(absf(turns*0.1-expected) <= 0.21,"The pinned unit engages the flanker after turning (%.1f s, expected %.1f s)" % [turns*0.1,expected])
+
 func _run() -> void:
+	_off_axis_engage()
 	_frontal_cover()
 	_v2_suppression()
 	_woods_detection()

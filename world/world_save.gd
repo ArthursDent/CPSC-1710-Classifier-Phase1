@@ -8,7 +8,7 @@ extends RefCounted
 const PATH := "user://world_save.dat"
 const Registry = preload("res://world/site_registry.gd")
 const MapStart = preload("res://world/two_site_start.gd")
-const VERSION := 161 # Fixed cover facing (cover_facing, cover_at) for frontal cover.
+const VERSION := 167 # Playtest balance and placement rules.
 
 static func snapshot(game) -> Dictionary:
 	var forces = game.forces

@@ -40,7 +40,7 @@ func _run() -> void:
 	f.commander_best_kills = 15
 	var complex_id: String = game.production_view.production.add_building("training_complex",Vector2(300,430),true)
 	game.production_view.production.buildings[complex_id]["complex_level"] = 2
-	check(game.formation_level() == 3 and game.available_formations().has("left_flank"),"Level 3 unlocks the flanks (needs the upgraded complex)")
+	check(game.formation_level() == 3 and not game.available_formations().has("left_flank") and not game.available_formations().has("right_flank"),"Even Level 3 keeps player flanking manual")
 	var at := Vector2(300,330)
 	var ids: Array = []
 	for i in 4: ids.append(f.add_product("infantry",open_point(at+Vector2(-60,(i-1.5)*16.0))))
@@ -62,9 +62,9 @@ func _run() -> void:
 	var from: Vector2 = game.screen_position(target)
 	right_drag(from,from+Vector2(0,-90))
 	var record: Dictionary = f._units[host].commander
-	check(record.get("script","") == "right_flank" and not record.flank.flankers.is_empty(),"Right-drag starts the flank script with a flanking half")
+	check(game.formation == "line" and not record.has("flank"),"Right-drag cannot start an automated player flank")
 	# Any of these orders ends the flank order, even when the squad holding it is not selected.
-	var plan: Dictionary = record.flank.duplicate(true)
+	var plan := {"side":1,"flankers":[ids[3]],"point":target,"waypoints":{},"go":false}
 	var others: Array = ids.filter(func(id): return id != host and f._units.has(id))
 	for id: String in others: f._units[id].sight = 400.0 # The attack click needs a seen enemy.
 	f._update_observations()
@@ -88,7 +88,6 @@ func _run() -> void:
 		f.retro_drills.clear()
 		for id: String in ids:
 			if f._units.has(id): f.submit_stop(id)
-	game.set_formation("right_flank")
 	f.set_group_script(ids,"right_flank",plan)
 	game.select_unit(ids.filter(func(id): return f._units.has(id))[0])
 	for id: String in ids.filter(func(id): return f._units.has(id)).slice(1): game.toggle_unit(id)
@@ -121,7 +120,7 @@ func _run() -> void:
 		f.step(1.0/30)
 		for id: String in flankers:
 			for point: Vector2 in record.flank.waypoints.get(id,[]):
-				widest = maxf(widest,point.distance_to(f._enemies[foe].position))
+				widest = maxf(widest,point.length()) # Waypoints are offsets from the foe.
 		for id: String in ids: # Before the holders die: with half the group flanking they may be the whole base of fire.
 			if f._units.has(id) and not record.flank.flankers.has(id): pinned = pinned or f._units[id].get("focus","") == foe
 		if record.flank.go and not lost: # The squad carrying the Commander dies once the flank is under way, then its heir.
@@ -179,6 +178,53 @@ func _run() -> void:
 	f._enemies.erase(near_point)
 	f._script_flank(f._units[lone],ai_record)
 	check(not ai_record.has("script") and not f._units[lone].has("flank_leg"),"An AI flank ends when its target dies")
+	# An AI flank whose live target nobody sees ends after FLANK_LOST_S, instead of idling the group (woods trace 2026-12-15).
+	var hidden: String = f.add_enemy_product("infantry",at+Vector2(0,-150))
+	f._units[lone].sight = 30.0
+	f._update_observations()
+	var lost_record := {"script":"right_flank","group":[],"flank":{"side":1,"flankers":[lone],"point":at,"target_id":hidden,"waypoints":{},"go":true}}
+	f._units[lone]["orphan_script"] = lost_record
+	check(not f._visible.has(hidden),"The flank target is out of sight")
+	for i in int(f.FLANK_LOST_S)-1: f._script_flank(f._units[lone],lost_record)
+	check(lost_record.has("script"),"A target briefly out of sight keeps the flank")
+	f._script_flank(f._units[lone],lost_record)
+	check(not lost_record.has("script"),"An AI flank ends once its live target has been unseen for %d s" % int(f.FLANK_LOST_S))
+	f._enemies.erase(hidden)
+	f._units[lone].sight = 400.0
+	# A flank follows a moving target: the arc leg and the anchor move with it (meeting-engagement trace 2026-12-14).
+	var walker: String = f.add_enemy_product("infantry",at+Vector2(80,0))
+	f._update_observations()
+	var follow := {"script":"right_flank","group":[],"flank":{"side":1,"flankers":[lone],"point":at+Vector2(80,0),"target_id":walker,"waypoints":{lone:[Vector2(0,60),Vector2(40,60)]},"go":true}}
+	f._units[lone]["orphan_script"] = follow
+	f._script_flank(f._units[lone],follow)
+	f._enemies[walker].position += Vector2(-40,0)
+	f._update_observations()
+	f._script_flank(f._units[lone],follow)
+	check(f._units[lone].destination != null and Vector2(f._units[lone].destination).distance_to(f._enemies[walker].position+Vector2(0,60)) < 14.0 \
+		and Vector2(follow.flank.point) == f._enemies[walker].position,"A flank leg is re-ordered to follow its target as it moves")
+	# The AI sends 2 of 5 against a stationary defender, a quarter (1 of 5) against a target on the move (trials 2026-12-15).
+	f._units.clear()
+	f._enemies.clear()
+	var defender: String = f.add_product("infantry",at)
+	var five: Array = []
+	for i in 5: five.append(f.add_enemy_product("infantry",at+Vector2(60,(i-2)*8)))
+	for id: String in five: f._enemies[id].sight = 400.0
+	f._update_observations()
+	var flankers_of := func() -> int:
+		for id: String in five:
+			if f._enemies[id].has("orphan_script"): return f._enemies[id].orphan_script.flank.flankers.size()
+		return -1
+	check(f.start_ai_flank(five,defender,"left","red") == "" and flankers_of.call() == 2,"Against a stationary defender the AI flanks with 2 of 5")
+	f.end_flank(five,"red")
+	f._units[defender].destination = at+Vector2(-10,0)
+	f._units[defender]["seeking_cover"] = true
+	check(f.start_ai_flank(five,defender,"left","red") == "" and flankers_of.call() == 2,"A defender still walking to cover counts as stationary")
+	f.end_flank(five,"red")
+	check(f.start_ai_flank(five.slice(0,4),defender,"left","red") == "" and flankers_of.call() == 1,"A group under 5 (a restarted flank) keeps a quarter: 1 of 4")
+	f.end_flank(five,"red")
+	f._units[defender].erase("seeking_cover")
+	f._units[defender]["attack_move"] = true
+	check(f.start_ai_flank(five,defender,"left","red") == "" and flankers_of.call() == 1,"Against a moving target the AI flanks with 1 of 5")
 	game.free()
 	if failures == 0: print("PASS: Left/Right Flank split, arc and strike")
 	quit(1 if failures else 0)

@@ -25,7 +25,8 @@ const COMBAT_KEYS := ["hill_accuracy","hill_cover","vehicle_suppression_weight",
 	"vehicle_cover","vehicle_cover_reach_m","cover_search_m",
 	"pinned_suppression_ratio","pinned_move_scale","pinned_fire_rate_scale",
 	"suppression_fire_rate_penalty","suppression_momentum_ratio","suppression_momentum_build","suppression_momentum_recover",
-	"moving_suppression_mult","flank_suppression_mult","unit_spacing_m"]
+	"moving_suppression_mult","flank_suppression_mult","unit_spacing_m",
+	"frontal_cover_mult","pinned_turn_scale","bound_assault_share","superiority_wait_s","ai_flank_defender_share"]
 var failures := 0
 
 func live_combat_settings() -> Dictionary:
@@ -59,7 +60,9 @@ func live_combat_settings() -> Dictionary:
 		"pinned_fire_rate_scale":combat.PINNED_FIRE_RATE_SCALE,"suppression_fire_rate_penalty":combat.SUPPRESSION_FIRE_RATE_PENALTY,
 		"suppression_momentum_ratio":combat.MOMENTUM_RATIO,"suppression_momentum_build":combat.MOMENTUM_BUILD,
 		"suppression_momentum_recover":combat.MOMENTUM_RECOVER,"moving_suppression_mult":combat.MOVING_SUPPRESSION_MULT,
-		"flank_suppression_mult":combat.FLANK_SUPPRESSION_MULT,"unit_spacing_m":combat.UNIT_SPACING_M}
+		"flank_suppression_mult":combat.FLANK_SUPPRESSION_MULT,"unit_spacing_m":combat.UNIT_SPACING_M,
+		"frontal_cover_mult":combat.FRONTAL_COVER_MULT,"pinned_turn_scale":combat.PINNED_TURN_SCALE,"bound_assault_share":combat.BOUND_ASSAULT_SHARE,
+		"superiority_wait_s":combat.SUPERIORITY_WAIT_S,"ai_flank_defender_share":combat.AI_FLANK_DEFENDER_SHARE}
 
 func check_combat_settings(expected: Dictionary, context: String) -> void:
 	var live := live_combat_settings()
@@ -153,6 +156,7 @@ func _fixture() -> void:
 	check(Reader.read("user://missing.xlsx").error.contains("not found"),"A missing workbook is reported")
 
 	check(Balance.number("60s") == 60.0 and is_equal_approx(Balance.number(".15 per second"),0.15) and Balance.number("1,200 units") == 1200.0 and Balance.number("None") == null,"Numbers are taken from text with units")
+	check(is_equal_approx(Balance.number("8.3333333333333329E-2"),1.0/12.0) and Balance.number("3 engineers") == 3.0,"Excel's scientific notation is read with its exponent")
 	check(Balance.rate("1.25 per second") == 1.25 and Balance.rate("1") == 1.0 and Balance.rate("None") == 0.0 and Balance.rate("1 in air at a time") == null,"Rates need a plain number or 'per second'")
 	check(Balance.armor("Heayv Armor") == "heavy armor" and Balance.armor("Light armor") == "light armor" and Balance.armor("Medium Armor") == "medium armor" and Balance.armor("unarmored") == "unarmored","Armor classes, typos included")
 	check(Balance.penetration("0.5") == 50.0 and Balance.penetration("50%") == 50.0 and Balance.penetration("20") == 20.0 and Balance.penetration("0") == 0.0,"Armor penetration as a fraction or a percent")
@@ -246,6 +250,8 @@ func check_strategy_balance(context: String) -> void:
 func _real_workbook() -> void:
 	check(FileAccess.file_exists(Balance.PATH),"Balance workbook is in the project: %s" % Balance.PATH)
 	check(Balance.load_workbook(),"Real workbook loads: %s" % [Balance.warnings])
+	check(Data.BUILDINGS.ammo_cache.seconds == 15.0 and Data.PRODUCTS.engineer.name == "Engineers",
+		"Playtest build time and Engineers name agree with the shipped workbook")
 	check_combat_settings(Data.SETTINGS,"Real workbook")
 	check_strategy_balance("Real workbook")
 	for id: String in ["research_output","research_machine_gun_cost","research_shock_cost","research_raider_cost","research_grenades_cost","research_specialist_cost","research_cqb_cost","research_fast_rope_cost","research_airborne_drones_cost","research_capacity_cost","research_sniper_cost","research_tier_1_score","research_tier_2_score","research_tier_3_score","research_tier_4_score","equipment_machine_gun_cost","equipment_body_armour_cost","equipment_grenades_cost","equipment_javelin_cost","equipment_stinger_cost","equipment_sniper_cost"]:

@@ -44,20 +44,29 @@ func run() -> void:
 			else: cover += node.multimesh.instance_count
 		elif parts[0] == "Rocks":
 			if parts[-1] == "near": rocks += node.multimesh.instance_count
-			check(mesh.surface_get_material(0) is StandardMaterial3D,"Boulders no longer load scanned-rock shaders")
+			check(mesh.surface_get_material(0) is ShaderMaterial,"Boulders use grounded rock shader")
 		elif parts[0] == "Ridge":
 			if parts[-1] == "near":
 				rocks += node.multimesh.instance_count
 				if int(parts[-2]) >= 4: cliffs += node.multimesh.instance_count
 		else: continue
 		for surface in mesh.get_surface_count():
-			var material: StandardMaterial3D = mesh.surface_get_material(surface)
+			var material: Material = mesh.surface_get_material(surface)
 			check(material != null,"Scenery material present")
 			if parts[0] in ["Woods","Edge"]:
-				check(material.albedo_texture != null,"Poly Haven tree surface retains albedo texture")
+				if material is ShaderMaterial:
+					check(material.get_shader_parameter("atlas") != null,"Poly Haven foliage shader binds atlas texture")
+				else:
+					var std := material as StandardMaterial3D
+					check(std != null and (std.albedo_texture != null or std.vertex_color_use_as_albedo),"Poly Haven tree surface retains bark texture or core vertex colour")
+					check(std == null or std.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA,"No alpha-blended scenery")
+			elif parts[0] in ["Rocks","Ridge"]:
+				var rock_mat := material as ShaderMaterial
+				check(rock_mat != null and rock_mat.get_shader_parameter("albedo_map") != null and rock_mat.get_shader_parameter("normal_map") != null,"Rock/ridge surface uses grounded rock shader with maps")
 			else:
-				check(material.vertex_color_use_as_albedo,"Authored vertex colours enabled")
-			check(material.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA,"No alpha-blended scenery")
+				var std := material as StandardMaterial3D
+				check(std != null and std.vertex_color_use_as_albedo,"Authored vertex colours enabled")
+				check(std != null and std.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA,"No alpha-blended scenery")
 	check(trees == game.tree_spots.size(),"All seeded woods trees retained")
 	check(cover == game.cover_count and far_cover == cover,"Ground cover density unchanged across LODs")
 	check(rocks == game.rock_count and cliffs > 10,"Cliffs replace existing ridge rocks without adding density")

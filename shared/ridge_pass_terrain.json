@@ -1439,16 +1439,28 @@
     1219
    ],
    [
-    1396,
+    1340,
     1322
    ],
    [
-    1253,
-    1439
+    1230,
+    1390
    ],
    [
-    1007,
-    1481
+    1135,
+    1410
+   ],
+   [
+    1060,
+    1370
+   ],
+   [
+    988,
+    1435
+   ],
+   [
+    900,
+    1420
    ],
    [
     812,
@@ -1477,15 +1489,27 @@
     1381
    ],
    [
-    1823,
-    1481
+    1930,
+    1420
    ],
    [
-    1577,
-    1439
+    1842,
+    1435
    ],
    [
-    1434,
+    1770,
+    1370
+   ],
+   [
+    1695,
+    1410
+   ],
+   [
+    1600,
+    1390
+   ],
+   [
+    1490,
     1322
    ],
    [
@@ -1495,16 +1519,16 @@
   ],
   [
    [
-    1515,
-    1992
+    1270,
+    1960
    ],
    [
-    1489,
-    2082
+    1205,
+    2050
    ],
    [
-    1170,
-    2113
+    1090,
+    2110
    ],
    [
     927,
@@ -1515,22 +1539,22 @@
     1952
    ],
    [
-    1153,
-    1913
+    1080,
+    1915
    ],
    [
-    1515,
-    1880
+    1210,
+    1895
    ]
   ],
   [
    [
-    1315,
-    1880
+    1620,
+    1895
    ],
    [
-    1677,
-    1913
+    1750,
+    1915
    ],
    [
     1954,
@@ -1541,16 +1565,16 @@
     2047
    ],
    [
-    1660,
-    2113
+    1740,
+    2110
    ],
    [
-    1341,
-    2082
+    1625,
+    2050
    ],
    [
-    1315,
-    1992
+    1560,
+    1960
    ]
   ],
   [
@@ -2094,5 +2118,5 @@
    ]
   ]
  ],
- "notes": "Height, rendered relief, movement and LOS use this one grid. Central mountain footprint is impassable; connected ridges and outpost hills have legal foot approaches. Open central and southern vehicle lanes are baked flat."
+ "notes": "A continuous northern fold screens the infantry approach. The central lane stays flat and exposed. The southern vehicle bypass has a graded exit to the objective."
 }

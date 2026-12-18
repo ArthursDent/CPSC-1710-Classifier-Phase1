@@ -24,16 +24,25 @@ const ARENAS := {
 
 var seeds := [1,2,3,4]
 var tracing := false
+var five := false # `five`: 5 infantry companies a side, flanks split by start_ai_flank (2 of 5 vs a defender).
 
 func _initialize() -> void:
 	call_deferred("run")
 
 func run() -> void:
 	if "quick" in OS.get_cmdline_user_args(): seeds = [1,2]
+	if "five" in OS.get_cmdline_user_args():
+		five = true
+		seeds = [1,2,3,4,5,6,7,8]
 	if "trace" in OS.get_cmdline_user_args():
 		tracing = true
 		Map.configure(true,true,"ridge_pass")
-		print(trial({"test":"infantry","arena":"hills","ratio":"even"},{"m":OS.get_cmdline_user_args()[1] if OS.get_cmdline_user_args().size() > 1 else "bound","m_size":1,"f_size":1},1))
+		# trace [doctrine] [arena] [f doctrine] [seed] [five]
+		var a := OS.get_cmdline_user_args()
+		five = "five" in a
+		if "forced" in a: Forces.Combat.AI_FLANK_DEFENDER_SHARE = 0.25 # The earlier run: a quarter, with 2 of 5 forced below.
+		print(trial({"test":"infantry","arena":a[2] if a.size() > 2 else "hills","ratio":"even"},{"m":a[1] if a.size() > 1 else "bound","f":a[3] if a.size() > 3 else "frontal",
+			"m_size":1,"f_size":1},int(a[4]) if a.size() > 4 else 1))
 		quit()
 		return
 	Map.configure(true,true,"ridge_pass")
@@ -52,7 +61,12 @@ func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	for config: Dictionary in configs:
 		var matchups: Array = []
-		if "defender" in args:
+		if five:
+			if config.test != "infantry" or config.ratio != "even": continue
+			for doctrine: String in ["flank","frontal"]:
+				matchups.append({"m":doctrine,"m_size":1,"f_size":1})
+				matchups.append({"m":doctrine,"f":"hold","m_size":1,"f_size":1})
+		elif "defender" in args:
 			# Side M attacks a side F that holds its ground from cover: Frontal is the control attack.
 			for doctrine: String in ["frontal","bound","flank","flank_early"]:
 				matchups.append({"m":doctrine,"f":"hold","m_size":1 if config.ratio == "even" else 2,"f_size":1})
@@ -80,15 +94,19 @@ func run() -> void:
 				print("%s %s %s %s(x%d) vs %s(x%d) seed %d: %s in %.0fs  M lost %.0f%%  F lost %.0f%%" % [
 					config.test,config.arena,config.ratio,matchup.m,matchup.m_size,matchup.get("f","frontal"),matchup.f_size,s,r.winner,r.seconds,
 					100.0*r.m.lost_fraction,100.0*r.f.lost_fraction])
-	var file := FileAccess.open(OUT+"results.json",FileAccess.WRITE)
+	var file := FileAccess.open(OUT+("results_five.json" if five else "results.json"),FileAccess.WRITE)
 	file.store_string(JSON.stringify(results,"  "))
-	file = FileAccess.open(OUT+"summary.md",FileAccess.WRITE)
+	file = FileAccess.open(OUT+("summary_five.md" if five else "summary.md"),FileAccess.WRITE)
 	file.store_string(summary(results))
 	print(summary(results))
 	print("Trials: %d in %.0f s" % [results.size(),(Time.get_ticks_msec()-started)/1000.0])
 	quit()
 
 func composition(test: String, multiple: int) -> Array:
+	if five:
+		var rifles: Array = []
+		for i in 5*multiple: rifles.append("infantry")
+		return rifles
 	var base: Array = ["infantry","infantry","infantry","infantry"] if test == "infantry" else ["infantry","infantry","infantry","bradley"]
 	var out: Array = []
 	for i in multiple: out.append_array(base)
@@ -99,7 +117,7 @@ func deploy(f, side: String, at: Vector2, toward: Vector2, products: Array, spac
 	var ids: Array = []
 	var forward := at.direction_to(toward)
 	var across := forward.orthogonal()
-	var per_rank := 4
+	var per_rank := 5 if five else 4
 	for i in products.size():
 		var rank := i/per_rank
 		var file_i := i%per_rank
@@ -173,8 +191,8 @@ func trial(config: Dictionary, matchup: Dictionary, s: int) -> Dictionary:
 			if tracing and int(clock)%4 == 0:
 				for side: String in sides:
 					for u: Dictionary in roster(f,side).values():
-						print("%5.1f %s %-9s %-14s (%5.0f,%5.0f) hp %3.0f task %-6s drill %s am %s dest %s cover %-8s prone %s supp %4.1f volleys %s tgt %s" % [clock,side,sides[side].doctrine,u.id,u.position.x,u.position.y,u.hp,
-							sides[side].task.get(u.id,""),u.get("bound_drill","-"),u.get("attack_move",false),u.destination != null,f.cover_of(u),u.get("prone",false),float(u.get("suppression",0.0)),u.get("volleys",0),u.get("target","")])
+						print("%5.1f %s %-9s %-14s (%5.0f,%5.0f) hp %3.0f task %-6s drill %s am %s dest %s cover %-8s prone %s supp %4.1f volleys %s tgt %s scr %s sees %s" % [clock,side,sides[side].doctrine,u.id,u.position.x,u.position.y,u.hp,
+							sides[side].task.get(u.id,""),u.get("bound_drill","-"),u.get("attack_move",false),u.destination != null,f.cover_of(u),u.get("prone",false),float(u.get("suppression",0.0)),u.get("volleys",0),u.get("target",""),u.get("orphan_script",{}).get("script",""),roster(f,"red" if side == "blue" else "blue").values().filter(func(e): return sees(f,side,e)).map(func(e): return e.id)])
 		f.step(STEP)
 		clock += STEP
 		for side: String in sides:
@@ -221,7 +239,7 @@ func decide(f, side: String, sides: Dictionary, clock: float) -> void:
 		"bound":
 			bound_doctrine(f,side,info,own,visible,objective)
 		"flank","flank_early":
-			flank_doctrine(f,side,info,own,visible,objective,info.doctrine == "flank_early")
+			flank_doctrine(f,side,info,own,visible,objective,info.doctrine == "flank_early",clock)
 		"hold":
 			# A defender: rifle companies take the best cover within 25 m once, then hold and fire from there.
 			if not info.get("dug_in",false):
@@ -271,7 +289,7 @@ func bound_doctrine(f, side: String, info: Dictionary, own: Array, visible: Arra
 		for id: String in cover: info.task[id] = "cover"
 
 # Forces.start_ai_flank on first contact: the group splits into a base of fire and a flanking element.
-func flank_doctrine(f, side: String, info: Dictionary, own: Array, visible: Array, objective: Vector2, early := false) -> void:
+func flank_doctrine(f, side: String, info: Dictionary, own: Array, visible: Array, objective: Vector2, early := false, clock := 0.0) -> void:
 	var active := false
 	for u: Dictionary in own:
 		var record: Dictionary = u.get("commander",u.get("orphan_script",{}))
@@ -286,6 +304,14 @@ func flank_doctrine(f, side: String, info: Dictionary, own: Array, visible: Arra
 		var ids: Array = own.map(func(u): return u.id)
 		if f.start_ai_flank(ids,target.id,dir,side,early) == "":
 			info.flanks += 1
+			if "forced" in OS.get_cmdline_user_args() and ids.size() >= 5: # Trace only: the earlier forced 3/2 split.
+				for u: Dictionary in own:
+					if u.get("orphan_script",{}).get("script","") in ["left_flank","right_flank"]:
+						u.orphan_script.flank.flankers.assign(ids.slice(ids.size()-2))
+			if tracing:
+				var sent: int = own.map(func(u): return u.get("orphan_script",{}).get("flank",{}).get("flankers",[]).size()).max()
+				print("FLANK START t=%.0f group %d flankers %d target %s dest %s seeking %s am %s" % [clock,ids.size(),sent,target.id,
+					target.destination != null,target.get("seeking_cover",false),target.get("attack_move",false)])
 			return
 	for u: Dictionary in own: march(f,info,u,objective)
 

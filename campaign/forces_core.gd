@@ -3307,7 +3307,7 @@ func submit_stop(id: String) -> bool:
 	unit.destination = null
 	unit.erase("trench_climb_remaining")
 	unit.erase("trench_crossing_to")
-	for key in ["focus","suppress_at","work_queue","work_queue_error","work_cell","rail_queue","rail_site","pipe_queue","freight_order","boarding_train","arrive_facing","move_cohort","flank_leg","flank_cover","boarding","returning","breach_task","search","retro","bound_drill","seeking_cover","prone_on_arrival","ammo_resupply_target","ammo_return_pos","ammo_redeploy","fpv_attack","attack_move","halt_s"]:
+	for key in ["focus","suppress_at","work_queue","work_queue_error","work_cell","rail_queue","rail_site","pipe_queue","freight_order","boarding_train","arrive_facing","move_cohort","flank_leg","flank_close","flank_cover","boarding","returning","breach_task","search","retro","bound_drill","seeking_cover","prone_on_arrival","ammo_resupply_target","ammo_return_pos","ammo_redeploy","fpv_attack","attack_move","halt_s"]:
 		unit.erase(key)
 	unit.breach_cell = null
 	unit.sabotage_cell = null
@@ -4403,6 +4403,7 @@ func _advance(unit: Dictionary, delta: float) -> void:
 		var speed: float = unit.speed
 		var ground := ""
 		var movement_kind: String = unit.get("move_kind",unit.kind)
+		var ground_vehicle: bool = movement_kind != "rifle" and not is_air(unit) and not unit.get("aircraft",false)
 		if movement_kind != "large_drone":
 			ground = _terrain(point)
 			var factor := 1.0 if unit.kind == "delivery_truck" and not World.BOUNDS.has_point(point) \
@@ -4447,7 +4448,9 @@ func _advance(unit: Dictionary, delta: float) -> void:
 						points[0] = free_end
 						unit.destination = free_end
 						distance = point.distance_to(points[0])
-			if spacing > 0.0 and distance > 0.05:
+			# A near intermediate waypoint is stepped onto, not bypassed: a crowd stacked on its first waypoint
+			# sidestepped by the tiny remaining distance forever (Turtle push stuck at home, 2026-12-15).
+			if spacing > 0.0 and distance > (0.05 if points.size() == 1 else spacing*0.25):
 				var forward := point.direction_to(points[0])
 				var right := Vector2(-forward.y,forward.x)
 				var blocker := {}
@@ -4459,9 +4462,11 @@ func _advance(unit: Dictionary, delta: float) -> void:
 						# (every moving unit against both rosters; 2.5k checks, 8.8 ms a tick late in Ridge Pass, 2026-12-17).
 						var rel: Vector2 = other.position-point
 						var d := rel.length()
-						if d < nearest_d and d > 0.001 and rel.dot(forward) > -0.15*d:
-							nearest_d = d
-							blocker = other
+						if not (d < nearest_d and d > 0.001 and rel.dot(forward) > -0.15*d): continue
+						if not _unit_needs_spacing(other): continue
+						if other.get("sniper_host","") == unit.id or other.get("boarding","") == unit.id: continue
+						nearest_d = d
+						blocker = other
 				if not blocker.is_empty():
 					var rel: Vector2 = blocker.position-point
 					var lat_dot := rel.dot(right)
@@ -4473,6 +4478,7 @@ func _advance(unit: Dictionary, delta: float) -> void:
 						var dir := (forward+right*sgn*(0.85+push)).normalized()
 						var cand := point+dir*step_len
 						if not _in_bounds(cand) or not _passable(cand,movement_kind) or field.rock_at(cand): continue
+						if ground_vehicle and field.vehicle_obstacle_blocks(point,cand): continue
 						if in_trench(unit) and field.piece_at(cand) != "trench": continue
 						if unit.kind == "rifle" and Combat.TRENCH_CLIMB_SECONDS > 0.0 and not _trench_transition(point,cand).is_empty(): continue
 						unit.position = cand
@@ -4488,6 +4494,11 @@ func _advance(unit: Dictionary, delta: float) -> void:
 				unit["trench_crossing_to"] = crossing.after
 				unit["trench_climb_remaining"] = Combat.TRENCH_CLIMB_SECONDS
 				break
+		if ground_vehicle and field.vehicle_obstacle_blocks(point,point.move_toward(points[0],remaining*speed)):
+			if not _assign_route(unit,unit.destination):
+				unit.destination = null
+				unit.route = PackedVector2Array()
+			return
 		if distance > 0:
 			unit.watch_direction = point.direction_to(points[0])
 			unit["moved"] = true # This step it faces where it is going (`_turn_formations`).
@@ -4514,8 +4525,6 @@ func _mine_stepped_on(unit: Dictionary, side: String = "red") -> Vector2i:
 	if is_air(unit) or is_building(unit):
 		return Vector2i(-1,-1)
 	var previous: Variant = unit.get("mine_prev")
-	if previous != null and previous == unit.position:
-		return Vector2i(-1,-1)
 	unit["mine_prev"] = unit.position
 	if field.structures.is_empty():
 		return Vector2i(-1,-1)
@@ -4528,6 +4537,9 @@ func _step_mine(unit: Dictionary, side: String, damage: Dictionary, blue_credit:
 		return
 	field.remove_structure(mine)
 	works_revision += 1
+	var position := Battlefield.key_center(mine)
+	if side == controlled_side or _observed(unit) or _observed({"position":position,"kind":"minefield"}):
+		shell_effects.append({"type":"HE","position":position,"remaining":SHELL_LIFE,"radius":Battlefield.FINE})
 	_hit(damage, unit.id, MINE_DAMAGE)
 	if side == "red":
 		blue_credit[unit.id] = true
@@ -4582,6 +4594,8 @@ func _can_engage(unit: Dictionary, other: Dictionary, reach: float) -> bool:
 	if other.kind == "large_drone":
 		return false
 	if Combat.tunnel_vision(unit) and not _can_see(unit,other,true):
+		return false
+	if not Combat.facing_within(unit,other.position): # Seen at once when it fires, but engaged only once faced.
 		return false
 	if other.get("special_forces",false) and not _can_see(unit,other):
 		return false
@@ -5454,7 +5468,10 @@ func _turn_formations(delta: float) -> void:
 			if moved or not unit.has("watch_direction") or is_air(unit) or unit.get("aircraft",false):
 				continue
 			var at: Vector2
-			if Combat.tunnel_vision(unit) and unit.has("suppression_direction"):
+			var focus := _focus(unit) if Combat.tunnel_vision(unit) else {}
+			if focus.has("position"): # An ordered target: turn toward it, slowly, even against the suppressing fire.
+				at = focus.position
+			elif Combat.tunnel_vision(unit) and unit.has("suppression_direction"):
 				at = unit.position+unit.suppression_direction
 			elif unit.get("reload",0.0) > 0.000001 and unit.has("aim"):
 				at = unit.aim
@@ -5467,7 +5484,8 @@ func _turn_formations(delta: float) -> void:
 			var wanted: Vector2 = unit.position.direction_to(at)
 			if Combat.penalty(unit) > 0.0:
 				var turn: float = unit.watch_direction.angle_to(wanted)
-				wanted = unit.watch_direction.rotated(clampf(turn,-rate*delta,rate*delta))
+				var turn_step: float = rate*Combat.turn_scale(unit)*delta
+				wanted = unit.watch_direction.rotated(clampf(turn,-turn_step,turn_step))
 			unit.watch_direction = wanted.normalized()
 			unit["turns"] = true # The world draws this heading instead of the last aim point.
 
@@ -5908,6 +5926,9 @@ func _theatre_combat(delta: float) -> void:
 			if is_same(blue_targets,_enemies):
 				blue_targets = _enemies.duplicate()
 			blue_targets[tid] = _combatant(tid)
+	# Minefields can outlive the enemy army. Check before the no-combat fast path.
+	for unit: Dictionary in _units.values():
+		if unit.hp > 0.0: _step_mine(unit,"blue",damage,blue_credit)
 	if _enemies.is_empty() and _neutrals.is_empty() and _world_buildings.is_empty() and damage.is_empty() and is_same(blue_targets,_enemies) \
 			and not _units.values().any(func(u): return String(u.get("focus","")).begins_with("bunker:")):
 		return
@@ -6003,7 +6024,6 @@ func _theatre_combat(delta: float) -> void:
 	_use_target_grid(blue_targets) # Red formations have finished moving for this pass.
 	for unit: Dictionary in _units.values():
 		if unit.hp <= 0.0: continue # Killed earlier in this pass (a grenade); still in the snapshot.
-		_step_mine(unit,"blue",damage,blue_credit)
 		if unit.special_forces and not unit.spotted:
 			continue
 		if not FIRE_RANGE.has(unit.kind) or unit.reload > 0.000001 or unit.get("unarmed",false) or unit.get("disengage",false) or _march_holds_fire(unit) or out_of_ammo(unit):

@@ -11,14 +11,15 @@ const IDS := ["pine_tree_01", "fir_tree_01", "fir_sapling_medium", "tree_small_0
 const DIR := "res://assets/third_party/polyhaven_trees/"
 const NEEDLES := "res://assets/third_party/ambientcg/tree_needles.png"
 const LEAVES := "res://assets/third_party/ambientcg/tree_leaves.png"
+const FOLIAGE_SHADER := "res://world/foliage.gdshader"
 
 # Per-species crown & trunk tuning:
-# [atlas, tint, near_cards, far_cards, near_card_size, far_card_size, trunk_r_base, trunk_h, seed]
+# [atlas, tint, dry_tint, core_color, near_cards, far_cards, near_card_size, far_card_size, trunk_r_base, trunk_h, seed, is_conifer]
 const SPECIES_CFG := {
-	"pine_tree_01": [NEEDLES, Color(0.32, 0.48, 0.28), 115, 28, 0.20, 0.30, 0.024, 0.85, 101],
-	"fir_tree_01": [NEEDLES, Color(0.24, 0.42, 0.24), 125, 30, 0.19, 0.29, 0.026, 0.88, 202],
-	"fir_sapling_medium": [NEEDLES, Color(0.34, 0.52, 0.28), 95, 24, 0.21, 0.31, 0.022, 0.82, 303],
-	"tree_small_02": [LEAVES, Color(0.42, 0.56, 0.26), 110, 26, 0.22, 0.33, 0.036, 0.62, 404],
+	"pine_tree_01": [NEEDLES, Color(0.18, 0.38, 0.16), Color(0.28, 0.44, 0.18), Color(0.10, 0.22, 0.09), 115, 42, 0.28, 0.40, 0.024, 0.85, 101, true],
+	"fir_tree_01": [NEEDLES, Color(0.14, 0.33, 0.15), Color(0.22, 0.39, 0.17), Color(0.08, 0.19, 0.09), 125, 46, 0.27, 0.39, 0.026, 0.88, 202, true],
+	"fir_sapling_medium": [NEEDLES, Color(0.20, 0.42, 0.17), Color(0.32, 0.48, 0.19), Color(0.11, 0.24, 0.10), 95, 38, 0.29, 0.42, 0.022, 0.82, 303, true],
+	"tree_small_02": [LEAVES, Color(0.19, 0.37, 0.13), Color(0.31, 0.42, 0.15), Color(0.11, 0.22, 0.08), 110, 40, 0.30, 0.43, 0.036, 0.62, 404, false],
 }
 
 func _initialize() -> void:
@@ -69,13 +70,16 @@ func _initialize() -> void:
 		for i in crown_verts.size():
 			crown_verts[i] = Vector3(crown_verts[i].x / divisor, (crown_verts[i].y - y_offset) / divisor, crown_verts[i].z / divisor)
 		var cfg: Array = SPECIES_CFG[id]
-		var foliage_mat := _make_foliage_material(cfg[0], cfg[1])
+		var foliage_mat := _make_foliage_material(cfg[0], cfg[1], cfg[2])
+		var core_mat := _make_core_material(cfg[3])
 		var near_mesh := ArrayMesh.new()
 		var far_mesh := ArrayMesh.new()
-		_add_trunk(near_mesh, bark_mat, cfg[6], cfg[7], 6, 3)
-		_add_trunk(far_mesh, bark_mat, cfg[6], cfg[7], 4, 1)
-		_add_crown_cards(near_mesh, crown_verts, foliage_mat, cfg[2], cfg[4], cfg[8])
-		_add_crown_cards(far_mesh, crown_verts, foliage_mat, cfg[3], cfg[5], cfg[8] + 7)
+		_add_trunk(near_mesh, bark_mat, cfg[8], cfg[9], 6, 3)
+		_add_trunk(far_mesh, bark_mat, cfg[8], cfg[9], 4, 1)
+		_add_crown_core(near_mesh, crown_verts, core_mat, cfg[11], 7)
+		_add_crown_core(far_mesh, crown_verts, core_mat, cfg[11], 5)
+		_add_crown_cards(near_mesh, crown_verts, foliage_mat, cfg[4], cfg[6], cfg[10])
+		_add_crown_cards(far_mesh, crown_verts, foliage_mat, cfg[5], cfg[7], cfg[10] + 7)
 		var near_aabb := near_mesh.get_aabb()
 		near_mesh = _renormalize(near_mesh, near_aabb)
 		far_mesh = _renormalize(far_mesh, near_aabb)
@@ -104,19 +108,84 @@ func _prepare_bark_material(source: Material) -> StandardMaterial3D:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	return mat
 
-func _make_foliage_material(atlas_path: String, tint: Color) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
+func _make_foliage_material(atlas_path: String, tint: Color, dry_tint: Color) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
 	mat.resource_name = "PolyHavenCrown_" + atlas_path.get_file().get_basename()
-	mat.albedo_texture = load(atlas_path)
-	mat.albedo_color = tint
+	mat.shader = load(FOLIAGE_SHADER)
+	mat.set_shader_parameter("atlas", load(atlas_path))
+	mat.set_shader_parameter("tint", tint)
+	mat.set_shader_parameter("dry_tint", dry_tint)
+	mat.set_shader_parameter("grey", 0.55)
+	mat.set_shader_parameter("cutoff", 0.24)
+	mat.set_shader_parameter("alpha_boost", 2.6)
+	return mat
+
+func _make_core_material(color: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.resource_name = "PolyHavenCrownCore"
+	mat.albedo_color = color
 	mat.vertex_color_use_as_albedo = true
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	mat.alpha_scissor_threshold = 0.35
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
 	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	mat.roughness = 0.92
+	mat.roughness = 0.96
 	return mat
+
+# Lightweight opaque inner crown volume so conifers/broadleaves keep a solid 3D silhouette from RTS height
+# instead of breaking up into sparse alpha-scissored confetti.
+func _add_crown_core(mesh: ArrayMesh, crown_verts: PackedVector3Array, mat: StandardMaterial3D, is_conifer: bool, sides: int) -> void:
+	if crown_verts.is_empty():
+		return
+	var min_y := INF
+	var max_y := -INF
+	var max_r := 0.0
+	var cx := 0.0
+	var cz := 0.0
+	for v in crown_verts:
+		min_y = minf(min_y, v.y)
+		max_y = maxf(max_y, v.y)
+		cx += v.x
+		cz += v.z
+	cx /= float(crown_verts.size())
+	cz /= float(crown_verts.size())
+	for v in crown_verts:
+		max_r = maxf(max_r, Vector2(v.x - cx, v.z - cz).length())
+	var h := maxf(max_y - min_y, 0.1)
+	var r_base := max_r * (0.58 if is_conifer else 0.62)
+	var rings: Array = (
+		[[0.02, 0.35], [0.22, 0.92], [0.52, 0.68], [0.78, 0.38], [0.96, 0.04]] if is_conifer
+		else [[0.04, 0.42], [0.30, 0.92], [0.64, 0.88], [0.88, 0.50], [0.98, 0.06]]
+	)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ri in range(rings.size() - 1):
+		var t0: float = rings[ri][0]
+		var t1: float = rings[ri + 1][0]
+		var r0: float = r_base * float(rings[ri][1])
+		var r1: float = r_base * float(rings[ri + 1][1])
+		var y0 := min_y + h * t0
+		var y1 := min_y + h * t1
+		var c0 := lerpf(0.45, 1.15, t0)
+		var c1 := lerpf(0.45, 1.15, t1)
+		for side in sides:
+			var a0 := TAU * float(side) / float(sides)
+			var a1 := TAU * float(side + 1) / float(sides)
+			var p := [
+				Vector3(cx + cos(a0) * r0, y0, cz + sin(a0) * r0),
+				Vector3(cx + cos(a1) * r0, y0, cz + sin(a1) * r0),
+				Vector3(cx + cos(a1) * r1, y1, cz + sin(a1) * r1),
+				Vector3(cx + cos(a0) * r1, y1, cz + sin(a0) * r1),
+			]
+			var cols := [Color(c0, c0, c0), Color(c0, c0, c0), Color(c1, c1, c1), Color(c1, c1, c1)]
+			var n0 := Vector3(cos(a0), 0.45, sin(a0)).normalized()
+			var n1 := Vector3(cos(a1), 0.45, sin(a1)).normalized()
+			var nrms := [n0, n1, n1, n0]
+			for k in [0, 2, 1, 0, 3, 2]:
+				st.set_color(cols[k])
+				st.set_normal(nrms[k])
+				st.add_vertex(p[k])
+	st.index()
+	st.commit(mesh)
+	mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
 
 func _add_trunk(mesh: ArrayMesh, mat: StandardMaterial3D, base_r: float, height: float, sides: int, rings: int) -> void:
 	var st := SurfaceTool.new()
@@ -150,7 +219,7 @@ func _add_trunk(mesh: ArrayMesh, mat: StandardMaterial3D, base_r: float, height:
 	st.commit(mesh)
 	mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
 
-func _add_crown_cards(mesh: ArrayMesh, crown_verts: PackedVector3Array, mat: StandardMaterial3D, card_count: int, card_size: float, seed_val: int) -> void:
+func _add_crown_cards(mesh: ArrayMesh, crown_verts: PackedVector3Array, mat: Material, card_count: int, card_size: float, seed_val: int) -> void:
 	if crown_verts.is_empty():
 		return
 	var center := Vector3.ZERO
@@ -171,7 +240,7 @@ func _add_crown_cards(mesh: ArrayMesh, crown_verts: PackedVector3Array, mat: Sta
 		outward = Vector3.UP if outward.length_squared() < 0.0001 else outward.normalized()
 		var lit_normal := (outward * 0.65 + Vector3.UP * 0.65).normalized()
 		var height_t := clampf((pos.y - min_y) / maxf(max_y - min_y, 0.01), 0.0, 1.0)
-		var shade := lerpf(0.58, 1.15, height_t) * rng.randf_range(0.88, 1.08)
+		var shade := clampf(lerpf(0.28, 1.0, height_t) * rng.randf_range(0.86, 1.10), 0.0, 1.0)
 		var col := Color(shade, shade, shade, 1.0)
 		var sz := card_size * rng.randf_range(0.78, 1.28)
 		var yaw := rng.randf() * TAU

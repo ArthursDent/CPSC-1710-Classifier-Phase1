@@ -7,7 +7,7 @@ extends RefCounted
 # Army-wide once met. Using a Level 2-3 formation also needs a Commander in the group (world.gd checks that).
 const LEVELS := {"line":0,"column":0,"wedge":1,"armor_front":1,"early_balanced":1,
 	"tactical_bombardment":2,"armor_open":2,"balanced_open":2,"left_flank":3,"right_flank":3,"strategic_bombardment":3,"trained_1":3,"trained_2":3,"trained_3":3}
-const ORDER := ["line","column","wedge","armor_front","early_balanced","tactical_bombardment","armor_open","balanced_open","left_flank","right_flank","strategic_bombardment"]
+const ORDER := ["line","column","wedge","armor_front","early_balanced","tactical_bombardment","armor_open","balanced_open","strategic_bombardment"]
 const NAMES := {"line":"Line","column":"Column","wedge":"Wedge","armor_front":"Armor Front","early_balanced":"Early Balanced",
 	"tactical_bombardment":"Tactical Bombardment","armor_open":"Armor Open Terrain","balanced_open":"Balanced Open Terrain","left_flank":"Left Flank","right_flank":"Right Flank","strategic_bombardment":"Strategic Bombardment"}
 const SHORT := {"line":"Line","column":"Column","wedge":"Wedge","armor_front":"Armor Front","early_balanced":"Early Bal.",
@@ -141,7 +141,10 @@ static func flank_side(shape: String) -> int:
 # One bool per unit (in `roles` order): true = flanking. Flankers are a quarter of everyone, rounded, and at least one
 # from two units up (half was tried in the fire-and-maneuver trials, 2026-12-14: it left too thin a base of fire); artillery, Apache, ISR drones and the Commander always engage, so the flankers come from the other
 # roles, each giving in proportion to its numbers (largest remainders get the spares).
-static func flank_halves(roles: Array) -> Array:
+# Against a stationary defender the AI sends a larger share (Combat.AI_FLANK_DEFENDER_SHARE): 2 of 5 traded 1.39/1.72 vs hold, 1 of 4 at most 1.0/1.52
+# (fire-and-maneuver trials, user 2026-12-15). In a meeting engagement a larger share lost more, so it stays a quarter.
+const FLANK_SHARE := 0.25
+static func flank_halves(roles: Array, share := FLANK_SHARE) -> Array:
 	var out := []
 	out.resize(roles.size())
 	out.fill(false)
@@ -156,7 +159,7 @@ static func flank_halves(roles: Array) -> Array:
 			order.append(role)
 		by_role[role].append(i)
 		eligible += 1
-	var want := mini(eligible,maxi(1,roundi(roles.size()/4.0))) if roles.size() >= 2 else 0
+	var want := mini(eligible,maxi(1,roundi(roles.size()*share))) if roles.size() >= 2 else 0
 	if want <= 0: return out
 	var give := {}
 	var given := 0

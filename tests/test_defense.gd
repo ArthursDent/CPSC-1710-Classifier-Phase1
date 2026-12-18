@@ -122,3 +122,16 @@ func check_mines() -> void:
 		forces.step(0.1)
 		if not forces.field.structures.has(key): break
 	check(not forces.field.structures.has(key) and mortar.hp == hp-Forces.MINE_DAMAGE, "red mortar crossing a minefield takes one mine hit (%s of %s)" % [mortar.hp, hp])
+	forces = theatre()
+	check(forces.construct("minefield",mine),"Place a remaining hostile mine after the enemy army is gone")
+	key = forces.field.structures.find_key("minefield")
+	forces.field.structure_sides[key] = "red"
+	var id := forces.add_unit("rifle",mine-Vector2(15,0))
+	check(forces.submit_move(id,mine+Vector2(15,0)),"Blue infantry receives a move across the mine")
+	for tick in 300:
+		forces.step(0.1)
+		if not forces.field.structures.has(key): break
+	check(not forces.field.structures.has(key) and forces._units[id].hp == Forces.SQUAD_HP-Forces.MINE_DAMAGE,
+		"A hostile mine damages a moving Blue squad even without an enemy army")
+	check(forces.shell_effects.any(func(effect): return effect.type == "HE" and effect.position == forces.field.key_center(key)),
+		"The mine creates a visible explosion at its cell")

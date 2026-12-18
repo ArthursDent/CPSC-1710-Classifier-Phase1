@@ -4,6 +4,7 @@ extends SceneTree
 const Data = preload("res://campaign/production_data.gd")
 const Forces = preload("res://campaign/forces.gd")
 const Balance = preload("res://campaign/balance.gd")
+const Combat = preload("res://campaign/combat.gd")
 const AT := Vector2(300,333)
 var failures := 0
 
@@ -62,7 +63,7 @@ func _rules() -> void:
 	target.watch_direction = Vector2.RIGHT
 	target["suppression"] = 20.0
 	f._turn_formations(1.0)
-	check(is_equal_approx(absf(target.watch_direction.angle_to(Vector2.RIGHT)),PI/4.0),"A suppressed formation turns 45 degrees a second")
+	check(is_equal_approx(absf(target.watch_direction.angle_to(Vector2.RIGHT)),PI/4.0*Combat.turn_scale(target)),"A suppressed formation turns up to 45 degrees a second, slower the more suppressed it is")
 	target.erase("suppression")
 	target.watch_direction = Vector2.RIGHT
 	target.reload = 0.5
@@ -103,7 +104,7 @@ func _run() -> void:
 	check(target.watch_direction == Vector2.RIGHT,"The first volley catches the target still facing away")
 	for i in 20: f.step(0.05)
 	check(target.watch_direction.dot(Vector2.LEFT) < 0.9 and not target.watch_direction.is_equal_approx(Vector2.RIGHT),"Under suppression it is still turning after a second")
-	for i in 100: f.step(0.05)
+	for i in 300: f.step(0.05) # A pinned formation turns at a third of the rate (Concept 1).
 	check(target.watch_direction.dot(Vector2.LEFT) > 0.99,"The target turns to face its attacker: %s" % target.watch_direction)
 	check(shooter.watch_direction.dot(Vector2.RIGHT) > 0.99,"The shooter faces its target")
 	for i in 40:

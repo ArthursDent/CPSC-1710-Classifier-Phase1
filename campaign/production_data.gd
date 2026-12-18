@@ -17,7 +17,7 @@ const DEFAULT_BUILDINGS := {
 		"color":Color("#786750"), "inputs":["Gold"], "products":[], "requires":["steel_mill","chip_factory","refinery"]},
 	"basic_munitions_facility": {"name":"Basic Munitions Facility", "cost":150.0, "seconds":30.0, "health":600.0, "size":Vector3(24,10,18),
 		"color":Color("#7a6f5a"), "inputs":["Gold","Personnel"], "products":[], "placeholder":true},
-	"ammo_cache": {"name":"Ammo Cache", "cost":25.0, "seconds":30.0, "health":200.0, "size":Vector3(10,4,10),
+	"ammo_cache": {"name":"Ammo Cache", "cost":25.0, "seconds":15.0, "health":200.0, "size":Vector3(10,4,10),
 		"color":Color("#6c6b53"), "inputs":["Gold"], "products":[], "anywhere":true, "unstaffed":true, "placeholder":true},
 	"barracks": {"name":"Barracks", "cost":100.0, "seconds":30.0, "health":600.0, "size":Vector3(26,9,16),
 		"color":Color("#7b8a63"), "inputs":["Gold","Personnel"],
@@ -209,7 +209,7 @@ const DEFAULT_PRODUCTS := {
 	"commander": {"name":"Commander", "cost":150.0, "seconds":10.0, "building":"barracks", "requires":[],
 		"sim":{"kind":"rifle","commander":true}, "members":1, "health":200.0, "personnel":1,
 		"sheet":{"movement":[25.0,25.0,25.0],"weapon":"None","damage":"Non-armor-piercing","attack":0,"rate":"None","shots_per_second":1.0,"armor":"unarmored","range":400,"observation":600,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50}},
-	"engineer": {"name":"Engineer Infantry", "cost":50.0, "seconds":20.0, "building":"barracks", "requires":[],
+	"engineer": {"name":"Engineers", "cost":50.0, "seconds":20.0, "building":"barracks", "requires":[],
 		"sim":{"kind":"rifle","engineer":true}, "members":6, "health":200.0, "personnel":12,
 		"sheet":{"movement":[25.0,25.0,25.0],"weapon":"Rifle","damage":"Non-armor-piercing","attack":3,"rate":"1.25 per second","shots_per_second":1.25,"armor":"unarmored","range":400,"observation":500.0,"targets":"Infantry, unarmored","armor_pen":0,"accuracy":50,"suppression":1}},
 	# Awaiting stats from the design sheet: listed in the UAV Factory menu but not orderable.
@@ -377,6 +377,8 @@ const DEFAULT_SETTINGS := {
 	"moving_suppression_mult": 1.35, "flank_suppression_mult": 1.5,
 	"bound_advance_m": 50.0, "bound_leg_max_seconds": 12.0, "unit_spacing_m": 8.0,
 	"bound_final_cover_m": 10.0,
+	"frontal_cover_mult": 1.75, "pinned_turn_scale": 0.33, "bound_assault_share": 0.25, "superiority_wait_s": 8.0,
+	"ai_flank_defender_share": 0.4,
 }
 static var SETTINGS: Dictionary = DEFAULT_SETTINGS.duplicate()
 

@@ -322,12 +322,25 @@ func _run() -> void:
 	var bounder: Dictionary = f._units[ids[0]]
 	check(not f.fire_superiority([bounder],[armed]),"No fire superiority before our fire has landed")
 	armed.suppression = cap*0.4
-	check(f.fire_superiority([bounder],[armed]),"Superiority once the enemy is more suppressed than the movers")
+	check(not f.fire_superiority([bounder],[armed]),"Suppression alone below pinning is contested")
+	f.Combat.add_outgoing(bounder,f.combat_clock,6.0)
+	check(not f.fire_superiority([bounder],[armed]),"One volley does not establish superiority")
+	f.Combat.add_outgoing(bounder,f.combat_clock-f.Combat.EFFECTIVE_WINDOW*0.75,6.0)
+	check(f.fire_superiority([bounder],[armed]),"Sustained fire beats silence")
+	f.Combat.add_outgoing(armed,f.combat_clock,5.0)
+	check(not f.fire_superiority([bounder],[armed]),"A small recent lead is contested")
+	bounder.erase("outgoing_fire")
+	armed.erase("outgoing_fire")
+	armed.suppression = cap
+	check(f.fire_superiority([bounder],[armed]),"Pinned opposition releases an unpinned group")
 	bounder.suppression = cap
 	check(not f.fire_superiority([bounder],[armed]),"A pinned half never has superiority")
 	bounder.suppression = 0.0
 	armed.suppression = 0.0
 	check(f.start_bounding_advance(ids,AT+Vector2(60,0)) == "" and moving(ids).is_empty() and f.bound_drills.size() == 1,"Under unsuppressed fire the group holds and fires before the first bound")
+	for id in ids: f._units[id].suppression = cap
+	f.bound_drills[0].superiority_wait = f.Combat.SUPERIORITY_WAIT_S
+	check(not f._step_bound_drill(f.bound_drills[0],0.1) and moving(ids).is_empty() and bounder.bound_result == "held","Timeout cannot force a pinned group forward")
 	ids = setup()
 	armed = f._enemies.values()[0]
 	armed.erase("unarmed")
