@@ -3766,6 +3766,7 @@ func _input(event: InputEvent) -> void:
 		box_from = null
 		select_box.visible = false
 		if rect.size.length() > BOX_PIXELS:
+	forces.field.warm_vehicle_solids()
 			var chosen := box_select(rect,event.shift_pressed)
 			if chosen.size() > 1:
 				_notify("%d units selected" % chosen.size())

@@ -424,10 +424,7 @@ func place(kind: String, point: Vector2, side: String = "blue") -> bool:
 
 
 func route(start: Vector2, target: Vector2, kind: String = "rifle") -> PackedVector2Array:
-	if _map_generation != Map.generation:
-		_vehicle_solids.clear()
-		_coarse_roads_key = []
-		_map_generation = Map.generation
+	_sync_map_generation()
 	if not passable(target, kind):
 		return PackedVector2Array()
 	if not passable(start, kind):
@@ -612,13 +609,49 @@ func _detour_walls(start: Vector2, path: PackedVector2Array, vehicle: bool) -> P
 		if _travel_clear(from,point,vehicle) or (escaping and clear_segment(from,point) and _rocks_clear(from,point) and not _vehicle_obstacle_blocks(from,point)):
 			result.append(point)
 		else:
-			var detour := _fine_route(from,point,vehicle)
+			var detour := _narrow_detour(from,point,vehicle)
+			if detour.is_empty(): detour = _fine_route(from,point,vehicle)
 			if detour.is_empty():
 				# An unreachable detour must never silently retain an illegal leg.
 				return PackedVector2Array()
 			result.append_array(detour)
 		from = point
 	return result
+
+
+# A long blocked leg is fine-routed only across its blocked middle: straight runs, verified clear, lead in from
+# each end. The 5 m search over a whole 1.4 km leg cost ~16 ms a unit (Red hub attack, 227 ms tick, 2026-12-17).
+# Empty when the leg is short, the saving small or the narrow search fails; the caller then searches the whole leg.
+const NARROW_MIN_LEG := 200.0 # Map units; shorter legs keep the whole-leg search.
+const NARROW_RUN_UP := 40.0 # Kept off the blocked stretch at each end, room to turn.
+const NARROW_STEP := 10.0 # Precision of the clear-run search.
+func _narrow_detour(a: Vector2, b: Vector2, vehicle: bool) -> PackedVector2Array:
+	var length := a.distance_to(b)
+	if length < NARROW_MIN_LEG: return PackedVector2Array()
+	var enter := maxf(0.0,_clear_run(a,b,vehicle,false)-NARROW_RUN_UP)
+	var leave := maxf(0.0,_clear_run(b,a,vehicle,true)-NARROW_RUN_UP)
+	if enter+leave < NARROW_MIN_LEG*0.5 or enter+leave >= length: return PackedVector2Array()
+	var p := a.move_toward(b,enter)
+	var q := b.move_toward(a,leave)
+	var middle := _fine_route(p,q,vehicle)
+	if middle.is_empty(): return PackedVector2Array()
+	var result := PackedVector2Array()
+	if enter > 0.0: result.append(p)
+	result.append_array(middle) # Ends at q.
+	if leave > 0.0: result.append(b)
+	return result
+
+# Longest distance from `from` toward `to` whose straight run tests clear (binary search; only tested lengths count).
+# `reverse` tests the run as travelled toward `from`, for the run that ends a leg.
+func _clear_run(from: Vector2, to: Vector2, vehicle: bool, reverse: bool) -> float:
+	var clear := 0.0
+	var blocked := from.distance_to(to)
+	while blocked-clear > NARROW_STEP:
+		var mid := (clear+blocked)*0.5
+		var at := from.move_toward(to,mid)
+		if (_travel_clear(at,from,vehicle) if reverse else _travel_clear(from,at,vehicle)): clear = mid
+		else: blocked = mid
+	return clear
 
 
 func _has_walls() -> bool:
@@ -691,16 +724,33 @@ func _fine_route(a: Vector2, b: Vector2, vehicle: bool) -> PackedVector2Array:
 		centres.append(b)
 		var points := PackedVector2Array()
 		var at := 0
-		while at < centres.size()-1:
-			var reach := centres.size()-1
-			# The pipe or trench test first: it is the one that fails across a pipe (hub trucks, ~70 tests a route).
-			while reach > at+1 and not ((not obstacles or not _vehicle_obstacle_blocks(centres[at],centres[reach])) \
-					and clear_segment(centres[at],centres[reach]) and _rocks_clear(centres[at],centres[reach]) and (not vehicle or road_drivable(centres[at],centres[reach]))):
-				reach -= 1
+		var last := centres.size()-1
+		while at < last:
+			# Gallop out (1, 2, 4... cells) to the first failing sight line, then binary-search back. Testing every later
+			# cell farthest first was quadratic: ~6 ms a vehicle route on Ridge Pass (2026-12-17). Every kept leg is tested.
+			var reach := at+1
+			var step := 1
+			var bad := last+1
+			while reach < last:
+				var next := mini(reach+step,last)
+				if _taut_clear(centres[at],centres[next],vehicle,obstacles):
+					reach = next
+					step *= 2
+				else:
+					bad = next
+					break
+			while bad-reach > 1:
+				var mid := (reach+bad) >> 1
+				if _taut_clear(centres[at],centres[mid],vehicle,obstacles): reach = mid
+				else: bad = mid
 			points.append(centres[reach])
 			at = reach
 		return points
 	return PackedVector2Array()
+
+# The pipe or trench test first: it is the one that fails across a pipe (hub trucks, ~70 tests a route).
+func _taut_clear(a: Vector2, b: Vector2, vehicle: bool, obstacles: bool) -> bool:
+	return (not obstacles or not _vehicle_obstacle_blocks(a,b)) and clear_segment(a,b) and _rocks_clear(a,b) and (not vehicle or road_drivable(a,b))
 
 # A conservative footprint raster can cover the cell containing an otherwise
 # legal exact endpoint. Connect it to a nearby free centre instead of rejecting
@@ -743,6 +793,17 @@ func _anchor(grid: AStarGrid2D, point: Vector2) -> Vector2i:
 				nearest = cell
 	return nearest
 
+
+func _sync_map_generation() -> void:
+	if _map_generation != Map.generation:
+		_vehicle_solids.clear()
+		_coarse_roads_key = []
+		_map_generation = Map.generation
+
+# Map start and load build the vehicle-solid cells, so the match's first coarse vehicle route does not (88 ms tick, Ridge Pass 2026-12-17).
+func warm_vehicle_solids() -> void:
+	_sync_map_generation()
+	if _vehicle_solids.is_empty(): _cache_landform_cells()
 
 func _cache_landform_cells() -> void:
 	for y in range(ceili(BOUNDS.size.y / CELL_SIZE)):

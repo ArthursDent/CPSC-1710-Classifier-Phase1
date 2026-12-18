@@ -65,6 +65,8 @@ func ridge_pass_case() -> void:
 	game.set_process(false)
 	await process_frame
 	check(Map.ridge_pass and Map.fronts,"Ridge Pass selects its independent terrain")
+	var field = game.forces.field
+	check(field._map_generation == Map.generation and not field._vehicle_solids.is_empty(),"Map start builds the vehicle-solid cells, not the first vehicle route")
 	check(game.registry.records.keys() == ["blue_hub","blue_north","red_north"],"Ridge Pass has one forward outpost per side and one player hub")
 	check(game.registry.outposts.size() == 2 and game.capture_points.points.size() == 1,"Two forward outposts and one central neutral objective")
 	check(game.player_side() == "blue" and game.commander != null,"Normal Ridge Pass launch has player control and active enemy commander")
@@ -153,6 +155,7 @@ func ridge_pass_case() -> void:
 	var saved: Dictionary = Save.snapshot(game)
 	Map.configure(true,true)
 	check(Save.restore(game,saved) == "" and Map.ridge_pass,"Normal save restore reinstalls Ridge Pass terrain before records")
+	check(field._map_generation == Map.generation and not field._vehicle_solids.is_empty(),"Load rebuilds the vehicle-solid cells for the reinstalled map")
 	check(game.capture_points.points[0].owner == "red" and game.registry.outposts.size() == 2,"Save restores objective ownership and scenario records")
 	check(game.fronts_result() == "","Capturing economic objectives does not win Ridge Pass")
 	for building: Dictionary in game.registry.records.blue_hub.production.buildings.values():

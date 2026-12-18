@@ -89,6 +89,40 @@ func _initialize() -> void:
 				check(not f.field.rock_at(u.position),"Combined traversal stays outside rocks")
 				for rect: Rect2 in rects: check(not rect.has_point(u.position),"Combined traversal stays outside buildings")
 			check(u.position.is_equal_approx(Vector2(260,299)),"Combined traversal reaches its goal")
+	# A long leg blocked only in its middle is fine-routed across that stretch, not over the whole leg.
+	var fld = forces.field
+	var a := Vector2(100,500)
+	var b := Vector2(800,500)
+	var block := Rect2(440,480,20,40)
+	var saved = fld.navigation_obstacles
+	check(fld._travel_clear(a,b,false),"The long test leg is open before the obstacle")
+	var blocks: Array[Rect2] = [block]
+	fld.navigation_obstacles = blocks
+	var narrow: PackedVector2Array = fld._narrow_detour(a,b,false)
+	check(narrow.size() > 2 and narrow[0].x > 300.0 and narrow[narrow.size()-1] == b,"The blocked middle is searched narrowly (%s)" % narrow)
+	var routed: PackedVector2Array = fld._detour_walls(a,PackedVector2Array([b]),false)
+	var at := a
+	for point: Vector2 in routed:
+		check(fld._travel_clear(at,point,false) and not Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([at,point]),PackedVector2Array([block.position,Vector2(block.end.x,block.position.y),block.end,Vector2(block.position.x,block.end.y)])),"Each narrow-detour leg is clear (%s -> %s)" % [at,point])
+		at = point
+	check(not routed.is_empty() and at == b,"The narrow detour reaches the leg's end")
+	fld.navigation_obstacles = saved
+	# Units sent together share one route; a unit far from them, or a later step, searches its own.
+	forces.step(0.1)
+	var lead := forces.add_product("infantry",Vector2(150,280))
+	var mate := forces.add_product("infantry",Vector2(155,290))
+	var far := forces.add_product("infantry",Vector2(150,420))
+	for id in [lead,mate,far]: check(forces.submit_move(id,Vector2(300,299)),"%s accepts the shared move" % id)
+	var lead_route: PackedVector2Array = forces._units[lead].route
+	var mate_route: PackedVector2Array = forces._units[mate].route
+	check(forces._shared_routes.size() == 2,"Two routes were searched for three units (%d)" % forces._shared_routes.size())
+	check(mate_route.size() >= lead_route.size()-forces.SHARE_JOIN_POINTS and mate_route[mate_route.size()-1] == lead_route[lead_route.size()-1] \
+		and mate_route[0] in lead_route,"The nearby unit joins the first unit's route")
+	at = forces._units[mate].position
+	for point: Vector2 in mate_route.slice(0,1):
+		check(fld._travel_clear(at,point,false) and rects.all(func(r): return not forces._leg_blocked_by(at,point,r)),"The joining leg is clear")
+	forces.step(0.1)
+	check(forces._shared_routes.is_empty(),"A step clears the shared routes")
 	if failures == 0:
 		print("PASS: buildings are solid; routes detour around footprints")
 	quit(failures)

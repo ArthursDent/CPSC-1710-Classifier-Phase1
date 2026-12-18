@@ -2441,6 +2441,11 @@ func _compute_route(unit: Dictionary, from: Vector2, target: Vector2) -> PackedV
 	var points := PackedVector2Array([target])
 	var movement_kind: String = unit.get("move_kind",unit.kind)
 	var along_trench := trench_path(from,target) if movement_kind == "rifle" and theatre else PackedVector2Array()
+	var share_key := "%s|%s|%s|%s" % [movement_kind,target,_is_road_hauler(unit),unit.get("builder",false)]
+	var sharing := theatre and along_trench.is_empty() and movement_kind != "large_drone"
+	if sharing:
+		var shared := _shared_route(share_key,from,movement_kind != "rifle")
+		if not shared.is_empty(): return shared
 	var roaded := false
 	if not along_trench.is_empty():
 		points = along_trench
@@ -2470,7 +2475,29 @@ func _compute_route(unit: Dictionary, from: Vector2, target: Vector2) -> PackedV
 			var plain := World.route(from, target, movement_kind, field)
 			if not plain.is_empty(): avoided = avoid_buildings(from,plain,movement_kind)
 		points = avoided
+	if sharing and not points.is_empty():
+		_shared_routes.append({"key":share_key,"from":from,"route":points})
 	return points
+
+# Units sent together share one route: a 15-unit Red hub attack searched 15 near-identical 1.4 km routes in one
+# 227 ms tick (Ridge Pass, 2026-12-17). Kept until the next step (or a load); a unit within SHARE_RADIUS of an earlier
+# start with the same kind and target joins that route by a straight leg, checked like any other leg.
+const SHARE_RADIUS := 30.0 # Map units.
+const SHARE_JOIN_POINTS := 3 # The joining leg may reach any of the shared route's first points, farthest first.
+var _shared_routes: Array[Dictionary] = []
+func _shared_route(key: String, from: Vector2, vehicle: bool) -> PackedVector2Array:
+	for entry: Dictionary in _shared_routes:
+		if entry.key != key or from.distance_to(entry.from) > SHARE_RADIUS: continue
+		var route: PackedVector2Array = entry.route
+		for i in range(mini(route.size(),SHARE_JOIN_POINTS)-1,-1,-1):
+			if _join_clear(from,route[i],vehicle): return route.slice(i)
+	return PackedVector2Array()
+
+func _join_clear(from: Vector2, to: Vector2, vehicle: bool) -> bool:
+	if not field._travel_clear(from,to,vehicle): return false
+	for id: String in route_buildings():
+		if _leg_blocked_by(from,to,_footprint(route_buildings()[id])): return false
+	return true
 
 # Vehicles ride the wide roads when that is cheaper than the straight line, off-road distance counting
 # OFF_ROAD_COST times as much (user, 2026-11-28). Roads of one side meet at the hub. Empty: take the ordinary route.
@@ -4064,6 +4091,7 @@ func export_hub(_side: String, _site: String) -> Dictionary: return {}
 func step(delta: float) -> void:
 	if not is_finite(delta) or delta <= 0:
 		return
+	_shared_routes.clear()
 	destroyed_buildings.clear()
 	destroyed_building_events.clear()
 	derailed_trains.clear()
@@ -4425,8 +4453,9 @@ func _advance(unit: Dictionary, delta: float) -> void:
 				var nearest_d := spacing
 				for roster: Dictionary in [_units,_enemies]:
 					for other: Dictionary in roster.values():
-						if other.id == unit.id or not _unit_needs_spacing(other): continue
-						if other.get("sniper_host","") == unit.id or other.get("boarding","") == unit.id: continue
+						if other.id == unit.id: continue
+						# Distance first: few units are within spacing, and the eligibility check below is the costly part
+						# (every moving unit against both rosters; 2.5k checks, 8.8 ms a tick late in Ridge Pass, 2026-12-17).
 						var rel: Vector2 = other.position-point
 						var d := rel.length()
 						if d < nearest_d and d > 0.001 and rel.dot(forward) > -0.15*d:

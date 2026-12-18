@@ -45,6 +45,7 @@ static func setup(game, site: String, template: String) -> void:
 		_add_enemy_side(game,"red")
 		_add_outpost_records(game,"blue")
 		_drop_forward_resources(game)
+	game.forces.field.warm_vehicle_solids()
 
 # The old forward sites' deposits and wells go; each rear hub keeps its copy of the set.
 static func _drop_forward_resources(game) -> void:

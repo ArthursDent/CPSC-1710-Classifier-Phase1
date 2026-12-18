@@ -117,6 +117,7 @@ static func restore(game, data: Variant) -> String:
 	var forces = game.forces
 	forces.research.blue.import_state(data.research.blue)
 	forces.research.red.import_state(data.research.red)
+	forces._shared_routes.clear() # Routes shared before the load belong to the old state.
 	forces._units = data.units.duplicate(true)
 	forces._enemies = data.enemies.duplicate(true)
 	forces._neutrals = data.neutrals.duplicate(true)
