@@ -69,6 +69,10 @@ func run() -> void:
 		check(pair.near.get_surface_count() >= 1 and pair.far.get_surface_count() >= 1,"Poly Haven tree LODs have surfaces")
 		check(is_equal_approx(pair.near.get_aabb().size.y,1.0),"Both tree LODs use the near height reference")
 		check(pair.near.get_faces().size() > pair.far.get_faces().size(),"Trees have lighter distant geometry")
+		var cards := 0
+		for s in pair.distant.get_surface_count():
+			if pair.distant.surface_get_material(s) is ShaderMaterial: cards += 1
+		check(cards == 0 and pair.distant.get_surface_count() > 0 and pair.distant.get_faces().size() * 3 < pair.far.get_faces().size(),"Beyond-full-range trees drop foliage cards (strategic GPU)")
 	check(World.terrain_at(Vector2(430,448)) == "River" and not World.passable(Vector2(430,448),"technical"),"Existing rivers remain closed to vehicles")
 	print("SCENERY trees=%d cover=%d rocks=%d cliff_instances=%d" % [trees,cover,rocks,cliffs])
 	game.free()

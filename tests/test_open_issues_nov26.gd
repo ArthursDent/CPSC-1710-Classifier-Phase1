@@ -17,6 +17,26 @@ func run() -> void:
 			if Map.terrain_at(Map.point([x0+(260.0 if x0 == 0.0 else -260.0),y])) == "Woods": beside += 1
 	check(wooded == 0,"The 300 m friendly corridors are free of woods (%d wooded samples)" % wooded)
 	check(beside > 10,"Woods remain beside the corridors (%d samples)" % beside)
+	# The bucketed drawn-woods test (load time) answers exactly as a scan of every outline and clearing.
+	for fronts_start: bool in [false,true]:
+		Map.configure(true,fronts_start)
+		Map.woods()
+		var rng := RandomNumberGenerator.new()
+		var differ := 0
+		var inside := 0
+		for i in 20000:
+			var at := Map.BOUNDS.position+Vector2(rng.randf(),rng.randf())*Map.BOUNDS.size
+			var scan := false
+			for shape: Array in Map._wood_shapes:
+				if not shape[0].has_point(at) or not Geometry2D.is_point_in_polygon(at,shape[1]): continue
+				scan = not Map._clear_rects.any(func(r): return r.has_point(at)) \
+					and not Map._clear_points.any(func(c): return at.distance_to(c)*Map.METRES_PER_UNIT < Map.CLEAR_M) \
+					and not Map._clear_lines.any(func(l): return at.distance_to(Geometry2D.get_closest_point_to_segment(at,l[0],l[1])) <= l[2])
+				break
+			if scan != Map._in_drawn_woods(at): differ += 1
+			if scan: inside += 1
+		check(differ == 0 and inside > 1000,"Woods grid matches the full scan (fronts %s): %d differ, %d inside" % [fronts_start,differ,inside])
+	Map.configure(true)
 
 	# F6: an unreadable workbook that was loaded before keeps its values.
 	var path := "user://locked_book.xlsx"

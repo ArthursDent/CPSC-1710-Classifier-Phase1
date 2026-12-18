@@ -5,6 +5,10 @@ config/name="Modern Drone RTS"
 run/main_scene="res://world/world.tscn"
 config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
 
+[autoload]
+
+AssetWarmup="*res://world/asset_warmup.gd"
+
 [display]
 window/size/viewport_width=1184
 window/size/viewport_height=752

@@ -1364,11 +1364,16 @@ func _near_screen(point: Vector2, mouse: Vector2) -> bool:
 	var at := ground(point)
 	return not camera.is_position_behind(at) and camera.unproject_position(at).distance_to(mouse) <= SITE_HOVER_PIXELS
 
+var _site_hover_key := []
 func _sync_hover_labels(mouse: Vector2, enabled: bool) -> void:
 	var building: String = production_view.pick(mouse) if enabled else ""
 	for id: String in production_view.nodes:
 		var label: Label3D = production_view.nodes[id].label
 		if label.visible != (id == building): label.visible = id == building
+	# Deposits and reservoirs stay put: re-project them only when the mouse, camera or hovered building changes.
+	var key := [mouse,camera.global_transform,enabled,building,mining.deposits.size(),production_view.production.oil.reservoirs.size(),oil_view.markers.size()]
+	if key == _site_hover_key: return
+	_site_hover_key = key
 	for deposit: Dictionary in mining.deposits:
 		var label: Label3D = deposit_labels.get(deposit.id)
 		if label != null: label.visible = enabled and building == "" and _near_screen(deposit.position,mouse)
@@ -2614,6 +2619,10 @@ func _sync_units(delta: float) -> void:
 			if high_tag.visible != shown: high_tag.visible = shown
 		var tac_tag: Label3D = view.get("tactical_tag")
 		if tac_tag != null:
+			if hud_due or not view.has("vehicle_cover"):
+				# cover_of costs ~50 us (it scans every building), so the tag follows it at HUD rate. Only rifles get vehicle cover.
+				view["vehicle_cover"] = unit.get("kind","") == "rifle" and forces.cover_of(unit) == "Vehicle"
+			var vehicle_cover: bool = view.vehicle_cover
 			var tac_text := ""
 			var tac_tint := Color("#9be0b0")
 			if forces.is_prone(unit):
@@ -2624,13 +2633,13 @@ func _sync_units(delta: float) -> void:
 			elif float(unit.get("prone_up_s",0.0)) > 0.0:
 				tac_text = "▲ STANDING..."
 				tac_tint = Color("#f2d16b")
-			elif forces.cover_of(unit) == "Vehicle":
+			elif vehicle_cover:
 				tac_text = "⬭ VEHICLE COVER"
 				tac_tint = Color("#7fd4e6")
 			elif unit.has("bound_drill"):
 				tac_text = "⇄ BOUNDING"
 				tac_tint = Color("#f2d16b")
-			var show_tac := tac_text != "" and (chosen or ranges_held or unit.has("bound_drill") or forces.is_prone(unit) or forces.cover_of(unit) == "Vehicle")
+			var show_tac := tac_text != "" and (chosen or ranges_held or unit.has("bound_drill") or forces.is_prone(unit) or vehicle_cover)
 			if tac_tag.visible != show_tac: tac_tag.visible = show_tac
 			if show_tac:
 				if tac_tag.text != tac_text: tac_tag.text = tac_text
@@ -3596,10 +3605,10 @@ func _print_balance() -> void:
 func _refresh() -> void:
 	_sync_side_tabs()
 	follow_selection()
-	commander_label.text = "Map development scenario: one active site · %s / %s" % [map_site_id.replace("_"," ").capitalize(),map_template] if Map.enabled else ""
+	var cmd_text: String = "Map development scenario: one active site · %s / %s" % [map_site_id.replace("_"," ").capitalize(),map_template] if Map.enabled else ""
 	if registry != null:
-		commander_label.text = "Map development scenario: two prepared sites · Stock and orders: %s · Tab switches site" % registry.active.replace("_"," ").capitalize()
-		if not registry.outposts.is_empty(): commander_label.text = "%s · viewing %s · Tab switches location\n%s" % ["Ridge Pass" if map_template == "ridge_pass" else "Fronts",registry.active.replace("_"," ").capitalize(),_fronts_status()]
+		cmd_text = "Map development scenario: two prepared sites · Stock and orders: %s · Tab switches site" % registry.active.replace("_"," ").capitalize()
+		if not registry.outposts.is_empty(): cmd_text = "%s · viewing %s · Tab switches location\n%s" % ["Ridge Pass" if map_template == "ridge_pass" else "Fronts",registry.active.replace("_"," ").capitalize(),_fronts_status()]
 	if hud.has_node("ArmoredRaid"): hud.get_node("ArmoredRaid").disabled = Map.enabled
 	if commander != null:
 		var description: Dictionary = commander.provider.describe()
@@ -3612,12 +3621,12 @@ func _refresh() -> void:
 		var red_line := "RED: %s | %s / %s | %s%s" % [provider_name,str(profile.get("focus","drones")).capitalize(),str(profile.name).capitalize(),
 			clock if fronts else clock+" / 20:00",
 			" | "+commander.result if commander.result != "" else ("" if fronts else " | Destroy red Construction Center")]
-		commander_label.text = commander_label.text+"\n"+red_line if fronts else red_line
+		cmd_text = cmd_text+"\n"+red_line if fronts else red_line
 		if spectator_mode:
 			var bp = commander.blue_provider
 			duel_pause.text = "Resume" if duel_paused else "Pause"
 			if bp is LiveCommander.External:
-				commander_label.text = "SPECTATOR | %s | %s | %s\nBLUE: %s %s | decisions %d | $%.4f | %s\nRED: %s %s | decisions %d | $%.4f | %s" % [
+				cmd_text = "SPECTATOR | %s | %s | %s\nBLUE: %s %s | decisions %d | $%.4f | %s\nRED: %s %s | decisions %d | $%.4f | %s" % [
 					clock if fronts else clock+" / 20:00","PAUSED" if duel_paused else str(duel_speed)+"x",
 					commander.result if commander.result != "" else ("Take both enemy outposts" if fronts else "Destroy opposing Construction Center"),
 					"LOCAL CLASSIFIER", "",commander.blue_decision,bp.spent,
@@ -3625,13 +3634,14 @@ func _refresh() -> void:
 					"LOCAL CLASSIFIER", "",commander.decision,commander.provider.spent,
 					commander.provider.last_error.get_slice(": {",0) if commander.provider.last_error != "" else ("thinking" if not commander._request.is_empty() else "ready")]
 			else:
-				commander_label.text = "SPECTATOR | %s | %s | %s\nBLUE: SCRIPTED (%s) | decisions %d\nRED: SCRIPTED (%s) | decisions %d" % [
+				cmd_text = "SPECTATOR | %s | %s | %s\nBLUE: SCRIPTED (%s) | decisions %d\nRED: SCRIPTED (%s) | decisions %d" % [
 					clock,"PAUSED" if duel_paused else str(duel_speed)+"x",
 					commander.result if commander.result != "" else "Take both enemy outposts",
 					commander.blue_name,commander.blue_decision,commander.fronts_name,commander.decision]
+	if commander_label.text != cmd_text: commander_label.text = cmd_text # Built once: each write reshapes the label.
 	_update_commander_cards()
 	var rates := _resource_rates()
-	treasury.text = "[color=#f2d16b]Gold %d[/color]    Steel %d    [color=%s]Fuel %d%s[/color]\n[font_size=11][color=#aeb8b0]Gold +%.1f/min    ·    Fuel +%.0f / −%.1f per min[/color][/font_size]" % [
+	var treasury_text := "[color=#f2d16b]Gold %d[/color]    Steel %d    [color=%s]Fuel %d%s[/color]\n[font_size=11][color=#aeb8b0]Gold +%.1f/min    ·    Fuel +%.0f / −%.1f per min[/color][/font_size]" % [
 		floori(economy.gold),economy.stockpiles.get("steel",0),"#ff8270" if site_out_of_fuel() else "#e5e8df",
 		economy.stockpiles.get("fuel",0)," EMPTY" if site_out_of_fuel() else "",rates.gold,rates.supply,rates.burn]
 	_update_population(rates)
@@ -3730,7 +3740,9 @@ func _refresh() -> void:
 		"  |  "+notice if notice_time > 0 else ""]
 	if spectator_mode:
 		status.text = "Watching | Camera %s | Blue %d formations / Red %d formations | Commanders control armies" % [scale_text,commander._red_units("blue").size(),commander._red_units().size()]
-		treasury.text = "BLUE Gold %d · Fuel %d  |  RED Gold %d · Fuel %d" % [floori(economy.gold),economy.stockpiles.get("fuel",0),floori(commander.red_economy.gold),commander.red_economy.stockpiles.get("fuel",0)]
+		treasury_text = "BLUE Gold %d · Fuel %d  |  RED Gold %d · Fuel %d" % [floori(economy.gold),economy.stockpiles.get("fuel",0),floori(commander.red_economy.gold),commander.red_economy.stockpiles.get("fuel",0)]
+	# One write, only on change: setting a RichTextLabel re-parses its BBCode (spectators used to pay twice per beat).
+	if treasury.text != treasury_text: treasury.text = treasury_text
 	title_label.tooltip_text += "\n"+status.text+"\n"+status.tooltip_text
 	HUDControls.refresh(self)
 

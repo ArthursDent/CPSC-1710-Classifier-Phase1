@@ -24,6 +24,8 @@ static var _clear_rects: Array[Rect2] = [] # No drawn woods in build clearings o
 static var _clear_points: Array[Vector2] = [] # nor within CLEAR_M of a mineral, well or mine entrance,
 static var _clear_lines: Array = [] # nor along the hub roads, rail corridors and Export Hub links: [from, to, radius] in map units.
 const CLEAR_M := 100.0
+const WOOD_GRID := 40.0 # Map units per _wood_grid cell.
+static var _wood_grid: Dictionary = {} # Cell -> [shapes, rects, points, lines] that can touch it: a woods test scanned all 172 outlines (~20 us).
 const OUTPOST_LANE_M := 100.0 # Fronts: width of the open ground from each outpost to the neutral area.
 static var _terrain_cache: Dictionary = {} # Grid cell -> woods/hill/open: static, and units ask every tick.
 const TERRAIN_CELL := 2.0/METRES_PER_UNIT # 2 m; wood and hill edges snap to it.
@@ -58,6 +60,7 @@ static func configure(value: bool, fronts_start := false, variant := "") -> void
 	_clear_rects.clear()
 	_clear_points.clear()
 	_clear_lines.clear()
+	_wood_grid.clear()
 	_terrain_cache.clear()
 
 static func definition() -> Dictionary:
@@ -286,15 +289,30 @@ static func _prepare_drawn_woods(placement: Dictionary) -> void:
 		for id: String in ["CEN-1","CEN-2","CEN-3","IRN-B1","OIL-7"]: relatives.append(base_relative(id,site.id))
 		for relative: Vector2 in relatives:
 			_clear_points.append(site_anchor(site.id)+relative/METRES_PER_UNIT)
+	for shape: Array in _wood_shapes: _grid_add(shape[0],0,shape)
+	for rect: Rect2 in _clear_rects: _grid_add(rect.abs(),1,rect)
+	for clear: Vector2 in _clear_points: _grid_add(Rect2(clear,Vector2.ZERO).grow(CLEAR_M/METRES_PER_UNIT),2,clear)
+	for line: Array in _clear_lines: _grid_add(Rect2(line[0],Vector2.ZERO).expand(line[1]).grow(line[2]),3,line)
+
+static func _grid_add(box: Rect2, slot: int, item) -> void:
+	var from := Vector2i((box.position/WOOD_GRID).floor())
+	var to := Vector2i((box.end/WOOD_GRID).floor())
+	for x in range(from.x,to.x+1):
+		for y in range(from.y,to.y+1):
+			var cell := Vector2i(x,y)
+			if not _wood_grid.has(cell): _wood_grid[cell] = [[],[],[],[]]
+			_wood_grid[cell][slot].append(item)
 
 static func _in_drawn_woods(at: Vector2) -> bool:
-	for shape: Array in _wood_shapes:
+	var near: Variant = _wood_grid.get(Vector2i((at/WOOD_GRID).floor()))
+	if near == null: return false
+	for shape: Array in near[0]:
 		if not shape[0].has_point(at) or not Geometry2D.is_point_in_polygon(at,shape[1]): continue
-		for rect: Rect2 in _clear_rects:
+		for rect: Rect2 in near[1]:
 			if rect.has_point(at): return false
-		for clear: Vector2 in _clear_points:
+		for clear: Vector2 in near[2]:
 			if at.distance_to(clear)*METRES_PER_UNIT < CLEAR_M: return false
-		for line: Array in _clear_lines:
+		for line: Array in near[3]:
 			if at.distance_to(Geometry2D.get_closest_point_to_segment(at,line[0],line[1])) <= line[2]: return false
 		return true
 	return false

@@ -17,6 +17,8 @@ uniform float height_low = 0.0;
 uniform float height_span = 1.0;
 // Horizontal direction toward the sun (world.gd sun azimuth -28 deg): cartographic hillshade so 15 m hills read.
 uniform vec2 shade_dir = vec2(-0.469, 0.883);
+// Detail normals are sub-pixel from high up: they fade out, then a variant without their nine texture reads takes over.
+uniform float normal_detail = 1.0;
 uniform sampler2D tex_meadow : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_hill : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_rock : source_color, filter_linear_mipmap, repeat_enable;
@@ -90,19 +92,23 @@ void fragment() {
 	surface *= mix(vec3(1.0), vec3(0.84, 0.76, 0.60), smoothstep(0.04, 0.22, length(n.xz)) * open_hill);
 	surface *= 1.0 + clamp(dot(n.xz, shade_dir) * 3.2, -0.42, 0.36) * (1.0 - 0.6 * mtn_w);
 	// Real PBR: the scene's sun lights the mesh normal plus these detail normals, so small ridges shade themselves.
-	vec4 nr = mix(texture(tex_meadow_nrm, uv_near), texture(tex_meadow_nrm, uv_far), 0.42);
+	vec4 nr = vec4(0.5, 0.5, 1.0, 0.5);
+#ifndef FLAT_NORMALS
+	nr = mix(texture(tex_meadow_nrm, uv_near), texture(tex_meadow_nrm, uv_far), 0.42);
 	nr = mix(nr, mix(texture(tex_hill_nrm, uv_near * 0.65), texture(tex_hill_nrm, uv_far), 0.38), hill_mix);
 	nr = mix(nr, mix(texture(tex_forest_nrm, uv_near * 0.85), texture(tex_forest_nrm, uv_far), 0.35), woods_w);
 	nr = mix(nr, texture(tex_mud_nrm, uv_near * 0.8), ravine_w * 0.85);
 	nr = mix(nr, texture(tex_rock_nrm, uv_rock), rock_w);
+#endif
 	float high = clamp((v_vertex.y - height_low) / height_span, 0.0, 1.0);
 	ALBEDO = surface * (0.90 + 0.28 * high * (1.0 - 0.6 * rock_w)); // High rock is not lit up further.
 	NORMAL_MAP = nr.rgb;
-	NORMAL_MAP_DEPTH = 1.0;
-	ROUGHNESS = mix(0.8, 1.0, nr.a); // Grass004 is glossy at 0.26: seen from RTS height, aggregate ground stays matte.
+	NORMAL_MAP_DEPTH = 1.0 * normal_detail;
+	ROUGHNESS = mix(0.8, 1.0, mix(0.5, nr.a, normal_detail)); // Grass004 is glossy at 0.26: seen from RTS height, aggregate ground stays matte.
 }
 """
 var ground_material: ShaderMaterial
+var _ground_shaders: Array[Shader] = [] # Full detail, then FLAT_NORMALS (drivers read textures in both sides of a uniform branch).
 const METRES_PER_UNIT := 4000.0/960.0
 const SHIFT := Map.TRANSLATION
 const GRID_M := 20.0
@@ -240,10 +246,13 @@ func _build_ground(layout: Dictionary, placement: Dictionary) -> void:
 	var ground := MeshInstance3D.new()
 	ground.name = "ContinuousGround"
 	ground.mesh = surface.commit()
-	var shader := Shader.new()
-	shader.code = GROUND_SHADER.replace(Openings.MARK,Openings.CODE)
+	var code := GROUND_SHADER.replace(Openings.MARK,Openings.CODE)
+	for prefix in ["","#define FLAT_NORMALS\n"]:
+		var shader := Shader.new()
+		shader.code = code.replace("shader_type spatial;\n","shader_type spatial;\n"+prefix)
+		_ground_shaders.append(shader)
 	ground_material = ShaderMaterial.new()
-	ground_material.shader = shader
+	ground_material.shader = _ground_shaders[0]
 	var low := INF
 	var high := -INF
 	for v in vertices:
@@ -556,6 +565,7 @@ const TREE_TILE := 800.0 # Metres.
 # Camera height from which no near rock (Scenery.ROCK_NEAR_RANGE) or full tree layer (TREE_FULL_RANGE) is in range:
 # every point is at least this far away, so only far layers draw and the merged copies swap in exactly.
 const STRATEGIC_ALTITUDE := 2100.0
+const NORMAL_FADE := Vector2(900.0,1300.0) # Altitudes (m) over which ground detail normals fade out.
 
 # Far layers twice: per chunk, swapping exactly with that chunk's near layer (same centre for the visibility range),
 # and merged into Scenery.FAR_TILE tiles for the strategic view, where ~1100 small chunks cost ~800 draw calls
@@ -577,6 +587,11 @@ func _far_layer(name_: String, mesh: Mesh, transforms: Array, range_end: float, 
 
 # Called with the camera height: the merged far scenery above STRATEGIC_ALTITUDE, the per-chunk layers below.
 func set_camera_altitude(altitude: float) -> void:
+	if ground_material != null:
+		var detail := 1.0-smoothstep(NORMAL_FADE.x,NORMAL_FADE.y,altitude)
+		ground_material.set_shader_parameter("normal_detail",detail)
+		var shader := _ground_shaders[1 if detail <= 0.0 else 0]
+		if ground_material.shader != shader: ground_material.shader = shader
 	var strategic := altitude >= STRATEGIC_ALTITUDE
 	if strategic == _strategic: return
 	_strategic = strategic
@@ -624,4 +639,4 @@ func _build_trees(layout: Dictionary) -> void:
 		var full := Scenery.layer(self,"ApprovedWoodlandTrees_%d_%d_%d" % [key[0].x,key[0].y,key[1]],Assets.tree(key[1]).far,tiles[key],TREE_FULL_RANGE)
 		# No tree shadows: tens of thousands of them, redrawn per shadow cascade, were most of the frame (playtest 2026-11-28).
 		full.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_far_layers("ApprovedWoodlandTrees","distant",func(index: int): return Assets.tree(index).far,distant,0.0,TREE_FULL_RANGE)
+	_far_layers("ApprovedWoodlandTrees","distant",func(index: int): return Assets.tree(index).distant,distant,0.0,TREE_FULL_RANGE)

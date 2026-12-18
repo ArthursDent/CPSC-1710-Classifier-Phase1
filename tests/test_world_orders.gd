@@ -155,6 +155,18 @@ func _run() -> void:
 	squad.suppression = 45.0
 	game._sync_units(0.0)
 	check(game.unit_nodes[rifle].suppression.visible and game.unit_nodes[rifle].suppression.text.contains("PINNED"),"High suppression shows PINNED tag: "+game.unit_nodes[rifle].suppression.text)
+	# Behind-vehicle tag (its cover lookup is cached at HUD rate; an explicit sync refreshes it).
+	for posture: String in ["prone","prone_down_s","prone_up_s"]: squad.erase(posture)
+	var hull_id: String = forces.add_product("abrams",squad.position+Vector2(1.8,0))
+	forces._units[hull_id].position = squad.position+Vector2(1.8,0)
+	squad["suppression_direction"] = Vector2.RIGHT
+	game._sync_units(0.0)
+	var tac: Label3D = game.unit_nodes[rifle].tactical_tag
+	check(tac.visible and tac.text == "⬭ VEHICLE COVER","Infantry behind a hull shows the vehicle cover tag: cover %s, tag '%s'" % [forces.cover_of(squad),tac.text])
+	forces._units.erase(hull_id)
+	game._sync_units(0.0)
+	check(not tac.visible,"The vehicle cover tag clears when the hull is gone")
+	squad.erase("suppression_direction")
 	squad.suppression = 0.0
 	view.order_buttons.prone.pressed.emit()
 	step(1.6)

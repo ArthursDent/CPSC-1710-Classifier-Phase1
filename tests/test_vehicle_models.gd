@@ -17,6 +17,15 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	# The load-time warm-up requests exactly the models these two scripts preload.
+	var preloaded := []
+	var model_path := RegEx.create_from_string("preload\\(\"res://assets/models/vehicles/(\\w+)\\.glb\"\\)")
+	for script in ["res://world/vehicle_models.gd","res://prototype3d/technical_visual.gd"]:
+		for found in model_path.search_all(FileAccess.get_file_as_string(script)): preloaded.append(found.get_string(1))
+	preloaded.sort()
+	var warmed: Array = preload("res://world/asset_warmup.gd").MODELS.duplicate()
+	warmed.sort()
+	check(preloaded.size() == 20 and warmed == preloaded,"AssetWarmup.MODELS matches the vehicle preloads: %s vs %s" % [warmed,preloaded])
 	for variant: String in VehicleModels.SCENES:
 		var model := VehicleModels.build(variant)
 		root.add_child(model)

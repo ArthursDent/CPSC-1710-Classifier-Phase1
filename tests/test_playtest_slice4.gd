@@ -23,15 +23,15 @@ func run() -> void:
 		check(Data.PRODUCTS.cargo_truck.sheet.movement == Data.PRODUCTS[id].sheet.movement,"Cargo Truck moves like the "+id)
 	check(Diplomacy.SUPPLIERS.uas.meeting_fee == 100.0,"UAS Supplier meeting costs 100g")
 
-	# 12: Small ISR waits for the UAS Supplier, then starts at 5/min.
+	# 12: UAV Factory default output (no UAS Supplier lock).
 	var factory := ""
 	for id: String in p.buildings:
 		if p.buildings[id].kind == "uav_factory": factory = id
 	if factory == "": factory = p.add_building("uav_factory",Map.site_anchor("blue_north")+Vector2(40,40),true)
 	game.diplomacy.agreements.erase("uas")
 	await step(0.2)
-	# User playtest 2026-12-09: the world drops the UAS Supplier lock, so Small ISR builds from the start.
-	check(p.uav_rates(factory,"isr").small == 2.5,"Small ISR runs at half rate, 2.5/min without UAV import: %s" % [p.uav_rates(factory,"isr")])
+	# User playtest 2026-12-17: a new UAV Factory puts all output into Small Attack until reallocated.
+	check(p.uav_rates(factory,"isr").small == 0.0,"New UAV Factory builds no ISR by default: %s" % [p.uav_rates(factory,"isr")])
 	check(p.uav_rates(factory,"attack").small == 5.0,"Small Attack runs at half rate, 5/min: %s" % [p.uav_rates(factory,"attack")])
 
 	# 10: one Commander per site, whether queued, walking, embedded or carried.

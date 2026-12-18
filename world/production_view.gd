@@ -2146,7 +2146,7 @@ func _sync_work_site(view: Dictionary, site: Dictionary) -> void:
 	var next_text := "%s · %s" % [work.name,state]
 	if view.label.text != next_text: view.label.text = next_text # A Label3D rebuilds its mesh on every write.
 
-func _sync_works(force := true) -> void:
+func _sync_works(force := true, tags_due := true) -> void:
 	var forces = world.forces
 	var has_terrain: bool = world.map_view.ground_material != null if world.Map.enabled else world.terrain != null
 	var stamp := [forces.works_revision,forces.field.road_revision,forces.field.structures.hash(),forces.field.road_cells.size(),forces.field.bridge_cells.size(),forces.work_sites.size(),forces.piece_poses.size(),forces.field.main_roads.size(),world.spectator_mode,has_terrain]
@@ -2164,7 +2164,7 @@ func _sync_works(force := true) -> void:
 		for cell: Vector2i in forces.work_sites:
 			var view: Dictionary = work_nodes[cell]
 			if view.site: _sync_work_site(view,forces.work_sites[cell])
-		_sync_occupancy_tags()
+		if tags_due: _sync_occupancy_tags() # ~0.3 ms (scans every unit for bunkers): follows the 10 Hz HUD beat.
 		_sync_work_selection()
 		return
 	_works_stamp = stamp
@@ -2455,7 +2455,7 @@ func sync(_delta: float, refresh_due := true) -> void:
 		if view.label.text != label_text: view.label.text = label_text # A Label3D rebuilds its mesh on every write.
 		_sync_bay(view,building,spec)
 	_sync_pads()
-	_sync_works(false)
+	_sync_works(false,refresh_due)
 	if refresh_due or _queue_second_changed(): refresh() # The panel follows the world's 10 Hz HUD beat; input and whole-second queue ticks refresh at once.
 
 func _queue_second_changed() -> bool:

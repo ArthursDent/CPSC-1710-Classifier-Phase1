@@ -86,7 +86,7 @@ func _run() -> void:
 	check(game.treasury.get_global_rect().end.x < game.fit_button.position.x,"Treasury clears camera control")
 	for key: String in game.stock_labels:
 		inside(game.stock_labels[key].get_parent(),game.stock_labels[key],"Stock value fits row")
-		inside(game.stock_labels[key].get_parent(),game.stock_labels[key].get_parent().get_node("Name"),"Stock label fits row")
+		inside(game.stock_labels[key].get_parent(),game.stock_labels[key].get_parent().get_child(1),"Stock icon fits row") # Icons replaced name labels (2026-12-17).
 	game.focus = World.to_metres(Vector2(300,330))
 	game.altitude = 420
 	game._update_camera()

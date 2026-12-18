@@ -55,6 +55,7 @@ static func pair(id: String, flora := false) -> Dictionary:
 	_pairs[key] = result
 	return result
 
+const DISTANT_CORE_GAIN := 3.2
 const POLYHAVEN_TREE_DIR := "res://assets/third_party/polyhaven_trees/"
 const POLYHAVEN_TREES := ["pine_tree_01","fir_tree_01","fir_sapling_medium","tree_small_02"]
 
@@ -65,8 +66,21 @@ static func tree(variant: int) -> Dictionary:
 	var near: Mesh = load("%s%s/%s_near.res" % [POLYHAVEN_TREE_DIR, id, id])
 	var far: Mesh = load("%s%s/%s_far.res" % [POLYHAVEN_TREE_DIR, id, id])
 	assert(near != null and far != null, "Missing Poly Haven tree LOD: " + id)
+	# Beyond TREE_FULL_RANGE a tree is a few pixels: keep the opaque crown core and trunk, drop the alpha-tested
+	# foliage cards (~75% of the far mesh's triangles; most of the strategic-view GPU time, perf 2026-12-17).
+	var distant := ArrayMesh.new()
+	for s in far.get_surface_count():
+		var material := far.surface_get_material(s)
+		if material is ShaderMaterial: continue
+		if material.resource_name == "PolyHavenCrownCore":
+			# The core is the dark crown interior; alone it must carry the cards' green or woods read black.
+			material = material.duplicate()
+			var c: Color = material.albedo_color
+			material.albedo_color = Color(c.r*DISTANT_CORE_GAIN, c.g*DISTANT_CORE_GAIN, c.b*DISTANT_CORE_GAIN)
+		distant.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, far.surface_get_arrays(s))
+		distant.surface_set_material(distant.get_surface_count()-1, material)
 	var size: Vector3 = near.get_aabb().size
-	var result := {"near": near, "far": far, "height": size.y, "extent": maxf(maxf(size.x, size.y), size.z), "source": id}
+	var result := {"near": near, "far": far, "distant": distant, "height": size.y, "extent": maxf(maxf(size.x, size.y), size.z), "source": id}
 	_pairs[key] = result
 	return result
 

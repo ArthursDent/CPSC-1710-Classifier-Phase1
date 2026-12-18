@@ -437,7 +437,7 @@ func view_case() -> void:
 	check(tree_ok and patches.size() == 16,"Trees stay inside every wood, all 16 round patches planted")
 	var species := {}
 	for layer: MultiMeshInstance3D in view.find_children("ApprovedWoodlandTrees*","MultiMeshInstance3D",false,false):
-		species[layer.multimesh.mesh] = true
+		if not "_distant" in layer.name: species[layer.multimesh.mesh] = true # Distant layers use a card-free copy per species.
 	check(species.size() == 4,"Woods mix all four tree species: %d" % species.size())
 	# Strategic view: merged far layers hold exactly the per-chunk far instances, in far fewer nodes, and swap in above STRATEGIC_ALTITUDE.
 	var instances := func(layers: Array) -> int: return layers.reduce(func(total, l): return total+l.multimesh.instance_count,0)
@@ -447,6 +447,11 @@ func view_case() -> void:
 	check(view._strategic_far.all(func(l): return l.visible) and view._chunk_far.all(func(l): return not l.visible),"From the strategic view only the merged far layers draw")
 	view.set_camera_altitude(view.STRATEGIC_ALTITUDE-1.0)
 	check(view._strategic_far.all(func(l): return not l.visible) and view._chunk_far.all(func(l): return l.visible),"Below it the per-chunk far layers draw again")
+	# Ground detail normals fade out with altitude, then the cheaper flat-normal shader takes over (strategic GPU).
+	view.set_camera_altitude(view.NORMAL_FADE.y)
+	check(view.ground_material.shader == view._ground_shaders[1] and "FLAT_NORMALS" in view._ground_shaders[1].code,"High ground drops detail normals")
+	view.set_camera_altitude(view.NORMAL_FADE.x)
+	check(view.ground_material.shader == view._ground_shaders[0] and view.ground_material.get_shader_parameter("normal_detail") == 1.0,"Low ground keeps full detail normals")
 	var rocks_ok := true
 	for rock in view.rock_positions:
 		rocks_ok = rocks_ok and Map.terrain_at(rock/Map.METRES_PER_UNIT) == "Mountain"
