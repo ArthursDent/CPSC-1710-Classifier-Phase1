@@ -2441,7 +2441,8 @@ func _compute_route(unit: Dictionary, from: Vector2, target: Vector2) -> PackedV
 	var points := PackedVector2Array([target])
 	var movement_kind: String = unit.get("move_kind",unit.kind)
 	var along_trench := trench_path(from,target) if movement_kind == "rifle" and theatre else PackedVector2Array()
-	var share_key := "%s|%s|%s|%s" % [movement_kind,target,_is_road_hauler(unit),unit.get("builder",false)]
+	# Routing tells only rifles from vehicles, so every vehicle kind shares (a Blue hub attack searched once for Technicals, once for armored cars).
+	var share_key := "%s|%s|%s|%s" % [movement_kind == "rifle",target,_is_road_hauler(unit),unit.get("builder",false)]
 	var sharing := theatre and along_trench.is_empty() and movement_kind != "large_drone"
 	if sharing:
 		var shared := _shared_route(share_key,from,movement_kind != "rifle")
@@ -2482,7 +2483,7 @@ func _compute_route(unit: Dictionary, from: Vector2, target: Vector2) -> PackedV
 # Units sent together share one route: a 15-unit Red hub attack searched 15 near-identical 1.4 km routes in one
 # 227 ms tick (Ridge Pass, 2026-12-17). Kept until the next step (or a load); a unit within SHARE_RADIUS of an earlier
 # start with the same kind and target joins that route by a straight leg, checked like any other leg.
-const SHARE_RADIUS := 30.0 # Map units.
+const SHARE_RADIUS := 50.0 # Map units; a 7-unit rally ring spans ~35 (Blue hub attack, 645 s).
 const SHARE_JOIN_POINTS := 3 # The joining leg may reach any of the shared route's first points, farthest first.
 var _shared_routes: Array[Dictionary] = []
 func _shared_route(key: String, from: Vector2, vehicle: bool) -> PackedVector2Array:
